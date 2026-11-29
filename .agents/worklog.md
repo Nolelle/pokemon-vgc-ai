@@ -1019,3 +1019,19 @@
   - **Combined (60g):** **23–37 (38.3%)**, **0 fallbacks / 0 errors**, `18–21 (46.2%)` vs non-clones, `5–16 (23.8%)` vs Rain/Screens clones.
   - **Root-cause check ruled out any live-search/`policy_version=3` bug:** `v3d` beat `v3c` **66.8%** in 512-game `mc_ladder_01` mirrors, `v3d + rust-search` beat `v3c + rust-search` **53.1% (17–15)** on unseen holdout and went **9–3 (75%)** vs `sun_rain_screens` (vs `v3c`'s `6–6`), and turn value calibration matched (`75.6%` vs `75.5%`). Diminishing offline returns per 4M games on `192×6` (`+92 -> +62 -> +19 Elo`) confirm the 3.32M-param `v3` series is near its capacity ceiling around ~1400–1550 live Elo; `v3c` remains the verified 1593-peak live checkpoint while we scale up to `v4b` (`256×6`, 6.40M params).
 - Next: launching **15M-game `v4b` (`256×6`, `policy_version=3`) PPO self-play** from `runs/rust_v4b_m256_l6_distill/v4b_from_v3d_best.pt` (`lr 2e-5 -> 3e-6`, `snapshot_games=65536`, `league_size=32`), starting in desktop mode (`--num-envs 128 --threads 4`) and switching to AFK (`--resume --num-envs 256 --threads 8`) overnight.
+
+## 2026-11-29 – Completed 15M-Game `v4b` (`256×6`, `policy_version=3`) PPO Run & Offline Gauntlet
+- **Completed `v4b` (`runs/rust_v4b_m256_l6_15m/policy_15000009.pt`, `256×6`, `6.40M` params, `policy_version=3`, W&B `4geeolr9`):**
+  - Trained **15,000,009 games** on `data/selfplay/v4_nov_meta_weighted_manifest.json` (`--use-manifest-weights`), initialized from `runs/rust_v4b_m256_l6_distill/v4b_from_v3d_best.pt`, `lr 2e-5 -> 3e-6`, `snapshot_games=65536`, `league_size=32`.
+  - **Training health:** 0 crashes, 0 MPS leaks, **213** minibatch KL early-stops (0 in final stretch; final 20-update avg `approx_kl=0.00136`, `value_accuracy=76.51%`, `value_loss=0.4511`, `entropy=0.887`). Built-in eval peaks: **87.5%** vs `vgc` rule bot (72.5% avg over last 10 evals, 67.5% final), **90.0%** vs `simple_heuristics` (83.0% final), **98.0%** vs `max_base_power` (95.0% final). Both `policy_version=3` feature projections learned strongly (`move_meta_proj` RMS `0.0973`, `speed_proj` RMS `0.2613`).
+- **Paired deterministic head-to-head gauntlet (seat-swapped):**
+  - `v4b (15M)` vs `v3c` (11M, 1593-peak live bot) on all 88 unseen holdout teams (1,024g): **58.30% ± 3.02% (+58.2 Elo)** — a **+219 Elo turnaround** over old cold-start `v4` (`28.3% / -161 Elo`).
+  - `v4b (15M)` vs `v3d` (15M, previous #1 offline bot) on all 88 unseen holdout teams (1,024g): **56.93% ± 3.03% (+48.5 Elo)**.
+  - `v4b (15M)` vs `v4b` Day-0 distilled start (`v4b_from_v3d_best.pt`) on 88 unseen holdout teams (512g): **58.40% ± 4.27% (+58.9 Elo)** pure PPO gain.
+  - `v4b (15M)` vs `v3c` on High-Elo Meta `w>=3` teams (1,024g): **68.75% ± 2.84% (+137.0 Elo)**.
+  - `v4b (15M)` vs `v3d` on High-Elo Meta `w>=3` teams (1,024g): **64.75% ± 2.93% (+105.6 Elo)**.
+  - `v4b (15M)` vs `v3c` in `mc_ladder_01` mirrors (512g): **92.77% ± 2.24% (+443.3 Elo)**.
+  - Scaling & checkpoint check on 88 unseen holdout teams: `0M (48.9%) -> 4.7M (51.4%) -> 8M (56.25%) -> 12M (59.77%) -> 15M (56.93%)` vs `v3d`; direct `v4b (15M)` vs `v4b (12M)` (1,024g) = **50.39% ± 3.06% (+2.7 Elo)**, confirming `policy_15000009.pt` is the strongest checkpoint.
+- **Live `rust-search` meta gauntlet (`offline/evaluate_team_gauntlet.py`, `mc_ladder_01.packed.txt`, 48 full search games on MPS GPU, 0 errors):**
+  - Overall **27.0/48 (56.25%)** vs `v4b` playing gatekeepers: `trick_room_farig` **6–0 (100%)**, `perish_control` **5–1 (83.3%)**, `sun_rain_screens` **3–3 (50.0%)**, `psyspam_balance` **3–3 (50.0%)**, 4 named unseen holdout teams **10–14**.
+- Next: user review of `v4b` offline results, commit/push worklog to PR #56, refresh readiness gates, and run a 30-game live public Reg M-C ladder confirmation of `v4b` (`policy_15000009.pt`) on `teams/mc_ladder_01.packed.txt`.
