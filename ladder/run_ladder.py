@@ -354,7 +354,7 @@ def _make_session_player(
                                 self.policy,
                                 sess.obs,
                                 pv_mask,
-                                seed=int(self.rust_rng.integers(0, 2**31)),
+                                seed=None,
                             )
                             digits = cmd.replace("/team", "").replace("team", "").strip()
                             if len(digits) == 4 and digits.isdigit():

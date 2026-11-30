@@ -49,15 +49,155 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vgc.config import DATA_DIR, FORMAT_ID  # noqa: E402
-from vgc.replay_parse import parse_replay  # noqa: E402
+from vgc.damage import to_id  # noqa: E402
+from vgc.data import load_items  # noqa: E402
+from vgc.replay_parse import (  # noqa: E402
+    _parse_position,
+    _resolve_species,
+    _species_from_details,
+    parse_replay,
+)
 
 DEFAULT_REPLAYS_DIR = REPO_ROOT / "data" / "replays" / FORMAT_ID
 DEFAULT_OUT_PATH = DATA_DIR.parent / "usage" / "set_priors.json"
+DEFAULT_OTS_POOL_DIR = REPO_ROOT / "data" / "selfplay" / "v3b_nov_meta_pool"
+DEFAULT_CHAOS_JSON = DATA_DIR.parent / "usage" / "gen9championsvgc2026regmc-1760.json"
 # Ladder norms matter more than elite-only play here (we FACE the whole ladder, not
 # just its top), so the default keeps essentially every rated game rather than
 # restricting to a high-rating slice the way a "best play" usage stat might.
 DEFAULT_MIN_RATING = 1000
-MAX_JOINT_CONFIGURATIONS_PER_SPECIES = 20
+MAX_JOINT_CONFIGURATIONS_PER_SPECIES = 30
+_TRANSFER_ITEM_SOURCES = (
+    "[from] move: trick",
+    "[from] move: switcheroo",
+    "[from] move: bestow",
+    "[from] ability: pickpocket",
+    "[from] ability: magician",
+)
+
+
+def _extract_log_reveals(
+    log: str,
+    legal_items: dict[str, Any] | None = None,
+) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+    """Extract starting items (including consumed ``|-enditem|``) and abilities from raw log.
+
+    ``replay_parse.parse_replay`` intentionally clears ``mon.item`` to ``None`` on
+    ``|-enditem|`` and skips consumable ``[from] item:`` triggers so decision snapshots
+    reflect remaining items. For prior counting we want each species' *starting* item in
+    that game (first revealed item before any Trick/Switcheroo).
+    """
+    items_db = legal_items if legal_items is not None else load_items()
+    active: dict[str, list[str | None]] = {"p1": [None, None], "p2": [None, None]}
+    nicknames: dict[str, dict[str, str]] = {"p1": {}, "p2": {}}
+    first_items: dict[str, dict[str, str]] = {"p1": {}, "p2": {}}
+    abilities: dict[str, dict[str, str]] = {"p1": {}, "p2": {}}
+
+    def _record_item(side: str, species_id: str | None, raw_item: str) -> None:
+        if not species_id:
+            return
+        item_id = to_id(raw_item)
+        if item_id and item_id in items_db:
+            first_items[side].setdefault(species_id, item_id)
+
+    def _record_ability(side: str, species_id: str | None, raw_ability: str) -> None:
+        if not species_id:
+            return
+        ab_id = to_id(raw_ability)
+        if ab_id:
+            abilities[side].setdefault(species_id, ab_id)
+
+    for line in log.splitlines():
+        if not line or line == "|":
+            continue
+        parts = line.split("|")
+        if len(parts) < 2:
+            continue
+        tag = parts[1]
+
+        if tag in ("switch", "drag", "replace") and len(parts) >= 4:
+            side, slot, name = _parse_position(parts[2])
+            if side in ("p1", "p2") and slot is not None:
+                species_id, _ = _resolve_species(_species_from_details(parts[3]))
+                if species_id:
+                    active[side][slot] = species_id
+                    if name:
+                        nicknames[side][name] = species_id
+            continue
+
+        if tag == "swap" and len(parts) >= 4:
+            side, old_slot, _ = _parse_position(parts[2])
+            if side in ("p1", "p2") and old_slot is not None:
+                try:
+                    new_slot = int(parts[3])
+                except ValueError:
+                    continue
+                if 0 <= new_slot < 2 and new_slot != old_slot:
+                    a = active[side]
+                    a[old_slot], a[new_slot] = a[new_slot], a[old_slot]
+            continue
+
+        if tag == "faint" and len(parts) >= 3:
+            side, slot, _ = _parse_position(parts[2])
+            if side in ("p1", "p2") and slot is not None:
+                active[side][slot] = None
+            continue
+
+        if tag == "-mega" and len(parts) >= 5:
+            side, slot, _ = _parse_position(parts[2])
+            if side in ("p1", "p2") and slot is not None:
+                _record_item(side, active[side][slot], parts[4])
+            continue
+
+        if tag == "-enditem" and len(parts) >= 4:
+            side, slot, name = _parse_position(parts[2])
+            if side in ("p1", "p2"):
+                sp = active[side][slot] if slot is not None else nicknames[side].get(name)
+                _record_item(side, sp, parts[3])
+            continue
+
+        if tag == "-item" and len(parts) >= 4:
+            low = line.lower()
+            if any(src in low for src in _TRANSFER_ITEM_SOURCES):
+                continue
+            side, slot, name = _parse_position(parts[2])
+            if side in ("p1", "p2"):
+                sp = active[side][slot] if slot is not None else nicknames[side].get(name)
+                _record_item(side, sp, parts[3])
+            continue
+
+        if tag == "-ability" and len(parts) >= 4:
+            extra = [p for p in parts[4:]]
+            if any(p.startswith("[from] move:") for p in extra):
+                continue
+            side, slot, name = _parse_position(parts[2])
+            if side in ("p1", "p2"):
+                sp = active[side][slot] if slot is not None else nicknames[side].get(name)
+                if any(p.startswith("[from] ability: Trace") for p in extra):
+                    _record_ability(side, sp, "trace")
+                elif not any(p.startswith("[from] ability:") for p in extra):
+                    _record_ability(side, sp, parts[3])
+            continue
+
+        if "[from]" in line and "[from] move:" not in line and len(parts) >= 3:
+            if "[from] item:" in line:
+                target = (
+                    line.split("[of]", 1)[1]
+                    if "[of]" in line and tag == "-damage"
+                    else parts[2]
+                )
+                tside, tslot, _ = _parse_position(target.strip(" |"))
+                if tside in ("p1", "p2") and tslot is not None:
+                    raw_val = line.split("[from] item:", 1)[1].split("|", 1)[0].strip(" |")
+                    _record_item(tside, active[tside][tslot], raw_val)
+            if "[from] ability:" in line:
+                target = line.split("[of]", 1)[1] if "[of]" in line else parts[2]
+                tside, tslot, _ = _parse_position(target.strip(" |"))
+                if tside in ("p1", "p2") and tslot is not None:
+                    raw_val = line.split("[from] ability:", 1)[1].split("|", 1)[0].strip(" |")
+                    _record_ability(tside, active[tside][tslot], raw_val)
+
+    return first_items, abilities
 
 
 def _aggregate_replay(
@@ -67,10 +207,19 @@ def _aggregate_replay(
     ability_counts: dict[str, Counter],
     appearance_counts: Counter,
     configuration_counts: dict[str, Counter] | None = None,
+    *,
+    raw_log: str | None = None,
+    legal_items: dict[str, Any] | None = None,
 ) -> None:
     """Mutates the four aggregator dicts in place from one replay's decision records
-    (`vgc.replay_parse.ParsedReplay.records`).
+    (`vgc.replay_parse.ParsedReplay.records`), optionally augmented with raw-log
+    consumed-item reveals (`|-enditem|`, etc.).
     """
+    log_items, log_abilities = (
+        _extract_log_reveals(raw_log, legal_items=legal_items)
+        if raw_log
+        else ({"p1": {}, "p2": {}}, {"p1": {}, "p2": {}})
+    )
     for player in ("p1", "p2"):
         appeared: set[str] = set()
         moves_seen: dict[str, set[str]] = defaultdict(set)
@@ -101,6 +250,14 @@ def _aggregate_replay(
                 if species_id:
                     appeared.add(species_id)
 
+        # Merge raw-log reveals (captures consumed |-enditem| items and end-of-game reveals).
+        for species_id, item_id in log_items.get(player, {}).items():
+            if species_id in appeared and item_id:
+                last_item[species_id] = item_id
+        for species_id, ab_id in log_abilities.get(player, {}).items():
+            if species_id in appeared and ab_id:
+                last_ability.setdefault(species_id, ab_id)
+
         for species_id in appeared:
             appearance_counts[species_id] += 1
         for species_id, move_ids in moves_seen.items():
@@ -117,6 +274,121 @@ def _aggregate_replay(
                 ability = last_ability.get(species_id, "")
                 if moves or item or ability:
                     configuration_counts[species_id][(moves, item, ability)] += 1
+
+
+def _load_ots_pool_priors(
+    ots_dir: Path | None, legal_items: dict[str, Any]
+) -> tuple[
+    dict[str, Counter[str]],
+    dict[str, Counter[str]],
+    dict[str, Counter[tuple[tuple[str, ...], str, str]]],
+    int,
+]:
+    if ots_dir is None or not ots_dir.is_dir():
+        return {}, {}, {}, 0
+    from poke_env.teambuilder.teambuilder import Teambuilder
+
+    ots_items: dict[str, Counter[str]] = defaultdict(Counter)
+    ots_abilities: dict[str, Counter[str]] = defaultdict(Counter)
+    ots_configs: dict[str, Counter[tuple[tuple[str, ...], str, str]]] = defaultdict(Counter)
+    team_count = 0
+    for path in sorted(ots_dir.glob("*.packed.txt")):
+        text = path.read_text().strip()
+        if not text:
+            continue
+        team_count += 1
+        for entry in Teambuilder.parse_packed_team(text):
+            raw_sp = to_id(entry.species or entry.nickname)
+            if not raw_sp:
+                continue
+            species_id, _ = _resolve_species(raw_sp)
+            item_id = to_id(entry.item)
+            if item_id not in legal_items:
+                item_id = ""
+            ab_id = to_id(entry.ability)
+            moves = tuple(sorted({to_id(m) for m in (entry.moves or ()) if to_id(m)}))
+            if item_id:
+                ots_items[species_id][item_id] += 1
+            if ab_id:
+                ots_abilities[species_id][ab_id] += 1
+            if moves or item_id or ab_id:
+                ots_configs[species_id][(moves, item_id, ab_id)] += 1
+    return ots_items, ots_abilities, ots_configs, team_count
+
+
+def _load_chaos_priors(
+    chaos_path: Path | None, legal_items: dict[str, Any]
+) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]]]:
+    if chaos_path is None or not chaos_path.is_file():
+        return {}, {}
+    payload = json.loads(chaos_path.read_text())
+    data = payload.get("data") or {}
+    chaos_items: dict[str, dict[str, float]] = defaultdict(dict)
+    chaos_abilities: dict[str, dict[str, float]] = defaultdict(dict)
+    for raw_name, entry in data.items():
+        species_id, _ = _resolve_species(to_id(raw_name))
+        if not species_id:
+            continue
+        for raw_item, val in (entry.get("Items") or {}).items():
+            item_id = to_id(raw_item)
+            if item_id and item_id in legal_items and float(val) > 0.0:
+                chaos_items[species_id][item_id] = chaos_items[species_id].get(item_id, 0.0) + float(val)
+        for raw_ab, val in (entry.get("Abilities") or {}).items():
+            ab_id = to_id(raw_ab)
+            if ab_id and float(val) > 0.0:
+                chaos_abilities[species_id][ab_id] = chaos_abilities[species_id].get(ab_id, 0.0) + float(val)
+    return chaos_items, chaos_abilities
+
+
+def _normalize_dist(raw: dict[str, float] | Counter[str]) -> dict[str, float]:
+    total = sum(max(0.0, float(v)) for v in raw.values())
+    if total <= 0.0:
+        return {}
+    return {k: max(0.0, float(v)) / total for k, v in raw.items() if float(v) > 0.0}
+
+
+def _blend_counts(
+    species_id: str,
+    appearances: int,
+    replay_counts: Counter[str],
+    ots_counts: Counter[str],
+    chaos_weights: dict[str, float],
+) -> dict[str, int]:
+    """Blend unbiased full-sheet distributions (OTS + Chaos) with replay counts."""
+    ots_n = sum(ots_counts.values())
+    ots_dist = _normalize_dist(ots_counts)
+    chaos_dist = _normalize_dist(chaos_weights)
+    sheet_dist: dict[str, float] = {}
+    if ots_dist and chaos_dist:
+        ots_w = 0.65 * (ots_n / (ots_n + 8.0))
+        chaos_w = 1.0 - ots_w
+        for k in set(ots_dist) | set(chaos_dist):
+            sheet_dist[k] = ots_w * ots_dist.get(k, 0.0) + chaos_w * chaos_dist.get(k, 0.0)
+    elif ots_dist:
+        sheet_dist = ots_dist
+    elif chaos_dist:
+        sheet_dist = chaos_dist
+
+    replay_dist = _normalize_dist(replay_counts)
+    if not sheet_dist:
+        return dict(replay_counts)
+    if replay_dist:
+        # Full-sheet data has zero observation bias toward Life Orb / Leftovers / activated
+        # abilities, while replay observations capture recent ladder shifts.
+        combined = {
+            k: 0.80 * sheet_dist.get(k, 0.0) + 0.20 * replay_dist.get(k, 0.0)
+            for k in set(sheet_dist) | set(replay_dist)
+        }
+    else:
+        combined = sheet_dist
+
+    scale = max(1, appearances)
+    out: dict[str, int] = {}
+    for k, prob in combined.items():
+        cnt = int(round(scale * prob))
+        if cnt > 0:
+            out[k] = cnt
+    return out or dict(replay_counts)
 
 
 def parse_args() -> argparse.Namespace:
@@ -146,6 +418,23 @@ def parse_args() -> argparse.Namespace:
         type=str,
         default=None,
         help="optional YYYY-MM-DD UTC cutoff: only include replays uploaded on or after this date",
+    )
+    parser.add_argument(
+        "--ots-pool-dir",
+        type=Path,
+        default=DEFAULT_OTS_POOL_DIR,
+        help="optional directory of validated .packed.txt OTS teams to blend for silent items",
+    )
+    parser.add_argument(
+        "--chaos-json",
+        type=Path,
+        default=DEFAULT_CHAOS_JSON,
+        help="optional Smogon chaos stats JSON to blend for silent items/abilities",
+    )
+    parser.add_argument(
+        "--no-blend-sheets",
+        action="store_true",
+        help="disable blending OTS pool and chaos stats (replays only)",
     )
     return parser.parse_args()
 
@@ -188,6 +477,7 @@ def main() -> int:
 
     since_ts = _parse_since_timestamp(args.since)
     files = _select_replay_files(args.replays_dir, args.min_rating, since_ts)
+    legal_items = load_items()
 
     move_counts: dict[str, Counter] = defaultdict(Counter)
     item_counts: dict[str, Counter] = defaultdict(Counter)
@@ -225,15 +515,55 @@ def main() -> int:
             ability_counts,
             appearance_counts,
             configuration_counts,
+            raw_log=log,
+            legal_items=legal_items,
         )
+
+    if args.no_blend_sheets:
+        ots_items, ots_abilities, ots_configs, ots_team_count = {}, {}, {}, 0
+        chaos_items, chaos_abilities = {}, {}
+    else:
+        ots_items, ots_abilities, ots_configs, ots_team_count = _load_ots_pool_priors(
+            args.ots_pool_dir, legal_items
+        )
+        chaos_items, chaos_abilities = _load_chaos_priors(args.chaos_json, legal_items)
 
     species_out: dict[str, dict[str, object]] = {}
     for species_id, appearances in appearance_counts.items():
+        merged_items = (
+            dict(item_counts.get(species_id, {}))
+            if args.no_blend_sheets
+            else _blend_counts(
+                species_id,
+                appearances,
+                item_counts.get(species_id, Counter()),
+                ots_items.get(species_id, Counter()),
+                chaos_items.get(species_id, {}),
+            )
+        )
+        merged_abilities = (
+            dict(ability_counts.get(species_id, {}))
+            if args.no_blend_sheets
+            else _blend_counts(
+                species_id,
+                appearances,
+                ability_counts.get(species_id, Counter()),
+                ots_abilities.get(species_id, Counter()),
+                chaos_abilities.get(species_id, {}),
+            )
+        )
+        cfg_counter: Counter = Counter(configuration_counts.get(species_id, Counter()))
+        if not args.no_blend_sheets and ots_configs.get(species_id):
+            ots_n = sum(ots_configs[species_id].values())
+            ots_unit_w = max(1, int(round(0.60 * appearances / max(1, ots_n))))
+            for cfg_key, cfg_cnt in ots_configs[species_id].items():
+                cfg_counter[cfg_key] += cfg_cnt * ots_unit_w
+
         species_out[species_id] = {
             "appearances": appearances,
             "moves": dict(move_counts.get(species_id, {})),
-            "items": dict(item_counts.get(species_id, {})),
-            "abilities": dict(ability_counts.get(species_id, {})),
+            "items": merged_items,
+            "abilities": merged_abilities,
             "configurations": [
                 {
                     "moves": list(key[0]),
@@ -242,7 +572,7 @@ def main() -> int:
                     "count": count,
                 }
                 for key, count in sorted(
-                    configuration_counts.get(species_id, {}).items(),
+                    cfg_counter.items(),
                     key=lambda entry: (-entry[1], entry[0]),
                 )[:MAX_JOINT_CONFIGURATIONS_PER_SPECIES]
             ],
@@ -254,6 +584,13 @@ def main() -> int:
             "generated_from_replays": generated_from,
             "min_rating": args.min_rating,
             "min_rating_found": min(ratings_seen) if ratings_seen else None,
+            "since": args.since,
+            "ots_teams_blended": ots_team_count,
+            "chaos_source": (
+                args.chaos_json.name
+                if (not args.no_blend_sheets and args.chaos_json and args.chaos_json.is_file())
+                else None
+            ),
         },
         "species": species_out,
     }
@@ -264,7 +601,8 @@ def main() -> int:
     print(f"wrote {len(species_out)} species to {args.out}")
     print(
         f"corpus_size={len(files)} generated_from_replays={generated_from} "
-        f"min_rating={args.min_rating} min_rating_found={output['meta']['min_rating_found']}"
+        f"min_rating={args.min_rating} min_rating_found={output['meta']['min_rating_found']} "
+        f"ots_teams_blended={ots_team_count}"
     )
     return 0
 

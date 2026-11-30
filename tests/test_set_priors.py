@@ -286,3 +286,87 @@ def test_build_context_fills_protect_probability_from_priors_when_unrevealed(mon
     ctx = build_context(fake_battle, PolicyConfig())
 
     assert ctx.opp_protect_prob[0] > 0.0
+
+
+def test_aggregate_replay_captures_consumed_enditem_from_raw_log() -> None:
+    move_counts, item_counts, ability_counts, appearance_counts = _new_aggregators()
+    active = [
+        {"species": "pelipper", "item": None, "ability": "drizzle"},
+        {"species": "sneasler", "item": None, "ability": "unburden"},
+    ]
+    records = [
+        _record(
+            "p1",
+            "turn",
+            active=active,
+            action={
+                "slot0": {"kind": "move", "move_id": "weatherball"},
+                "slot1": {"kind": "move", "move_id": "closecombat"},
+            },
+        )
+    ]
+    raw_log = "\n".join(
+        [
+            "|switch|p1a: Pelipper|Pelipper, L50, M|100/100",
+            "|switch|p1b: Sneasler|Sneasler, L50, M|100/100",
+            "|turn|1",
+            "|-enditem|p1a: Pelipper|Sitrus Berry|[eat]",
+            "|-enditem|p1b: Sneasler|White Herb",
+        ]
+    )
+
+    _aggregate_replay(
+        records,
+        move_counts,
+        item_counts,
+        ability_counts,
+        appearance_counts,
+        raw_log=raw_log,
+    )
+
+    assert item_counts["pelipper"]["sitrusberry"] == 1
+    assert item_counts["sneasler"]["whiteherb"] == 1
+
+
+def test_set_hypotheses_deduplicates_move_order_clones_and_diversifies() -> None:
+    from vgc.opponent_belief import _set_hypotheses
+
+    entry = {
+        "appearances": 1000,
+        "moves": {
+            "electroshot": 900,
+            "dragonpulse": 800,
+            "protect": 850,
+            "snarl": 500,
+            "flashcannon": 400,
+            "aurasphere": 150,
+            "dracometeor": 90,
+        },
+        "items": {"leftovers": 850, "sitrusberry": 150},
+        "abilities": {"stamina": 950, "sturdy": 50},
+        # Partial configs that previously padded into identical 4-move sets in different orders.
+        "configurations": [
+            {"moves": ["dragonpulse", "electroshot", "protect"], "item": "leftovers", "ability": "stamina", "count": 400},
+            {"moves": ["electroshot", "protect"], "item": "leftovers", "ability": "stamina", "count": 300},
+            {"moves": ["dragonpulse", "protect"], "item": "leftovers", "ability": "stamina", "count": 200},
+        ],
+    }
+
+    hyps = _set_hypotheses(
+        entry,
+        revealed_moves={"electroshot", "dragonpulse"},
+        known_item=None,
+        known_ability="stamina",
+    )
+
+    assert len(hyps) == 3
+    # No duplicate canonical (moves, item, ability) tuples!
+    keys = [(tuple(sorted(h.moves)), h.item, h.ability) for h in hyps]
+    assert len(set(keys)) == 3
+    # Every hypothesis preserves revealed moves and known ability, and includes diversity.
+    for h in hyps:
+        assert {"electroshot", "dragonpulse"}.issubset(set(h.moves))
+        assert h.ability == "stamina"
+    all_moves = set().union(*(h.moves for h in hyps))
+    assert "dracometeor" in all_moves or "flashcannon" in all_moves
+    assert any(h.item == "sitrusberry" for h in hyps)

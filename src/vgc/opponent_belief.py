@@ -18,7 +18,7 @@ from typing import Any
 
 from vgc.battle_memory import BattleMemory
 from vgc.damage import FieldState, PokemonState, damage_range, to_id
-from vgc.data import load_species
+from vgc.data import load_moves, load_species
 from vgc.evaluator import field_effective_speed
 from vgc.mechanics_state import _mega_forme_id
 from vgc.models import PolicyConfig
@@ -429,6 +429,11 @@ def _frequency_probabilities(
     }
 
 
+_UNBURDEN_ITEMS = frozenset(
+    {"psychicseed", "grassyseed", "electricseed", "mistyseed", "whiteherb", "focussash"}
+)
+
+
 def _set_hypotheses(
     entry: dict[str, Any] | None,
     *,
@@ -436,22 +441,20 @@ def _set_hypotheses(
     known_item: str | None,
     known_ability: str | None,
 ) -> tuple[OpponentSetHypothesis, ...]:
-    """Compatible joint public-replay configurations, completed deterministically."""
+    """Compatible joint public-replay configurations, deduplicated and diversified."""
 
     entry = entry or {}
+    move_counts_raw = entry.get("moves") or {}
+    move_counts = {to_id(k): float(v) for k, v in move_counts_raw.items() if to_id(k)}
+    item_counts_raw = entry.get("items") or {}
+    item_counts = {to_id(k): float(v) for k, v in item_counts_raw.items() if to_id(k)}
     ranked_moves = [
-        to_id(move_id)
-        for move_id, _count in sorted(
-            (entry.get("moves") or {}).items(), key=lambda row: (-row[1], row[0])
-        )
-        if to_id(move_id)
+        move_id
+        for move_id, _count in sorted(move_counts.items(), key=lambda row: (-row[1], row[0]))
     ]
     ranked_items = [
-        to_id(item_id)
-        for item_id, _count in sorted(
-            (entry.get("items") or {}).items(), key=lambda row: (-row[1], row[0])
-        )
-        if to_id(item_id)
+        item_id
+        for item_id, _count in sorted(item_counts.items(), key=lambda row: (-row[1], row[0]))
     ]
     ranked_abilities = [
         to_id(ability_id)
@@ -460,6 +463,9 @@ def _set_hypotheses(
         )
         if to_id(ability_id)
     ]
+    default_item = known_item or next(iter(ranked_items), None)
+    default_ability = known_ability or next(iter(ranked_abilities), None)
+
     candidates: list[tuple[tuple[str, ...], str | None, str | None, float, str]] = []
     for row in entry.get("configurations") or []:
         row_moves = {to_id(move_id) for move_id in row.get("moves") or [] if to_id(move_id)}
@@ -475,9 +481,9 @@ def _set_hypotheses(
         moves.extend(move for move in ranked_moves if move not in moves)
         candidates.append(
             (
-                tuple(moves[:4]),
-                known_item or row_item or next(iter(ranked_items), None),
-                known_ability or row_ability or next(iter(ranked_abilities), None),
+                tuple(sorted(moves[:4])),
+                known_item or row_item or default_item,
+                known_ability or row_ability or default_ability,
                 max(0.0, float(row.get("count", 0.0))),
                 "public_replay_configuration_v1",
             )
@@ -487,9 +493,9 @@ def _set_hypotheses(
         moves.extend(move for move in ranked_moves if move not in moves)
         candidates = [
             (
-                tuple(moves[:4]),
-                known_item or next(iter(ranked_items), None),
-                known_ability or next(iter(ranked_abilities), None),
+                tuple(sorted(moves[:4])),
+                default_item,
+                default_ability,
                 1.0,
                 "public_replay_marginal_fallback_v1",
             )
@@ -500,9 +506,120 @@ def _set_hypotheses(
         key = (moves, item, ability)
         old_weight, old_source = merged.get(key, (0.0, source))
         merged[key] = (old_weight + weight, old_source)
-    ranked = sorted(merged.items(), key=lambda row: (-row[1][0], str(row[0])))[
-        :MAX_SET_HYPOTHESES
+    ranked_all = sorted(merged.items(), key=lambda row: (-row[1][0], str(row[0])))
+
+    selected: list[tuple[tuple[tuple[str, ...], str | None, str | None], tuple[float, str]]] = [
+        ranked_all[0]
     ]
+    selected_keys = {ranked_all[0][0]}
+    seen_move_sets = {ranked_all[0][0][0]}
+    seen_items = {ranked_all[0][0][1]}
+    top_weight = max(1.0, ranked_all[0][1][0])
+
+    # Admit candidates that broaden move or item coverage before ability-only variants.
+    for row in ranked_all[1:]:
+        if len(selected) >= MAX_SET_HYPOTHESES:
+            break
+        key, (weight, _src) = row
+        if weight < 0.05 * top_weight:
+            continue
+        if key[0] not in seen_move_sets or (known_item is None and key[1] not in seen_items):
+            selected.append(row)
+            selected_keys.add(key)
+            seen_move_sets.add(key[0])
+            seen_items.add(key[1])
+
+    for row in ranked_all[1:]:
+        if len(selected) >= MAX_SET_HYPOTHESES:
+            break
+        if row[0] not in selected_keys:
+            selected.append(row)
+            selected_keys.add(row[0])
+            seen_move_sets.add(row[0][0])
+            seen_items.add(row[0][1])
+
+    def _replace_or_append(
+        new_row: tuple[tuple[tuple[str, ...], str | None, str | None], tuple[float, str]],
+        *,
+        protect_alt_item: bool = False,
+    ) -> None:
+        if new_row[0] in selected_keys:
+            return
+        if len(selected) < MAX_SET_HYPOTHESES:
+            selected.append(new_row)
+            selected_keys.add(new_row[0])
+            return
+        replace_idx = len(selected) - 1
+        if protect_alt_item and len(selected) >= 3:
+            primary_item = selected[0][0][1]
+            # Keep the unique alt-item hypothesis if slot 2 holds it and slot 1 shares primary item.
+            if selected[replace_idx][0][1] != primary_item and selected[replace_idx - 1][0][1] == primary_item:
+                replace_idx -= 1
+        selected_keys.discard(selected[replace_idx][0])
+        selected[replace_idx] = new_row
+        selected_keys.add(new_row[0])
+
+    # Ensure meaningful #2 items (e.g. Sitrus Berry, Choice Scarf, White Herb) appear.
+    item_total = sum(item_counts.values())
+    added_alt_item = False
+    if known_item is None and item_total > 0.0 and len(ranked_items) >= 2:
+        missing_items = [
+            it
+            for it in ranked_items
+            if (item_counts[it] / item_total) >= 0.15
+            and all(it != k[1] for k, _ in selected)
+        ]
+        if missing_items:
+            alt_item = missing_items[0]
+            existing = next((r for r in ranked_all if r[0][1] == alt_item), None)
+            if existing is not None:
+                _replace_or_append(existing)
+                added_alt_item = True
+            else:
+                compat_ab = known_ability or (
+                    "unburden"
+                    if alt_item in _UNBURDEN_ITEMS and "unburden" in ranked_abilities
+                    else default_ability
+                )
+                top_item_cnt = max(1e-6, item_counts.get(selected[0][0][1] or "", item_total))
+                alt_w = top_weight * min(0.5, item_counts[alt_item] / top_item_cnt)
+                _replace_or_append(
+                    ((selected[0][0][0], alt_item, compat_ab), (alt_w, "public_replay_item_diversity_v1"))
+                )
+                added_alt_item = True
+
+    # Ensure high-impact #5..#8 coverage moves (e.g. Draco Meteor) appear when < 4 moves revealed.
+    if len(revealed_moves) < 4 and move_counts:
+        max_move_count = max(move_counts.values())
+        covered_moves = set().union(*(k[0] for k, _ in selected))
+        uncovered = [
+            mv
+            for mv in ranked_moves[:8]
+            if mv not in covered_moves and (move_counts[mv] / max_move_count) >= 0.025
+        ]
+        if uncovered:
+            moves_db = load_moves()
+            cov_mv = max(
+                uncovered,
+                key=lambda mv: (
+                    int((moves_db.get(mv) or {}).get("basePower") or 0) >= 100,
+                    move_counts[mv],
+                ),
+            )
+            base_moves = list(selected[0][0][0])
+            unrevealed_base = [mv for mv in base_moves if mv not in revealed_moves]
+            if unrevealed_base:
+                drop_mv = min(unrevealed_base, key=lambda mv: (move_counts.get(mv, 0.0), mv))
+                cov_moves = tuple(sorted([*(m for m in base_moves if m != drop_mv), cov_mv]))
+                rel_freq = move_counts[cov_mv] / max_move_count
+                cov_w = top_weight * max(0.08, min(0.25, rel_freq * 2.0))
+                cov_key = (cov_moves, selected[0][0][1], selected[0][0][2])
+                _replace_or_append(
+                    (cov_key, (cov_w, "public_replay_coverage_diversity_v1")),
+                    protect_alt_item=added_alt_item,
+                )
+
+    ranked = sorted(selected, key=lambda row: (-row[1][0], str(row[0])))[:MAX_SET_HYPOTHESES]
     raw_total = sum(weight for _key, (weight, _source) in ranked)
     equal_weight = raw_total <= 0.0
     total = float(len(ranked)) if equal_weight else raw_total
