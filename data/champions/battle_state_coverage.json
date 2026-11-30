@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "decision_replay_schema": "vgc-decision-replay-v1",
-  "set_priors_sha256": "57ef54f8e35fbb60584d0b6d51ed60f18fbc98df4de4e380864fd445255eb1c7",
+  "set_priors_sha256": "a979b4a4dd598b427277d8251b42f69330916d465c4d90e6ec963ca6804b88a5",
   "release_ready": true,
   "release_rule": "Every decision is reconstructible from its player-visible prefix and request, private/future facts cannot change its inputs, and material hidden opponent configurations remain probability-weighted branches through search.",
   "scopes": {
