@@ -528,11 +528,12 @@ def _set_beliefs(battle, config: PolicyConfig, memory=None) -> list[tuple[float,
         axes.append((species_id, entries[:limit]))
     if not axes:
         return [(1.0, {})]
-    combined: list[tuple[float, dict]] = []
-    for choice in itertools.product(*(entries for _species, entries in axes)):
+    combined_entries: list[tuple[tuple[int, ...], float, dict[str, dict[str, object]]]] = []
+    for index_tuple in itertools.product(*(range(len(entries)) for _species, entries in axes)):
         weight = 1.0
         assignment: dict[str, dict[str, object]] = {}
-        for (species_id, _entries), entry in zip(axes, choice, strict=True):
+        for (species_id, entries), entry_idx in zip(axes, index_tuple, strict=True):
+            entry = entries[entry_idx]
             weight *= entry.probability
             assignment[species_id] = {
                 "moves": entry.moves,
@@ -540,9 +541,38 @@ def _set_beliefs(battle, config: PolicyConfig, memory=None) -> list[tuple[float,
                 "ability": entry.ability,
                 "source": entry.source,
             }
-        combined.append((weight, assignment))
-    combined.sort(key=lambda row: (-row[0], str(row[1])))
-    kept = combined[:limit]
+        combined_entries.append((index_tuple, weight, assignment))
+
+    by_idx = {idx_t: (weight, assignment) for idx_t, weight, assignment in combined_entries}
+    base_idx = (0,) * len(axes)
+    picked_indices: list[tuple[int, ...]] = [base_idx]
+    seen_indices: set[tuple[int, ...]] = {base_idx}
+
+    max_rank = max(len(entries) for _species, entries in axes)
+    for rank in range(1, max_rank):
+        for axis_k, (_species, entries) in enumerate(axes):
+            if len(picked_indices) >= limit:
+                break
+            if rank < len(entries):
+                cand_idx = tuple(rank if j == axis_k else 0 for j in range(len(axes)))
+                if cand_idx not in seen_indices and cand_idx in by_idx:
+                    picked_indices.append(cand_idx)
+                    seen_indices.add(cand_idx)
+        if len(picked_indices) >= limit:
+            break
+
+    if len(picked_indices) < limit:
+        for idx_t, _weight, _assignment in sorted(
+            combined_entries, key=lambda row: (-row[1], str(row[2]))
+        ):
+            if len(picked_indices) >= limit:
+                break
+            if idx_t not in seen_indices:
+                picked_indices.append(idx_t)
+                seen_indices.add(idx_t)
+
+    kept = [by_idx[idx_t] for idx_t in picked_indices[:limit]]
+    kept.sort(key=lambda row: (-row[0], str(row[1])))
     total = sum(weight for weight, _assignment in kept)
     return [(weight / total, assignment) for weight, assignment in kept]
 
@@ -649,8 +679,37 @@ def _compress_hypotheses(
         return hypotheses, sum(entry.weight for entry in hypotheses), []
     ranked = sorted(hypotheses, key=lambda entry: -entry.weight)
     selected = [ranked[0]]
+    selected_ids = {id(ranked[0])}
+    seen_set_keys = {ranked[0].spread_key[1]}
+    unseen_set_keys: list[tuple] = []
+    for entry in ranked[1:]:
+        sk = entry.spread_key[1]
+        if sk not in seen_set_keys and sk not in unseen_set_keys:
+            unseen_set_keys.append(sk)
+    # Ensure every distinct joint move/item/ability assignment gets a representative world
+    # while maximizing spread/bring diversity, before filling remaining budget by distance.
+    for sk in unseen_set_keys:
+        if len(selected) >= limit:
+            break
+        candidates = [
+            entry
+            for entry in ranked
+            if entry.spread_key[1] == sk and id(entry) not in selected_ids
+        ]
+        if not candidates:
+            continue
+        chosen = max(
+            candidates,
+            key=lambda entry: (
+                min(_hypothesis_distance(entry, kept) for kept in selected),
+                entry.weight,
+            ),
+        )
+        selected.append(chosen)
+        selected_ids.add(id(chosen))
+        seen_set_keys.add(sk)
     while len(selected) < limit:
-        remaining = [entry for entry in ranked if entry not in selected]
+        remaining = [entry for entry in ranked if id(entry) not in selected_ids]
         chosen = max(
             remaining,
             key=lambda entry: (
@@ -659,7 +718,7 @@ def _compress_hypotheses(
             ),
         )
         selected.append(chosen)
-    selected_ids = {id(entry) for entry in selected}
+        selected_ids.add(id(chosen))
     excluded = [entry for entry in ranked if id(entry) not in selected_ids]
     direct_mass = sum(entry.weight for entry in selected)
     assigned = [0.0] * len(selected)

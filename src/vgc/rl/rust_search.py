@@ -8,6 +8,7 @@ Rust `pikapro.Battle.patch_public` + `Battle.fork()` + `Battle.encode_state_rich
 from __future__ import annotations
 
 import dataclasses
+import zlib
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
@@ -404,6 +405,27 @@ def _side_patch_from_snapshot(
         total_fainted = fainted_now
         fainted_last_turn = False
 
+    # Guard against poke-env leaving an Illusion user (e.g. Zoroark-Hisui) marked alive
+    # after fainting disguised as a teammate who later switches back in.
+    if not is_own and total_fainted > fainted_now:
+        alive_now = len(mons) - fainted_now
+        if alive_now + total_fainted > 4:
+            species_db = load_species()
+            active_set = {sp for sp in active_species if sp}
+            for m in mons:
+                if total_fainted <= fainted_now:
+                    break
+                sp = to_id(m.get("forme") or m.get("species"))
+                base_sp = to_id(m.get("species"))
+                if m["fainted"] or sp in active_set or base_sp in active_set:
+                    continue
+                abs_map = (species_db.get(sp) or species_db.get(base_sp) or {}).get("abilities") or {}
+                if any(to_id(a) == "illusion" for a in abs_map.values()):
+                    m["fainted"] = True
+                    m.pop("hp_pct", None)
+                    m.pop("hp_exact", None)
+                    fainted_now += 1
+
     return {
         "mega_used": bool(side_snap.get("used_mega_evolution", False)),
         "total_fainted": total_fainted,
@@ -749,7 +771,10 @@ class RustExactMirror:
         # actually populate diverse spread/set/bring worlds instead of capping at 2x2x2=8
         # (which collapses to <=4 once 4 opponent species are revealed).
         spread_cap = max(self.config.exact_search_spread_hypotheses, 3 if target_worlds >= 6 else 2)
-        set_cap = max(self.config.exact_search_set_hypotheses, 3 if target_worlds >= 6 else 2)
+        set_cap = max(
+            self.config.exact_search_set_hypotheses,
+            5 if target_worlds >= 8 else (3 if target_worlds >= 6 else 2),
+        )
         bring_cap = max(self.config.exact_search_bring_hypotheses, 3 if target_worlds >= 8 else 2)
         cfg = dataclasses.replace(
             self.config,
@@ -1586,6 +1611,14 @@ def search_public_rust(
 
         scored_priors: dict[int, dict[str, float]] = {}
 
+        def _slot0_plan_key(choice_str: str) -> str:
+            head = choice_str.split(",", 1)[0].strip()
+            toks = head.split()
+            if len(toks) >= 2 and toks[0] == "move":
+                mega = " mega" if "mega" in toks[2:] else ""
+                return f"move {toks[1]}{mega}"
+            return head
+
         def _rank_for_side(root: RustWorldRoot, side_idx: int) -> tuple[list[str], dict[str, float]]:
             if root.battle.request_kind(side_idx) == "wait":
                 return ["<wait>"], {"<wait>": 1.0}
@@ -1593,19 +1626,27 @@ def search_public_rust(
             fmask, min_sw, obs_to_req = _factored_mask_for_battle(
                 root.battle, side_idx, space, obs
             )
-            pairs, probs, _ = policy.top_joint_actions(obs, fmask, min_sw, space, limit=actions)
-            legal_strs = {str(c) for c in root.battle.legal_choices(side_idx)}
             is_our_root = side_idx == root.our_side_idx
+            fetch_limit = max(actions, 16) if is_our_root else actions
+            pairs, probs, _ = policy.top_joint_actions(obs, fmask, min_sw, space, limit=fetch_limit)
+            legal_strs = {str(c) for c in root.battle.legal_choices(side_idx)}
             ranked: list[str] = []
             prior_map: dict[str, float] = {}
+            seen_slot0: set[str] = set()
             for (a0, a1), prob in zip(pairs, probs, strict=True):
+                if len(ranked) >= actions:
+                    break
                 cstr = _choice_str_from_slots(a0, a1, space, obs_to_req)
                 if cstr in legal_strs and cstr not in prior_map:
-                    # Prune ultra-low-probability tail moves for our side (keep at least top 2).
+                    s0_key = _slot0_plan_key(cstr)
+                    # Prune ultra-low-probability tail moves for our side (keep top 2, plus
+                    # up to 3 distinct Slot-0 move/switch plans so forced-bad priors are tested).
                     if is_our_root and min_prior_prob > 0.0 and len(ranked) >= 2 and float(prob) < min_prior_prob:
-                        continue
+                        if not (s0_key not in seen_slot0 and len(seen_slot0) < 3 and float(prob) >= 1e-4):
+                            continue
                     ranked.append(cstr)
                     prior_map[cstr] = float(prob)
+                    seen_slot0.add(s0_key)
             if not ranked:
                 fallback = [str(c) for c in root.battle.legal_choices(side_idx)[:actions]]
                 if not fallback:
@@ -1713,9 +1754,59 @@ def search_public_rust(
                 root.encode_obs(clone, root.our_side_idx)
                 for clone, root in zip(pending_clones, pending_roots, strict=True)
             ]
-            vals = policy.values_from_obs(np.stack(pending_obs, axis=0))
-            for (wi, i, j), v in zip(pending_meta, vals.tolist(), strict=True):
-                cells_by_world[wi][i][j].append(float(v))
+            pending_obs_arr = np.stack(pending_obs, axis=0)
+            mons_view = pending_obs_arr[:, : 12 * RICH_MON_WIDTH].reshape(-1, 12, RICH_MON_WIDTH)
+            # Extend horizon only on leaves with active living Perish Song counters so
+            # 4-turn Perish + Shadow Tag traps resolve cleanly without slowing normal turns.
+            has_perish_mask = (
+                (mons_view[:, :, 10] > 0.5)
+                & (mons_view[:, :, 11] < 0.5)
+                & (mons_view[:, :, 80] > 0.0)
+            ).any(axis=1)
+            normal_idx = np.flatnonzero(~has_perish_mask).tolist()
+            perish_idx = np.flatnonzero(has_perish_mask).tolist()
+
+            if normal_idx:
+                vals = policy.values_from_obs(pending_obs_arr[normal_idx])
+                for idx_pos, v in zip(normal_idx, vals.tolist(), strict=True):
+                    wi, i, j = pending_meta[idx_pos]
+                    cells_by_world[wi][i][j].append(float(v))
+
+            if perish_idx:
+                ext_meta = [pending_meta[idx_pos] for idx_pos in perish_idx]
+                ext_clones = [pending_clones[idx_pos] for idx_pos in perish_idx]
+                ext_roots = [pending_roots[idx_pos] for idx_pos in perish_idx]
+                extra_perish_turns = 3 if rollout_turns == 0 else 2
+                for _ in range(extra_perish_turns):
+                    if not ext_clones:
+                        break
+                    _batch_step_policy_rollout(ext_clones, ext_roots, policy, space)
+                    next_ext_meta: list[tuple[int, int, int]] = []
+                    next_ext_clones: list[pikapro.Battle] = []
+                    next_ext_roots: list[RustWorldRoot] = []
+                    for (wi, i, j), clone, root in zip(ext_meta, ext_clones, ext_roots, strict=True):
+                        if clone.over:
+                            if clone.winner is None:
+                                cells_by_world[wi][i][j].append(0.0)
+                            else:
+                                cells_by_world[wi][i][j].append(
+                                    1.0 if clone.winner == root.our_side_idx else -1.0
+                                )
+                        else:
+                            next_ext_meta.append((wi, i, j))
+                            next_ext_clones.append(clone)
+                            next_ext_roots.append(root)
+                    ext_meta = next_ext_meta
+                    ext_clones = next_ext_clones
+                    ext_roots = next_ext_roots
+                if ext_clones:
+                    ext_obs = [
+                        root.encode_obs(clone, root.our_side_idx)
+                        for clone, root in zip(ext_clones, ext_roots, strict=True)
+                    ]
+                    ext_vals = policy.values_from_obs(np.stack(ext_obs, axis=0))
+                    for (wi, i, j), v in zip(ext_meta, ext_vals.tolist(), strict=True):
+                        cells_by_world[wi][i][j].append(float(v))
 
         # Assemble per-world payoff matrices (with optional Turn-2 Nash refinement & prior bonus).
         precomputed_matrices: dict[int, np.ndarray] = {}
@@ -1745,15 +1836,66 @@ def search_public_rust(
                         base_mean = float(np.mean(cells[i][j])) if cells[i][j] else 0.0
                         cells[i][j] = [0.5 * base_mean + 0.5 * float(np.mean(vals_list))]
 
-            mat = np.empty((len(our_orders_tuple), len(opp_orders)), dtype=float)
-            for i, our_c in enumerate(our_orders_tuple):
-                bonus = (
-                    prior_bonus * float(np.log(max(our_prior_map.get(our_c, 1e-4), 1e-4)))
-                    if prior_bonus > 0.0
-                    else 0.0
-                )
-                for j in range(len(opp_orders)):
-                    mat[i, j] = (float(np.mean(cells[i][j])) if cells[i][j] else 0.0) + bonus
+            raw_mat = np.array(
+                [
+                    [float(np.mean(cells[i][j])) if cells[i][j] else 0.0 for j in range(len(opp_orders))]
+                    for i in range(len(our_orders_tuple))
+                ],
+                dtype=float,
+            )
+            is_hopeless_flat = (
+                raw_mat.size > 0
+                and float(raw_mat.max()) <= -0.90
+                and float(raw_mat.max() - raw_mat.min()) < 0.02
+                and len(our_orders_tuple) > 1
+            )
+            if is_hopeless_flat:
+                base_obs = root.encode_obs(root.battle, root.our_side_idx)
+                base_mons = base_obs[: 12 * RICH_MON_WIDTH].reshape(12, RICH_MON_WIDTH)
+                base_foe_hp = float((base_mons[6:12, 8] * base_mons[6:12, 15] * (1.0 - base_mons[6:12, 11])).sum())
+                base_foe_fainted = float((base_mons[6:12, 8] * base_mons[6:12, 11]).sum())
+                tie_seeds = future_seeds[: min(len(future_seeds), 4)]
+                tie_opp_orders = opp_orders[: min(2, len(opp_orders))]
+                dmg_tiebreak = np.zeros(len(our_orders_tuple), dtype=float)
+                our_idx_r = root.our_side_idx
+                opp_idx_r = root.opp_side_idx
+                for i, our_c in enumerate(our_orders_tuple):
+                    tot_prog = 0.0
+                    n_evals = 0
+                    for opp_c in tie_opp_orders:
+                        for fseed in tie_seeds:
+                            c = root.battle.fork(seed=fseed)
+                            if our_c != "<wait>" and c.request_kind(our_idx_r) != "wait":
+                                c.submit(our_idx_r, our_c)
+                            if not c.over and opp_c != "<wait>" and c.request_kind(opp_idx_r) != "wait":
+                                c.submit(opp_idx_r, opp_c)
+                            post_obs = root.encode_obs(c, our_idx_r)
+                            post_mons = post_obs[: 12 * RICH_MON_WIDTH].reshape(12, RICH_MON_WIDTH)
+                            post_foe_hp = float(
+                                (post_mons[6:12, 8] * post_mons[6:12, 15] * (1.0 - post_mons[6:12, 11])).sum()
+                            )
+                            post_foe_fainted = float((post_mons[6:12, 8] * post_mons[6:12, 11]).sum())
+                            tot_prog += max(0.0, base_foe_hp - post_foe_hp) + 0.25 * max(
+                                0.0, post_foe_fainted - base_foe_fainted
+                            )
+                            n_evals += 1
+                    dmg_tiebreak[i] = tot_prog / max(1, n_evals)
+
+                mat = np.empty_like(raw_mat)
+                for i, our_c in enumerate(our_orders_tuple):
+                    tiny_prior = 0.0005 * float(np.log(max(our_prior_map.get(our_c, 1e-4), 1e-4)))
+                    for j in range(len(opp_orders)):
+                        mat[i, j] = raw_mat[i, j] + 0.02 * dmg_tiebreak[i] + tiny_prior
+            else:
+                mat = np.empty_like(raw_mat)
+                for i, our_c in enumerate(our_orders_tuple):
+                    bonus = (
+                        prior_bonus * float(np.log(max(our_prior_map.get(our_c, 1e-4), 1e-4)))
+                        if prior_bonus > 0.0
+                        else 0.0
+                    )
+                    for j in range(len(opp_orders)):
+                        mat[i, j] = raw_mat[i, j] + bonus
             precomputed_matrices[id(root)] = mat
 
         def select(obs_handle: tuple[RustWorldRoot, int] | None) -> list[str]:
@@ -1857,6 +1999,27 @@ def _detect_team_control_roles(packed_team: str) -> tuple[dict[int, str], dict[i
         elif "tailwind" in moves:
             setters.setdefault(idx, "speed:tailwind")
     return setters, abusers
+
+
+def _opponent_has_weather_setter(opp_species: Sequence[str]) -> bool:
+    """True when any previewed opponent species (or its Mega forme) has a weather-setting ability."""
+    species_db = load_species()
+    for sp in opp_species:
+        sp_data = species_db.get(to_id(sp)) or {}
+        abs_map = sp_data.get("abilities") or {}
+        all_abs = {to_id(a) for a in abs_map.values() if a}
+        for forme_name in sp_data.get("otherFormes") or ():
+            fdata = species_db.get(to_id(forme_name)) or {}
+            if fdata.get("isMega"):
+                all_abs.add(to_id((fdata.get("abilities") or {}).get("0")))
+        if any(a in _WEATHER_SETTER_ABILITIES for a in all_abs):
+            return True
+    return False
+
+
+def _deterministic_preview_seed(our_species: Sequence[str], opp_species: Sequence[str]) -> int:
+    payload = "|".join(sorted(to_id(s) for s in our_species)) + "||" + "|".join(sorted(to_id(s) for s in opp_species))
+    return int(zlib.crc32(payload.encode("utf-8")) & 0x7FFFFFFF) or 1
 
 
 def _opponent_has_field_engine(opp_species: list[str], config: PolicyConfig) -> bool:
@@ -2033,7 +2196,7 @@ def _sample_preview_worlds(
     opp_idx = 1 - our_idx
     order_weights: dict[tuple[frozenset[int], frozenset[int]], tuple[str, float]] = {}
 
-    # 2a. Neural opponent preview on prior-estimated opponent sets (75% weight).
+    # 2a. Neural opponent preview on prior-estimated opponent sets (65% weight).
     try:
         teams_p = [packed_team, opp_packed_primary] if our_idx == 0 else [opp_packed_primary, packed_team]
         probe = pikapro.Battle("championsvgc", teams_p, seed=(1, 2, 3, 4), log=True)
@@ -2041,18 +2204,18 @@ def _sample_preview_worlds(
         pv_mask = np.ones(space.preview_size, dtype=bool)
         o_idx, o_probs = policy.top_preview_indices(opp_obs, pv_mask, limit=360)
         orders_table = policy.preview_orders.cpu().numpy()
-        o_grouped = _dedup_preview_groups(o_idx, o_probs, orders_table)[:4]
+        o_grouped = _dedup_preview_groups(o_idx, o_probs, orders_table)[:6]
         n_sum = sum(p for _, _, p in o_grouped) or 1.0
         for _, order, p in o_grouped:
             key = (frozenset((order[0], order[1])), frozenset((order[2], order[3])))
             cmd = "team " + "".join(str(i + 1) for i in order)
-            order_weights[key] = (cmd, 0.75 * (p / n_sum))
+            order_weights[key] = (cmd, 0.65 * (p / n_sum))
     except Exception:
         pass
 
-    # 2b. Hybrid usage+matchup predictor (25% weight, or 100% if neural probe failed).
+    # 2b. Hybrid usage+matchup predictor (35% weight, or 100% if neural probe failed).
     pred_orders = predict_preview_hybrid(opp_species, our_species, config)
-    h_weight = 0.25 if order_weights else 1.0
+    h_weight = 0.35 if order_weights else 1.0
     h_kept: list[tuple[tuple[frozenset[int], frozenset[int]], str, float]] = []
     seen_h: set[tuple[frozenset[int], frozenset[int]]] = set()
     for c in pred_orders or ():
@@ -2064,7 +2227,7 @@ def _sample_preview_worlds(
             continue
         seen_h.add(key)
         h_kept.append((key, "team " + "".join(str(i + 1) for i in o), max(float(c.probability), 1e-6)))
-        if len(h_kept) >= 2:
+        if len(h_kept) >= 4:
             break
     if h_kept:
         h_sum = sum(p for _, _, p in h_kept) or 1.0
@@ -2073,17 +2236,41 @@ def _sample_preview_worlds(
             add_w = h_weight * (p / h_sum)
             order_weights[key] = (prev[0], prev[1] + add_w) if prev else (cmd, add_w)
 
-    top_cmds = sorted(order_weights.values(), key=lambda r: -r[1])
-    if not top_cmds:
-        top_cmds = [("team 1234", 1.0)]
+    ranked_entries = sorted(order_weights.items(), key=lambda r: -r[1][1])
+    if not ranked_entries:
+        ranked_entries = [((frozenset((0, 1)), frozenset((2, 3))), ("team 1234", 1.0))]
 
-    # 3. Combine top opponent preview orders with set variants up to `worlds`.
-    combined: list[tuple[str, str, float]] = []
-    for opp_cmd, o_prob in top_cmds:
-        for opp_packed, s_prob in set_variants:
-            combined.append((opp_packed, opp_cmd, o_prob * s_prob))
-    combined.sort(key=lambda row: -row[2])
-    kept = combined[:worlds]
+    # 3. Lead-first world allocation: prioritize distinct opponent lead pairs across up to
+    # `worlds` slots before adding alt-set variants on the top leads.
+    lead_primary: list[tuple[str, float]] = []
+    seen_leads: set[frozenset[int]] = set()
+    overflow_cmds: list[tuple[str, float]] = []
+    for (lead_key, _back_key), (opp_cmd, o_prob) in ranked_entries:
+        if lead_key not in seen_leads:
+            seen_leads.add(lead_key)
+            lead_primary.append((opp_cmd, o_prob))
+        else:
+            overflow_cmds.append((opp_cmd, o_prob))
+
+    has_distinct_alt = len(set_variants) >= 2 and set_variants[1][0] != opp_packed_primary
+    alt_packed = set_variants[1][0] if has_distinct_alt else None
+    max_lead_slots = max(1, worlds - (2 if has_distinct_alt and worlds >= 6 else 0))
+
+    kept: list[tuple[str, str, float]] = []
+    for opp_cmd, o_prob in lead_primary[:max_lead_slots]:
+        kept.append((opp_packed_primary, opp_cmd, o_prob * (0.7 if has_distinct_alt else 1.0)))
+
+    if alt_packed is not None:
+        for opp_cmd, o_prob in lead_primary[:2]:
+            if len(kept) >= worlds:
+                break
+            kept.append((alt_packed, opp_cmd, o_prob * 0.3))
+
+    for opp_cmd, o_prob in lead_primary[max_lead_slots:] + overflow_cmds:
+        if len(kept) >= worlds:
+            break
+        kept.append((opp_packed_primary, opp_cmd, o_prob))
+
     total_w = sum(w for _, _, w in kept) or 1.0
     return [(p, cmd, w / total_w) for p, cmd, w in kept]
 
@@ -2230,22 +2417,37 @@ def search_teampreview_rust(
     *,
     candidates: int = 8,
     worlds: int = 8,
-    seeds: int = 3,
+    seeds: int = 6,
     rollout_turns: int = 3,
     worst_case_weight: float = 0.15,
     prior_bonus: float = 0.035,
     min_prior_prob: float = 0.04,
-    seed: int = 1,
+    override_margin: float = 0.04,
+    high_conf_override_margin: float = 0.08,
+    high_conf_threshold: float = 0.85,
+    weather_drop_penalty: float = 0.08,
+    seed: int | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Run batched multi-turn Rust lookahead search at Team Preview (fog-safe, regulation-indifferent).
 
     Returns ``("/team XXXX", audit_dict)``.
     """
+    from poke_env.teambuilder.teambuilder import Teambuilder
+
     config = PolicyConfig()
     space = pikapro.ActionSpace("championsvgc")
-    rng = np.random.default_rng(seed)
     opp_preview = list(getattr(battle, "teampreview_opponent_team", None) or ())
     opp_species = [to_id(getattr(m, "species", None)) for m in opp_preview if getattr(m, "species", None)]
+    our_species = [
+        to_id(e.species or e.nickname)
+        for e in Teambuilder.parse_packed_team(packed_team)[:6]
+    ]
+    resolved_seed = (
+        int(seed)
+        if seed is not None
+        else _deterministic_preview_seed(our_species, opp_species)
+    )
+    rng = np.random.default_rng(resolved_seed)
 
     our_cands = _select_preview_candidates(
         packed_team,
@@ -2318,7 +2520,12 @@ def search_teampreview_rust(
         for key, v in zip(eval_keys, preds.tolist(), strict=True):
             cell_vals.setdefault(key, []).append(float(v))
 
+    setters, abusers = _detect_team_control_roles(packed_team)
+    opp_has_weather = _opponent_has_weather_setter(opp_species)
+    neural_top1_order = set(our_cands[0][1])
+
     scored_rows: list[dict[str, Any]] = []
+    scored_by_ci: list[float] = []
     best_i = 0
     best_score = -1e9
     for ci, (pv_idx, our_order, prior, injected) in enumerate(our_cands):
@@ -2332,7 +2539,24 @@ def search_teampreview_rust(
         # Diversity-injected field setters get a gentle prior floor so genuine blind spots can win.
         eff_prior = max(prior, 0.06) if injected else max(prior, 1e-4)
         bonus = prior_bonus * float(np.log(eff_prior)) if prior_bonus > 0.0 else 0.0
-        total = (1.0 - worst_case_weight) * expected + worst_case_weight * tail + bonus
+
+        # Guard against 3-turn preview bait dropping our weather setter vs opposing weather
+        # or bringing a weather abuser without its setter.
+        w_pen = 0.0
+        weather_blocked = False
+        order_set = set(our_order)
+        for s_idx, role in setters.items():
+            if not role.startswith("weather:") or s_idx in order_set:
+                continue
+            w_kind = role.split(":", 1)[1]
+            brings_abuser = any(a_idx in order_set and aw == w_kind for a_idx, aw in abusers.items())
+            if (brings_abuser and opp_has_weather) or (opp_has_weather and s_idx in neural_top1_order):
+                w_pen += weather_drop_penalty
+            if ci > 0 and opp_has_weather and s_idx in neural_top1_order and brings_abuser:
+                weather_blocked = True
+
+        total = (1.0 - worst_case_weight) * expected + worst_case_weight * tail + bonus - w_pen
+        scored_by_ci.append(total)
         digits = "".join(str(k + 1) for k in our_order)
         scored_rows.append(
             {
@@ -2342,12 +2566,26 @@ def search_teampreview_rust(
                 "injected": injected,
                 "expected": round(expected, 4),
                 "tail": round(tail, 4),
+                "weather_penalty": round(w_pen, 4),
+                "weather_blocked": weather_blocked,
                 "score": round(total, 4),
             }
         )
-        if total > best_score:
+        if not weather_blocked and total > best_score:
             best_score = total
             best_i = ci
+
+    neural_top1_score = scored_by_ci[0]
+    neural_top1_prior = float(our_cands[0][2])
+    req_margin = (
+        high_conf_override_margin
+        if neural_top1_prior >= high_conf_threshold
+        else override_margin
+    )
+    margin_blocked = False
+    if best_i != 0 and (best_score - neural_top1_score) < req_margin:
+        best_i = 0
+        margin_blocked = True
 
     chosen_digits = "".join(str(k + 1) for k in our_cands[best_i][1])
     scored_rows.sort(key=lambda r: -r["score"])
@@ -2355,6 +2593,8 @@ def search_teampreview_rust(
         "chosen": chosen_digits,
         "neural_top1": top_digits,
         "overturned": chosen_digits != top_digits,
+        "margin_blocked": margin_blocked,
+        "required_margin": round(req_margin, 4),
         "candidates_tested": len(our_cands),
         "opp_worlds": len(opp_worlds),
         "top_candidates": scored_rows[:5],
