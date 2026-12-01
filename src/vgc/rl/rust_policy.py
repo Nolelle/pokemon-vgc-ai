@@ -635,6 +635,8 @@ class RustFactoredPolicy(nn.Module):
             self._pixilate_id = _lookup_1based_id(ability_names, "pixilate")
             self._refrigerate_id = _lookup_1based_id(ability_names, "refrigerate")
             self._galvanize_id = _lookup_1based_id(ability_names, "galvanize")
+            self._prankster_id = _lookup_1based_id(ability_names, "prankster")
+            self._neutralizinggas_id = _lookup_1based_id(ability_names, "neutralizinggas")
             self._freezedry_id = _lookup_1based_id(move_names, "freezedry")
         else:
             self.combat_phys_proj = None
@@ -666,6 +668,8 @@ class RustFactoredPolicy(nn.Module):
             self._pixilate_id = -1
             self._refrigerate_id = -1
             self._galvanize_id = -1
+            self._prankster_id = -1
+            self._neutralizinggas_id = -1
             self._freezedry_id = -1
 
         # Remove per-slot PP/disabled from mon_scalars so the Transformer token is 100%
@@ -785,6 +789,17 @@ class RustFactoredPolicy(nn.Module):
         tr_rank = rank * is_tr
         return spe_norm, spe_log, rank, tr_rank
 
+    def _effective_abilities(
+        self, mons: torch.Tensor, act: torch.Tensor, ab: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Suppress active ability IDs across the board when Neutralizing Gas is active."""
+        if self.policy_version < 4 or self._neutralizinggas_id <= 0:
+            return ab, torch.zeros((mons.shape[0], 1), device=mons.device, dtype=torch.bool)
+        is_alive_active = (act > 0) & (mons[:, :, 11] < 0.5)
+        ngas_active = (is_alive_active & (ab == self._neutralizinggas_id)).any(dim=1, keepdim=True)
+        ab_eff = torch.where(ngas_active, 0, ab)
+        return ab_eff, ngas_active
+
     def _compute_speed_features(
         self,
         mons: torch.Tensor,
@@ -800,6 +815,8 @@ class RustFactoredPolicy(nn.Module):
         own_raw = mons[:, :6, 53] * 255.0
         foe_raw = mons[:, 6:12, 59] * 255.0 + 36.0
         raw_spe = torch.cat((own_raw, foe_raw), dim=1)
+
+        ab_eff, ngas_active = self._effective_abilities(mons, act, ab)
 
         # Stat stage multiplier from Speed boost (`col 27`, stored as stage / 6.0).
         stage = torch.round(mons[:, :, 27] * 6.0)
@@ -822,21 +839,24 @@ class RustFactoredPolicy(nn.Module):
         snow = (glob[:, 43] > 0.5).unsqueeze(-1)
         w_boost = torch.zeros_like(it, dtype=torch.bool)
         if self._chlorophyll_id > 0:
-            w_boost = w_boost | (sun & (ab == self._chlorophyll_id))
+            w_boost = w_boost | (sun & (ab_eff == self._chlorophyll_id))
         if self._swiftswim_id > 0:
-            w_boost = w_boost | (rain & (ab == self._swiftswim_id))
+            w_boost = w_boost | (rain & (ab_eff == self._swiftswim_id))
         if self._sandrush_id > 0:
-            w_boost = w_boost | (sand & (ab == self._sandrush_id))
+            w_boost = w_boost | (sand & (ab_eff == self._sandrush_id))
         if self._slushrush_id > 0:
-            w_boost = w_boost | (snow & (ab == self._slushrush_id))
+            w_boost = w_boost | (snow & (ab_eff == self._slushrush_id))
 
         if self.policy_version >= 4:
+            magic_room = (glob[:, 57] > 0.5).unsqueeze(-1)
+            if self._scarf_item_id > 0:
+                scarf_mult = torch.where(magic_room, 1.0, scarf_mult)
             electric = (glob[:, 48] > 0.5).unsqueeze(-1)
             if self._surgesurfer_id > 0:
-                w_boost = w_boost | (electric & (ab == self._surgesurfer_id))
-            unburden_mult = torch.where(mons[:, :, 88] > 0.5, 2.0, 1.0)
+                w_boost = w_boost | (electric & (ab_eff == self._surgesurfer_id))
+            unburden_mult = torch.where((mons[:, :, 88] > 0.5) & (~ngas_active), 2.0, 1.0)
             ironball_mult = (
-                torch.where(it == self._ironball_id, 0.5, 1.0)
+                torch.where((it == self._ironball_id) & (~magic_room), 0.5, 1.0)
                 if self._ironball_id > 0
                 else torch.ones_like(raw_spe)
             )
@@ -854,13 +874,14 @@ class RustFactoredPolicy(nn.Module):
         if self.policy_version < 4:
             return torch.stack((spe_norm, spe_log, rank, tr_rank), dim=-1)
 
-        # Same-turn Post-Mega Speed for own Mega-ready mons and un-Mega'd foes holding a Mega Stone.
+        # Same-turn Post-Mega Speed for own Mega-ready mons and un-Mega'd foes when foe Mega is still available.
         if sp is None:
             sp = mons[:, :, 0].long().clamp(0, self.species_emb.num_embeddings - 1)
         req_sp = self.mega_req_sp_by_item[it]
         target_mega_base = self.mega_spe_by_item[it]
         base_spe = mons[:, :, 59] * 255.0
-        mega_ready = (req_sp > 0) & (sp == req_sp) & (mons[:, :, 13] < 0.5) & ((mons[:, :, 63] > 0.5) | (mons[:, :, 9] < 0.5))
+        foe_can_mega = (mons[:, :, 9] < 0.5) & (glob[:, 22:23] < 0.5)
+        mega_ready = (req_sp > 0) & (sp == req_sp) & (mons[:, :, 13] < 0.5) & ((mons[:, :, 63] > 0.5) | foe_can_mega)
         mega_raw = torch.where(mega_ready, (raw_spe + (target_mega_base - base_spe)).clamp(min=1.0), raw_spe)
         mega_eff_spe = (mega_raw * total_mult) * present
         m_norm, m_log, m_rank, m_tr_rank = self._active_speed_block(mega_eff_spe, is_active, is_tr)
@@ -868,11 +889,12 @@ class RustFactoredPolicy(nn.Module):
             (spe_norm, spe_log, rank, tr_rank, m_norm, m_log, m_rank, m_tr_rank), dim=-1
         )
 
-    def _is_grounded_mask(self, mons: torch.Tensor, glob: torch.Tensor, it: torch.Tensor, ab: torch.Tensor) -> torch.Tensor:
+    def _is_grounded_mask(self, mons: torch.Tensor, glob: torch.Tensor, it: torch.Tensor, ab_eff: torch.Tensor) -> torch.Tensor:
         gravity = (glob[:, 55] > 0.5).unsqueeze(-1)
-        has_ironball = (it == self._ironball_id) if self._ironball_id > 0 else torch.zeros_like(it, dtype=torch.bool)
+        magic_room = (glob[:, 57] > 0.5).unsqueeze(-1)
+        has_ironball = ((it == self._ironball_id) & (~magic_room)) if self._ironball_id > 0 else torch.zeros_like(it, dtype=torch.bool)
         is_flying = mons[:, :, 30 + _TYPE_TO_IDX["flying"]] > 0.5
-        has_levitate = (ab == self._levitate_id) if self._levitate_id > 0 else torch.zeros_like(ab, dtype=torch.bool)
+        has_levitate = (ab_eff == self._levitate_id) if self._levitate_id > 0 else torch.zeros_like(ab_eff, dtype=torch.bool)
         return gravity | has_ironball | (~(is_flying | has_levitate))
 
     def _compute_combat_physics(
@@ -885,17 +907,19 @@ class RustFactoredPolicy(nn.Module):
     ) -> torch.Tensor:
         """Compute deterministic offense/defense, weather, terrain, and volatile physics `(B, 12, 12)`."""
         present = mons[:, :, 8]
+        ab_eff, _ = self._effective_abilities(mons, act, ab)
+
         def _stage_m(col: int) -> torch.Tensor:
             st = torch.round(mons[:, :, col] * 6.0)
             return torch.where(st >= 0.0, (2.0 + st) * 0.5, 2.0 / (2.0 - st))
 
-        is_guts = (ab == self._guts_id) if self._guts_id > 0 else torch.zeros_like(ab, dtype=torch.bool)
+        is_guts = (ab_eff == self._guts_id) if self._guts_id > 0 else torch.zeros_like(ab_eff, dtype=torch.bool)
         burn_atk_mult = torch.where((mons[:, :, 16] > 0.5) & (~is_guts), 0.5, 1.0)
-        is_huge = torch.zeros_like(ab, dtype=torch.bool)
+        is_huge = torch.zeros_like(ab_eff, dtype=torch.bool)
         if self._hugepower_id > 0:
-            is_huge = is_huge | (ab == self._hugepower_id)
+            is_huge = is_huge | (ab_eff == self._hugepower_id)
         if self._purepower_id > 0:
-            is_huge = is_huge | (ab == self._purepower_id)
+            is_huge = is_huge | (ab_eff == self._purepower_id)
         huge_mult = torch.where(is_huge, 2.0, 1.0)
         atk_eff = (_stage_m(23) * burn_atk_mult * huge_mult * present) / 4.0
         spa_eff = (_stage_m(25) * present) / 4.0
@@ -916,7 +940,7 @@ class RustFactoredPolicy(nn.Module):
         def_eff = (_stage_m(24) * snow_def * ref_mult * present) / 4.0
         spd_eff = (_stage_m(26) * sand_spd * ls_mult * present) / 4.0
 
-        grounded = self._is_grounded_mask(mons, glob, it, ab) & (present > 0.5)
+        grounded = self._is_grounded_mask(mons, glob, it, ab_eff) & (present > 0.5)
         grounded_f = grounded.to(mons.dtype)
         is_active_f = ((act > 0) & (mons[:, :, 11] < 0.5)).to(mons.dtype)
         sun = (((glob[:, 40] > 0.5) | (glob[:, 44] > 0.5)).unsqueeze(-1)).to(mons.dtype) * is_active_f
@@ -956,12 +980,12 @@ class RustFactoredPolicy(nn.Module):
         """Compute deterministic type effectiveness, ability/terrain immunities, and STAB `(B, 6, 4, 8)`."""
         bsz = mons.shape[0]
         dtype = mons.dtype
+        ab_eff, _ = self._effective_abilities(mons, act, ab)
         foe_mons = mons[:, 6:12, :]
         foe_act = act[:, 6:12]
-        foe_ab = ab[:, 6:12]
-        foe_it = it[:, 6:12]
+        foe_ab = ab_eff[:, 6:12]
         foe_alive = mons[:, 6:12, 11] < 0.5
-        foe_grounded = self._is_grounded_mask(mons, glob, it, ab)[:, 6:12]
+        foe_grounded = self._is_grounded_mask(mons, glob, it, ab_eff)[:, 6:12]
 
         m_f0 = (foe_act == 1) & foe_alive
         m_f1 = (foe_act == 2) & foe_alive
@@ -978,7 +1002,7 @@ class RustFactoredPolicy(nn.Module):
         mv_cat = self.mv_cat_idx[own_mvs]
         is_dmg = mv_present & (mv_cat > 0)
         mv_t = self.mv_type_idx[own_mvs].clamp(min=0)  # (B, 6, 4)
-        own_ab = ab[:, :6].unsqueeze(-1)  # (B, 6, 1)
+        own_ab = ab_eff[:, :6].unsqueeze(-1)  # (B, 6, 1)
 
         is_normal = is_dmg & (mv_t == _TYPE_TO_IDX["normal"])
         ate_mult = torch.ones((bsz, 6, 4), device=mons.device, dtype=dtype)
@@ -998,8 +1022,12 @@ class RustFactoredPolicy(nn.Module):
         mv_sound = self.mv_sound[own_mvs]
         mv_bullet = self.mv_bullet[own_mvs]
         mv_foe_tgt = self.mv_foe_target[own_mvs]
-        gravity = glob[:, 55] > 0.5
         psychic_ter = glob[:, 51] > 0.5
+        is_prankster_status = (
+            (mv_present & (mv_cat == 0) & (own_ab == self._prankster_id))
+            if self._prankster_id > 0
+            else torch.zeros_like(mv_present)
+        )
 
         def _ab_in(fab: torch.Tensor, ids: tuple[int, ...]) -> torch.Tensor:
             out = torch.zeros_like(fab, dtype=torch.bool)
@@ -1008,16 +1036,31 @@ class RustFactoredPolicy(nn.Module):
                     out = out | (fab == aid)
             return out
 
+        foe_side_prio_blk = (
+            (f0_present & _ab_in(f0_ab, (self._armortail_id, self._dazzling_id, self._queenlymajesty_id)))
+            | (f1_present & _ab_in(f1_ab, (self._armortail_id, self._dazzling_id, self._queenlymajesty_id)))
+        )
+
+        flying_i = _TYPE_TO_IDX["flying"]
+        ground_i = _TYPE_TO_IDX["ground"]
+        dark_i = _TYPE_TO_IDX["dark"]
+
         def _vs_foe(ftypes: torch.Tensor, fab: torch.Tensor, fgr: torch.Tensor, fpres: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-            eff = torch.where(ftypes[:, None, None, :] > 0.5, chart_rows, 1.0).prod(dim=-1)
+            eff_terms = torch.where(ftypes[:, None, None, :] > 0.5, chart_rows, 1.0)
+            ground_fgr = is_dmg & (mv_t == ground_i) & fgr[:, None, None]
+            fly_col = torch.where(ground_fgr, torch.ones_like(eff_terms[..., flying_i]), eff_terms[..., flying_i])
+            eff = torch.cat(
+                (eff_terms[..., :flying_i], fly_col.unsqueeze(-1), eff_terms[..., flying_i + 1 :]), dim=-1
+            ).prod(dim=-1)
             if self._freezedry_id > 0:
                 has_water = ftypes[:, _TYPE_TO_IDX["water"]] > 0.5
                 fd_cond = (own_mvs == self._freezedry_id) & has_water[:, None, None]
                 eff = torch.where(fd_cond, eff * 4.0, eff)
 
             imm = torch.zeros_like(eff, dtype=torch.bool)
-            # Ground vs Levitate/Earth Eater (unless Gravity)
-            imm = imm | (is_dmg & (mv_t == _TYPE_TO_IDX["ground"]) & (~gravity[:, None, None]) & _ab_in(fab, (self._levitate_id, self._eartheater_id))[:, None, None])
+            # Ground vs Levitate (negated when foe is grounded by Gravity/Iron Ball) & Earth Eater (ability-suppressed only)
+            imm = imm | (is_dmg & (mv_t == ground_i) & (~fgr[:, None, None]) & _ab_in(fab, (self._levitate_id,))[:, None, None])
+            imm = imm | (is_dmg & (mv_t == ground_i) & _ab_in(fab, (self._eartheater_id,))[:, None, None])
             # Electric absorb/redirect
             imm = imm | (is_dmg & (mv_t == _TYPE_TO_IDX["electric"]) & _ab_in(fab, (self._lightningrod_id, self._voltabsorb_id, self._motordrive_id))[:, None, None])
             # Water absorb/redirect
@@ -1033,9 +1076,12 @@ class RustFactoredPolicy(nn.Module):
                 imm = imm | (mv_bullet & (fab == self._bulletproof_id)[:, None, None])
             if self._goodasgold_id > 0:
                 imm = imm | (mv_present & (mv_cat == 0) & mv_foe_tgt & (fab == self._goodasgold_id)[:, None, None])
-            # Priority blockers (Armor Tail/Dazzling/Queenly Majesty or Psychic Terrain on grounded foe)
-            prio_blk = _ab_in(fab, (self._armortail_id, self._dazzling_id, self._queenlymajesty_id)) | (psychic_ter & fgr)
-            imm = imm | (mv_present & (mv_prio > 0.0) & mv_foe_tgt & prio_blk[:, None, None])
+            # Prankster status moves fail against Dark-type foes
+            is_dark = ftypes[:, dark_i] > 0.5
+            imm = imm | (is_prankster_status & mv_foe_tgt & is_dark[:, None, None])
+            # Priority blockers: opposing Armor Tail/Dazzling/Queenly Majesty side-wide, or Psychic Terrain on grounded target
+            prio_blk = foe_side_prio_blk | (psychic_ter & fgr)
+            imm = imm | (mv_present & ((mv_prio > 0.0) | is_prankster_status) & mv_foe_tgt & prio_blk[:, None, None])
 
             eff = torch.where(imm, 0.0, eff)
             active_mask = fpres[:, None, None] & mv_present

@@ -1252,3 +1252,168 @@ def test_v4_deterministic_physics_and_lossless_v3_upgrade() -> None:
         v4c_init = upgrade_v3_to_v4(v4b)
         with torch.no_grad():
             assert float((v4b.value_from_context(v4b.encode_board(obs).context)[0] - v4c_init.value_from_context(v4c_init.encode_board(obs).context)[0]).abs().max()) < 1e-5
+
+
+def test_v4_physics_edge_cases() -> None:
+    """Verify v4 deterministic physics fixes: Gravity/Iron Ball vs Flying/Levitate/Earth Eater,
+    side-wide Armor Tail, Prankster vs Dark & Psychic Terrain, Neutralizing Gas suppression,
+    opponent `mega_used` gating Post-Mega Speed, and Magic Room disabling Scarf/Iron Ball.
+    """
+    import torch
+
+    from vgc.rl.rust_policy import RustFactoredPolicy
+
+    t_own = (
+        "Garchomp||LifeOrb|RoughSkin|Earthquake,DragonClaw,RockSlide,Protect|Jolly|2,32,,,,32||||50|]"
+        "Whimsicott||FocusSash|Prankster|Taunt,Tailwind,Moonblast,Protect|Timid|2,,,32,,32||||50|]"
+        "Incineroar||SafetyGoggles|Intimidate|FakeOut,FlareBlitz,KnockOff,PartingShot|Careful|32,,16,,18,||||50|]"
+        "Gyarados||ChoiceScarf|Intimidate|Waterfall,Earthquake,Crunch,Protect|Jolly|2,32,,,,32||||50|]"
+        "Ursaluna||FlameOrb|Guts|Facade,HeadlongRush,Earthquake,Protect|Brave|32,32,,,2,||||50|]"
+        "Weezing-Galar||SitrusBerry|NeutralizingGas|SludgeBomb,DazzlingGleam,WillOWisp,Protect|Bold|32,,32,,2,||||50|"
+    )
+    t_foe = (
+        "Charizard||Leftovers|Blaze|HeatWave,AirSlash,SolarBeam,Protect|Timid|2,,,32,,32||||50|]"
+        "Rotom-Wash||SitrisBerry|Levitate|HydroPump,Thunderbolt,WillOWisp,Protect|Modest|32,,,32,,2||||50|]"
+        "Orthworm||RockyHelmet|EarthEater|BodyPress,HeavySlam,ShedTail,Protect|Impish|32,,32,,2,||||50|]"
+        "Farigiraf||ThroatSpray|ArmorTail|HyperVoice,PsychicNoise,TrickRoom,Protect|Modest|32,,,32,,2||||50|]"
+        "Pelipper||DampRock|Drizzle|WeatherBall,Hurricane,WideGuard,Protect|Modest|2,,,32,,32||||50|]"
+        "Gengar||Gengarite|CursedBody|ShadowBall,SludgeBomb,IcyWind,Protect|Timid|2,,,32,,32||||50|"
+    )
+    # Fix typo in t_foe item name so pikapro accepts it cleanly
+    t_foe = t_foe.replace("SitrisBerry", "SitrusBerry")
+
+    v4 = RustFactoredPolicy(width=48, layers=1, policy_version=4).eval()
+    glob_base = 12 * RICH_MON_WIDTH
+
+    def _split(obs_np: np.ndarray):
+        x = torch.from_numpy(obs_np).unsqueeze(0)
+        mons = x[:, :glob_base].view(1, 12, RICH_MON_WIDTH)
+        glob = x[:, glob_base:]
+        ids = mons[:, :, :8].long()
+        return mons, glob, ids[:, :, 1], ids[:, :, 2], ids[:, :, 3], ids[:, :, 0], ids[:, :6, 4:8]
+
+    # 1. Gravity vs Flying (Charizard = 2x), Levitate (Rotom-Wash = 2x), Earth Eater (Orthworm = 0x)
+    b1 = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b1.submit(0, "team 1234")
+    b1.submit(1, "team 1234")  # Foe0=Charizard, Foe1=Rotom-Wash
+    o_base = b1.encode_rich(0)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_base)
+    mu0 = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    # Garchomp (row 0) Earthquake (move 0): both Charizard (z0=1) and Rotom-W (z1=1) are immune normally.
+    assert float(mu0[0, 0, 0, 1]) == 1.0 and float(mu0[0, 0, 0, 4]) == 1.0
+    o_grav = o_base.copy()
+    o_grav[glob_base + 55] = 1.0  # field.gravity
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_grav)
+    mu_g = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_g[0, 0, 0, 0]) == pytest.approx(0.5)  # 2x vs Charizard -> log2(2)/2 = 0.5
+    assert float(mu_g[0, 0, 0, 1]) == 0.0
+    assert float(mu_g[0, 0, 0, 3]) == pytest.approx(0.5)  # 2x vs Rotom-Wash
+    assert float(mu_g[0, 0, 0, 4]) == 0.0
+
+    # Replace Foe1 with Orthworm (row 8) under Gravity: before its ability is revealed it could
+    # be Sand Veil; once Earth Eater is revealed (`col 2 = _eartheater_id`), Gravity still leaves it 0x!
+    b1_orth = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b1_orth.submit(0, "team 1234")
+    b1_orth.submit(1, "team 1324")  # Foe0=Charizard, Foe1=Orthworm
+    o_orth = b1_orth.encode_rich(0)
+    o_orth[glob_base + 55] = 1.0
+    o_orth[(6 + 2) * RICH_MON_WIDTH + 2] = float(v4._eartheater_id)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_orth)
+    mu_orth = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_orth[0, 0, 0, 4]) == 1.0  # Orthworm Earth Eater still 0x!
+
+    # 2. Side-wide Armor Tail (revealed Farigiraf Foe0 blocks Fake Out on partner Pelipper Foe1!)
+    b2 = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b2.submit(0, "team 3214")  # Own0=Incineroar (row2), Own1=Whimsicott (row1)
+    b2.submit(1, "team 4512")  # Foe0=Farigiraf, Foe1=Pelipper
+    o_at = b2.encode_rich(0)
+    o_at[(6 + 3) * RICH_MON_WIDTH + 2] = float(v4._armortail_id)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_at)
+    mu_at = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    # Incineroar FakeOut (row2, mv0) blocked against BOTH Farigiraf (z0=1) and Pelipper (z1=1); FlareBlitz (mv1) not blocked vs Pelipper (z1=0)
+    assert float(mu_at[0, 2, 0, 1]) == 1.0 and float(mu_at[0, 2, 0, 4]) == 1.0
+    assert float(mu_at[0, 2, 1, 4]) == 0.0
+    # Whimsicott Prankster Tailwind (row1, mv1) is self-side -> NOT blocked (z0=0, z1=0)
+    assert float(mu_at[0, 1, 1, 1]) == 0.0 and float(mu_at[0, 1, 1, 4]) == 0.0
+    # Neutralizing Gas active on board suppresses Armor Tail priority block!
+    b2_ng = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b2_ng.submit(0, "team 3614")  # Own0=Incineroar, Own1=Weezing-Galar (Neutralizing Gas)
+    b2_ng.submit(1, "team 4512")  # Foe0=Farigiraf, Foe1=Pelipper
+    o_ng_at = b2_ng.encode_rich(0)
+    o_ng_at[(6 + 3) * RICH_MON_WIDTH + 2] = float(v4._armortail_id)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_ng_at)
+    mu_ng = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_ng[0, 2, 0, 1]) == 0.0 and float(mu_ng[0, 2, 0, 4]) == 0.0
+
+    # 3. Prankster vs Dark (Incineroar) & Psychic Terrain grounded vs Flying
+    b3 = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b3.submit(0, "team 2134")  # Own0=Whimsicott (row1)
+    b3.submit(1, "team 5146")  # Foe0=Pelipper (Water/Flying)
+    # Also test mirror vs t_own (Incineroar + Whimsicott)
+    b3_dark = pikapro.Battle("championsvgc", [t_own, t_own], seed=[2, 3, 4, 5], log=True)
+    b3_dark.submit(0, "team 2134")  # Whimsicott
+    b3_dark.submit(1, "team 3145")  # Foe0=Incineroar (Dark), Foe1=Garchomp (grounded Dragon/Ground)
+    o_pk = b3_dark.encode_rich(0)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_pk)
+    mu_pk = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    # Whimsicott (row1) Taunt (mv0) vs Foe0 Incineroar (Dark) = immune (z0=1); vs Foe1 Garchomp = works (z1=0)
+    assert float(mu_pk[0, 1, 0, 1]) == 1.0 and float(mu_pk[0, 1, 0, 4]) == 0.0
+    # Turn on Psychic Terrain -> Garchomp (grounded) now blocks Prankster Taunt too (`z1=1`)!
+    o_pk_psyc = o_pk.copy()
+    o_pk_psyc[glob_base + 51] = 1.0
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_pk_psyc)
+    mu_pk_psyc = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_pk_psyc[0, 1, 0, 4]) == 1.0
+    # Pelipper (ungrounded Flying) is NOT blocked by Psychic Terrain (`z0=0`)!
+    o_pel = b3.encode_rich(0)
+    o_pel[glob_base + 51] = 1.0
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_pel)
+    mu_pel = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_pel[0, 1, 0, 1]) == 0.0
+
+    # 4. Magic Room disables Choice Scarf 1.5x & Iron Ball 0.5x + Iron Ball grounding;
+    #    and foe `mega_used` clears `mega_ready` Post-Mega Speed!
+    from vgc.rl.rust_policy import to_id
+
+    gengarite_id = next(i + 1 for i, n in enumerate(pikapro.names("items", "championsvgc")) if to_id(n) == "gengarite")
+    b4 = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b4.submit(0, "team 4123")  # Own0=Gyarados (row3, ChoiceScarf)
+    b4.submit(1, "team 6123")  # Foe0=Gengar (row5+6=11, Gengarite)
+    o_mr = b4.encode_rich(0)
+    o_mr[(6 + 5) * RICH_MON_WIDTH + 1] = float(gengarite_id)  # reveal Gengar's Gengarite
+    mons, glob, it, ab, act, sp, _ = _split(o_mr)
+    sp_no_mr = v4._compute_speed_features(mons, glob, it, ab, act, sp=sp)
+    # Without Magic Room: Gyarados Choice Scarf = 1.5x, Gengar pre-Mega vs Post-Mega (m_norm > spe_norm)
+    assert float(sp_no_mr[0, 11, 4]) > float(sp_no_mr[0, 11, 0])
+    o_mr_on = o_mr.copy()
+    o_mr_on[glob_base + 57] = 1.0  # field.magic_room
+    o_mr_on[glob_base + 22] = 1.0  # foe.mega_used
+    mons2, glob2, it2, ab2, act2, sp2, _ = _split(o_mr_on)
+    sp_mr_on = v4._compute_speed_features(mons2, glob2, it2, ab2, act2, sp=sp2)
+    assert float(sp_mr_on[0, 3, 0]) == pytest.approx(float(sp_no_mr[0, 3, 0]) / 1.5, rel=1e-4)
+    assert float(sp_mr_on[0, 11, 4]) == pytest.approx(float(sp_mr_on[0, 11, 0]), rel=1e-5)
+
+    # Iron Ball grounds Rotom-Wash unless Magic Room is active!
+    o_ib = o_base.copy()
+    o_ib[(6 + 1) * RICH_MON_WIDTH + 1] = float(v4._ironball_id)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_ib)
+    mu_ib = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_ib[0, 0, 0, 4]) == 0.0  # Rotom-W is grounded -> Earthquake hits!
+    o_ib_mr = o_ib.copy()
+    o_ib_mr[glob_base + 57] = 1.0
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_ib_mr)
+    mu_ib_mr = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_ib_mr[0, 0, 0, 4]) == 1.0  # Magic Room -> Iron Ball ignored -> Levitate immune again!
+
+    # 5. Neutralizing Gas disables Burn+Guts override (halves Ursaluna's atk_eff)
+    o_gut = o_base.copy()
+    o_gut[4 * RICH_MON_WIDTH + 3] = 2.0  # make Ursaluna active slot 2
+    o_gut[4 * RICH_MON_WIDTH + 16] = 1.0  # burned
+    mons, glob, it, ab, act, sp, _ = _split(o_gut)
+    cp_guts = v4._compute_combat_physics(mons, glob, it, ab, act)
+    o_gut_ng = o_gut.copy()
+    o_gut_ng[5 * RICH_MON_WIDTH + 3] = 2.0  # put Weezing-Galar active
+    mons, glob, it, ab, act, sp, _ = _split(o_gut_ng)
+    cp_ng = v4._compute_combat_physics(mons, glob, it, ab, act)
+    assert float(cp_guts[0, 4, 0]) == pytest.approx(0.25)  # Burn + Guts -> 1.0 / 4.0 = 0.25
+    assert float(cp_ng[0, 4, 0]) == pytest.approx(0.125)  # Neutralizing Gas -> halved to 0.125!
