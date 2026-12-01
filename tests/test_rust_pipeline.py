@@ -602,7 +602,9 @@ def test_rust_policy_v3_equivariance_preview_symmetry_and_roundtrip(tmp_path: Pa
         save_rust_policy,
     )
 
-    assert RUST_POLICY_VERSION == 3
+    assert RUST_POLICY_VERSION == 4
+    assert RICH_MON_WIDTH == 95
+    assert RICH_OBS_SIZE == 1208
     torch.manual_seed(42)
     model = RustFactoredPolicy(width=64, layers=2, policy_version=3).eval()
 
@@ -1112,3 +1114,141 @@ def test_distill_rust_policy_wave_smoke() -> None:
     m2 = distill_wave(student, teacher, opt, env.space, wave, random.Random(6), epochs=1, batch_size=64, value_weight=1.0)
     assert np.isfinite(m1["loss"]) and np.isfinite(m2["loss"])
     assert m2["loss"] < m1["loss"]
+
+
+def test_v4_unburden_and_control_countdown_parity() -> None:
+    """`vol_unburden` (`o[88]`) and control countdowns (`91..94`) must match 100% between
+    live `PlayerView.encode_rich` and `Battle.encode_state_rich`, and `vol_unburden` must
+    activate on seed/item consumption and clear cleanly when switching out and back in.
+    """
+    t1 = TEAM_PATH.read_text().strip()
+    t2 = (TEAM_PATH.parent / "mc_ladder_02.packed.txt").read_text().strip()
+    # Team 1 slots: 1=Salamence, 2=Excadrill, 3=Tyranitar, 4=Milotic, 5=Sneasler, 6=Indeedee
+    b = pikapro.Battle("championsvgc", [t1, t2], seed=[11, 22, 33, 44], log=True)
+    b.submit(0, "team 5614")
+    b.submit(1, "team 1234")
+
+    # Turn 1: Psychic Surge triggers Psychic Seed on Sneasler (row 4, active slot 0).
+    o_view = b.encode_rich(0)
+    o_state = b.encode_state_rich(0)
+    np.testing.assert_allclose(o_view[: 6 * RICH_MON_WIDTH], o_state[: 6 * RICH_MON_WIDTH], atol=1e-6)
+    sneasler_row = 4 * RICH_MON_WIDTH
+    assert float(o_view[sneasler_row + 88]) == 1.0
+    assert float(o_state[sneasler_row + 88]) == 1.0
+
+    # Switch Sneasler out -> switch back in next turn: Unburden must clear to 0.0!
+    b.submit(0, "switch 3, move 4")
+    b.submit(1, "move 4, move 4")
+    b.submit(0, "switch 3, move 4")
+    b.submit(1, "move 4, move 4")
+    o_view_back = b.encode_rich(0)
+    o_state_back = b.encode_state_rich(0)
+    assert float(o_view_back[sneasler_row + 88]) == 0.0
+    assert float(o_state_back[sneasler_row + 88]) == 0.0
+
+    # Verify control countdowns (`taunt_turns`, `encore_turns`, `throat_chop_turns`) parity.
+    t_ctrl = (
+        "Incineroar||SitrusBerry|Intimidate|Taunt,Protect,PartingShot,FakeOut|Careful|32,,16,,18,||||50|]"
+        "Whimsicott||FocusSash|Prankster|Encore,Protect,Moonblast,Tailwind|Timid|2,,,32,,32||||50|]"
+        "Sneasler||WhiteHerb|Unburden|ThroatChop,Protect,CloseCombat,DireClaw|Jolly|2,32,,,,32||||50|]"
+        "Gengar||Gengarite|CursedBody|ShadowBall,Protect,SludgeBomb,IcyWind|Timid|2,,,32,,32||||50|]"
+        "Milotic||Leftovers|Competitive|Scald,Protect,IceBeam,Recover|Bold|32,,32,,2,||||50|]"
+        "Indeedee||PsychicSeed|PsychicSurge|Psychic,Protect,MysticalFire,FakeOut|Timid|2,,,32,,32||||50|"
+    )
+    b2 = pikapro.Battle("championsvgc", [t_ctrl, t_ctrl], seed=[5, 6, 7, 8], log=True)
+    b2.submit(0, "team 1356")
+    b2.submit(1, "team 3156")
+    # Target foes with +1/+2 (not negative ally targets):
+    # p1 Incineroar Taunts p2 Sneasler (+1); p2 Sneasler Throat Chops p1 Incineroar (+1);
+    # p2 Incineroar Fake Outs p1 Sneasler (+2) so p1 Sneasler doesn't KO p2 Incineroar.
+    b2.submit(0, "move 1 +1, move 4 +2")
+    b2.submit(1, "move 1 +1, move 4 +2")
+    v2 = b2.encode_rich(0)
+    s2 = b2.encode_state_rich(0)
+    np.testing.assert_allclose(v2[: 6 * RICH_MON_WIDTH], s2[: 6 * RICH_MON_WIDTH], atol=1e-6)
+    # p2 Sneasler (`foe` row 2 -> global row 6+2=8) was Taunted; p1 Incineroar (`own` row 0) was Throat Chopped by p2 Sneasler?
+    # Note: p2 Sneasler used Throat Chop (move 1) on p1 Incineroar (-1) -> row 0 `throat_chop_turns` == 0.5 (1/2 after residual)
+    # Wait: p2 Sneasler moved BEFORE Incineroar, so at end-of-turn residual `throat_chop_turns` ticks down 2->1 -> 0.5!
+    assert float(v2[0 * RICH_MON_WIDTH + 94]) == pytest.approx(0.5)
+    assert float(s2[0 * RICH_MON_WIDTH + 94]) == pytest.approx(0.5)
+    assert float(v2[(6 + 2) * RICH_MON_WIDTH + 91]) > 0.0
+    assert float(s2[(6 + 2) * RICH_MON_WIDTH + 91]) == pytest.approx(float(v2[(6 + 2) * RICH_MON_WIDTH + 91]))
+
+
+def test_v4_deterministic_physics_and_lossless_v3_upgrade() -> None:
+    """`v4` Speed (`2x` Unburden + Post-Mega), Move Matchups (4x/0x/STAB), and `upgrade_v3_to_v4`
+    (preserving `v4b` logits & values on non-Unburden boards while flowing gradients to new v4 layers).
+    """
+    import torch
+
+    from vgc.rl.rust_policy import RustFactoredPolicy, load_rust_policy, upgrade_v3_to_v4
+
+    t1 = TEAM_PATH.read_text().strip()
+    t2 = (TEAM_PATH.parent / "mc_ladder_02.packed.txt").read_text().strip()
+    # Non-Unburden board: test lossless upgrade_v3_to_v4 parity.
+    b = pikapro.Battle("championsvgc", [t1, t2], seed=[1, 2, 3, 4], log=True)
+    b.submit(0, "team 1436")
+    b.submit(1, "team 1234")
+    obs = torch.from_numpy(b.encode_rich(0)).unsqueeze(0)
+
+    torch.manual_seed(77)
+    v3 = RustFactoredPolicy(width=48, layers=2, policy_version=3, ffn_mult=3).eval()
+    v4 = upgrade_v3_to_v4(v3)
+    assert v4.policy_version == 4
+
+    with torch.no_grad():
+        e3 = v3.encode_board(obs)
+        e4 = v4.encode_board(obs)
+        val3, _ = v3.value_from_context(e3.context)
+        val4, _ = v4.value_from_context(e4.context)
+        assert float((val3 - val4).abs().max()) < 1e-6
+        assert float((v3.slot0_logits(e3) - v4.slot0_logits(e4)).abs().max()) < 1e-5
+        assert float((v3.slot1_logits(e3, torch.tensor([0])) - v4.slot1_logits(e4, torch.tensor([0]))).abs().max()) < 1e-5
+        assert float((v3.preview_logits(e3) - v4.preview_logits(e4)).abs().max()) < 1e-5
+
+    # Check gradients flow immediately into combat_phys_proj and move_matchup_proj!
+    v4.train()
+    enc = v4.encode_board(obs)
+    val, _ = v4.value_from_context(enc.context)
+    loss = val.sum() + v4.slot0_logits(enc).sum()
+    loss.backward()
+    assert v4.combat_phys_proj is not None and float(v4.combat_phys_proj.weight.grad.abs().sum()) > 0.0
+    assert v4.move_matchup_proj is not None and float(v4.move_matchup_proj.weight.grad.abs().sum()) > 0.0
+
+    # Check Move Matchup tensor directly (Milotic Ice Beam vs Garchomp=4x & Lucario=0.5x + STAB Scald=1.5x).
+    # t2 slots: 1=Lucario, 2=Floette-Eternal, 3=Incineroar, 4=Rillaboom, 5=Politoed, 6=Garchomp.
+    b_mu = pikapro.Battle("championsvgc", [t1, t2], seed=[9, 8, 7, 6], log=True)
+    b_mu.submit(0, "team 4136")
+    b_mu.submit(1, "team 6134")  # Foe 0 = Garchomp, Foe 1 = Lucario; Own 0 = Milotic (Ice Beam slot 1)
+    obs_mu = torch.from_numpy(b_mu.encode_rich(0)).unsqueeze(0)
+    v4.eval()
+    mons = obs_mu[:, : 12 * RICH_MON_WIDTH].view(1, 12, RICH_MON_WIDTH)
+    glob = obs_mu[:, 12 * RICH_MON_WIDTH :]
+    ids = mons[:, :, :8].long()
+    mu = v4._compute_move_matchup(mons, glob, ids[:, :, 1], ids[:, :, 2], ids[:, :, 3], ids[:, :6, 4:8])
+    # Milotic is row 3 (`4` in 1-based team): Ice Beam is move slot 1 (`Scald=0, IceBeam=1, IcyWind=2, Protect=3`).
+    # Against Foe 0 (Garchomp Dragon/Ground): Ice Beam is 4x -> log2(4)/2 = +1.0, super_f=1.0!
+    assert float(mu[0, 3, 1, 0]) == pytest.approx(1.0)
+    assert float(mu[0, 3, 1, 2]) == pytest.approx(1.0)
+    # Scald (move slot 0) has Water STAB (+0.5 stab_feat)!
+    assert float(mu[0, 3, 0, 6]) == pytest.approx(0.5)
+
+    # Check Unburden 2x Speed + Post-Mega Speed on Sneasler (Psychic Seed consumed) & Salamence (can_mega=1).
+    b_unb = pikapro.Battle("championsvgc", [t1, t2], seed=[1, 2, 3, 4], log=True)
+    b_unb.submit(0, "team 5614")
+    b_unb.submit(1, "team 1234")
+    obs_unb = torch.from_numpy(b_unb.encode_rich(0)).unsqueeze(0)
+    m_u = obs_unb[:, : 12 * RICH_MON_WIDTH].view(1, 12, RICH_MON_WIDTH)
+    g_u = obs_unb[:, 12 * RICH_MON_WIDTH :]
+    id_u = m_u[:, :, :8].long()
+    sp_u = v4._compute_speed_features(m_u, g_u, id_u[:, :, 1], id_u[:, :, 2], id_u[:, :, 3], sp=id_u[:, :, 0])
+    # Sneasler (`row 4`) exact Spe 173 -> 2x Unburden = 346 -> spe_norm = 346/300 = 1.1533!
+    assert float(sp_u[0, 4, 0]) == pytest.approx(346.0 / 300.0, rel=1e-3)
+
+    # Verify real v4b checkpoint loads cleanly on the new 1208-obs wheel!
+    v4b_path = Path(__file__).resolve().parents[1] / "runs/rust_v4b_m256_l6_15m/policy_15000009.pt"
+    if v4b_path.is_file():
+        v4b = load_rust_policy(v4b_path)
+        v4c_init = upgrade_v3_to_v4(v4b)
+        with torch.no_grad():
+            assert float((v4b.value_from_context(v4b.encode_board(obs).context)[0] - v4c_init.value_from_context(v4c_init.encode_board(obs).context)[0]).abs().max()) < 1e-5

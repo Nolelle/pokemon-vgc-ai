@@ -217,6 +217,8 @@ def _side_patch_from_snapshot(
             "substitute": "substitute" in effects,
             "must_recharge": bool(m.get("must_recharge", False)) or "mustrecharge" in effects,
             "unburden": bool(m.get("item_lost_this_stint")) or "unburden" in effects,
+            "flash_fire": "flashfire" in effects,
+            "imprison": "imprison" in effects,
         }
         if last_move:
             entry["last_move"] = last_move
