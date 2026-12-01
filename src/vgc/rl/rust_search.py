@@ -2001,22 +2001,6 @@ def _detect_team_control_roles(packed_team: str) -> tuple[dict[int, str], dict[i
     return setters, abusers
 
 
-def _opponent_has_weather_setter(opp_species: Sequence[str]) -> bool:
-    """True when any previewed opponent species (or its Mega forme) has a weather-setting ability."""
-    species_db = load_species()
-    for sp in opp_species:
-        sp_data = species_db.get(to_id(sp)) or {}
-        abs_map = sp_data.get("abilities") or {}
-        all_abs = {to_id(a) for a in abs_map.values() if a}
-        for forme_name in sp_data.get("otherFormes") or ():
-            fdata = species_db.get(to_id(forme_name)) or {}
-            if fdata.get("isMega"):
-                all_abs.add(to_id((fdata.get("abilities") or {}).get("0")))
-        if any(a in _WEATHER_SETTER_ABILITIES for a in all_abs):
-            return True
-    return False
-
-
 def _deterministic_preview_seed(our_species: Sequence[str], opp_species: Sequence[str]) -> int:
     payload = "|".join(sorted(to_id(s) for s in our_species)) + "||" + "|".join(sorted(to_id(s) for s in opp_species))
     return int(zlib.crc32(payload.encode("utf-8")) & 0x7FFFFFFF) or 1
@@ -2425,7 +2409,6 @@ def search_teampreview_rust(
     override_margin: float = 0.04,
     high_conf_override_margin: float = 0.08,
     high_conf_threshold: float = 0.85,
-    weather_drop_penalty: float = 0.08,
     seed: int | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Run batched multi-turn Rust lookahead search at Team Preview (fog-safe, regulation-indifferent).
@@ -2520,10 +2503,6 @@ def search_teampreview_rust(
         for key, v in zip(eval_keys, preds.tolist(), strict=True):
             cell_vals.setdefault(key, []).append(float(v))
 
-    setters, abusers = _detect_team_control_roles(packed_team)
-    opp_has_weather = _opponent_has_weather_setter(opp_species)
-    neural_top1_order = set(our_cands[0][1])
-
     scored_rows: list[dict[str, Any]] = []
     scored_by_ci: list[float] = []
     best_i = 0
@@ -2540,22 +2519,7 @@ def search_teampreview_rust(
         eff_prior = max(prior, 0.06) if injected else max(prior, 1e-4)
         bonus = prior_bonus * float(np.log(eff_prior)) if prior_bonus > 0.0 else 0.0
 
-        # Guard against 3-turn preview bait dropping our weather setter vs opposing weather
-        # or bringing a weather abuser without its setter.
-        w_pen = 0.0
-        weather_blocked = False
-        order_set = set(our_order)
-        for s_idx, role in setters.items():
-            if not role.startswith("weather:") or s_idx in order_set:
-                continue
-            w_kind = role.split(":", 1)[1]
-            brings_abuser = any(a_idx in order_set and aw == w_kind for a_idx, aw in abusers.items())
-            if (brings_abuser and opp_has_weather) or (opp_has_weather and s_idx in neural_top1_order):
-                w_pen += weather_drop_penalty
-            if ci > 0 and opp_has_weather and s_idx in neural_top1_order and brings_abuser:
-                weather_blocked = True
-
-        total = (1.0 - worst_case_weight) * expected + worst_case_weight * tail + bonus - w_pen
+        total = (1.0 - worst_case_weight) * expected + worst_case_weight * tail + bonus
         scored_by_ci.append(total)
         digits = "".join(str(k + 1) for k in our_order)
         scored_rows.append(
@@ -2566,12 +2530,10 @@ def search_teampreview_rust(
                 "injected": injected,
                 "expected": round(expected, 4),
                 "tail": round(tail, 4),
-                "weather_penalty": round(w_pen, 4),
-                "weather_blocked": weather_blocked,
                 "score": round(total, 4),
             }
         )
-        if not weather_blocked and total > best_score:
+        if total > best_score:
             best_score = total
             best_i = ci
 
