@@ -29,9 +29,11 @@ for the current playing/training stack (historical audits and pre-Rust plans now
   with `v3b` + upgraded `10w` search + Team Preview search on
   `teams/mc_ladder_01.packed.txt`, avg opp 1443, 0 fallbacks, **10–2 / 83.3%** vs
   non-clone opponents; `v3c` + Track A live ladder run pending).
-- **Refreshed opponent set priors (2026-11-23):** `data/usage/set_priors.json` rebuilt
-  with `tools/build_set_priors.py --since 2026-10-15` from **39,589** rated (>=1200)
-  Reg M-C replays (171,258 indexed).
+- **Refreshed opponent set priors (2026-12-03):** `data/usage/set_priors.json` rebuilt
+  with `tools/build_set_priors.py --since 2026-10-15` from **61,184** rated (`>=1200`)
+  Reg M-C replays through `2026-12-03` (201,853 indexed; plus 696 validated November OTS
+  teams & Smogon `2026-11` `1760` chaos stats; `data/usage/spreads.json` also rebuilt
+  from `2026-11`).
 - **Next milestone (`v4` ready to launch):** train `v4` (`256×6`, `policy_version=3`,
   `ffn_mult=3`, **6.40M params** with 32-feature static move metadata, GPU Speed/Trick
   Room rank cues, and 90-group symmetric Team Preview; ~90–96 games/sec on M4 Pro MPS)
