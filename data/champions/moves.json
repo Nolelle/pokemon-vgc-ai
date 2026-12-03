@@ -1040,56 +1040,6 @@
     "slotCondition": null,
     "isNonstandard": "Past"
   },
-  "conversion": {
-    "id": "conversion",
-    "name": "Conversion",
-    "num": 160,
-    "type": "Normal",
-    "category": "Status",
-    "basePower": 0,
-    "accuracy": true,
-    "pp": 20,
-    "priority": 0,
-    "target": "self",
-    "flags": {
-      "snatch": 1,
-      "metronome": 1
-    },
-    "secondary": null,
-    "secondaries": null,
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": "Past"
-  },
-  "conversion2": {
-    "id": "conversion2",
-    "name": "Conversion 2",
-    "num": 176,
-    "type": "Normal",
-    "category": "Status",
-    "basePower": 0,
-    "accuracy": true,
-    "pp": 20,
-    "priority": 0,
-    "target": "normal",
-    "flags": {
-      "bypasssub": 1,
-      "metronome": 1
-    },
-    "secondary": null,
-    "secondaries": null,
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": "Past"
-  },
   "corrosivegas": {
     "id": "corrosivegas",
     "name": "Corrosive Gas",
@@ -1184,33 +1134,6 @@
     "sideCondition": null,
     "slotCondition": null,
     "isNonstandard": null
-  },
-  "crushgrip": {
-    "id": "crushgrip",
-    "name": "Crush Grip",
-    "num": 462,
-    "type": "Normal",
-    "category": "Physical",
-    "basePower": 0,
-    "accuracy": 100,
-    "pp": 5,
-    "priority": 0,
-    "target": "normal",
-    "flags": {
-      "contact": 1,
-      "protect": 1,
-      "mirror": 1,
-      "metronome": 1
-    },
-    "secondary": null,
-    "secondaries": null,
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": "Past"
   },
   "curse": {
     "id": "curse",
@@ -1460,28 +1383,6 @@
     "slotCondition": null,
     "isNonstandard": "Past"
   },
-  "doodle": {
-    "id": "doodle",
-    "name": "Doodle",
-    "num": 867,
-    "type": "Normal",
-    "category": "Status",
-    "basePower": 0,
-    "accuracy": 100,
-    "pp": 10,
-    "priority": 0,
-    "target": "adjacentFoe",
-    "flags": {},
-    "secondary": null,
-    "secondaries": null,
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": "Past"
-  },
   "doomdesire": {
     "id": "doomdesire",
     "name": "Doom Desire",
@@ -1676,31 +1577,6 @@
     "sideCondition": null,
     "slotCondition": null,
     "isNonstandard": null
-  },
-  "dragonenergy": {
-    "id": "dragonenergy",
-    "name": "Dragon Energy",
-    "num": 820,
-    "type": "Dragon",
-    "category": "Special",
-    "basePower": 150,
-    "accuracy": 100,
-    "pp": 5,
-    "priority": 0,
-    "target": "allAdjacentFoes",
-    "flags": {
-      "protect": 1,
-      "mirror": 1
-    },
-    "secondary": null,
-    "secondaries": null,
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": "Past"
   },
   "dragonhammer": {
     "id": "dragonhammer",
@@ -2490,6 +2366,32 @@
     "sideCondition": null,
     "slotCondition": null,
     "isNonstandard": "Past"
+  },
+  "frostbreath": {
+    "id": "frostbreath",
+    "name": "Frost Breath",
+    "num": 524,
+    "type": "Ice",
+    "category": "Special",
+    "basePower": 60,
+    "accuracy": 100,
+    "pp": 10,
+    "priority": 0,
+    "target": "normal",
+    "flags": {
+      "protect": 1,
+      "mirror": 1,
+      "metronome": 1
+    },
+    "secondary": null,
+    "secondaries": null,
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
   },
   "furyattack": {
     "id": "furyattack",
@@ -3647,44 +3549,6 @@
     "slotCondition": "lunardance",
     "isNonstandard": "Past"
   },
-  "lusterpurge": {
-    "id": "lusterpurge",
-    "name": "Luster Purge",
-    "num": 295,
-    "type": "Psychic",
-    "category": "Special",
-    "basePower": 95,
-    "accuracy": 100,
-    "pp": 5,
-    "priority": 0,
-    "target": "normal",
-    "flags": {
-      "protect": 1,
-      "mirror": 1,
-      "metronome": 1
-    },
-    "secondary": {
-      "chance": 50,
-      "boosts": {
-        "spd": -1
-      }
-    },
-    "secondaries": [
-      {
-        "chance": 50,
-        "boosts": {
-          "spd": -1
-        }
-      }
-    ],
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": "Past"
-  },
   "magicalleaf": {
     "id": "magicalleaf",
     "name": "Magical Leaf",
@@ -3749,32 +3613,6 @@
       "confusion",
       "confusion"
     ],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": "Past"
-  },
-  "magmastorm": {
-    "id": "magmastorm",
-    "name": "Magma Storm",
-    "num": 463,
-    "type": "Fire",
-    "category": "Special",
-    "basePower": 100,
-    "accuracy": 75,
-    "pp": 5,
-    "priority": 0,
-    "target": "normal",
-    "flags": {
-      "protect": 1,
-      "mirror": 1,
-      "metronome": 1
-    },
-    "secondary": null,
-    "secondaries": null,
-    "volatileStatus": "partiallytrapped",
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
     "secondarySelfVolatileStatuses": [],
     "sideCondition": null,
     "slotCondition": null,
@@ -3937,6 +3775,36 @@
     "sideCondition": null,
     "slotCondition": null,
     "isNonstandard": "Past"
+  },
+  "metalsound": {
+    "id": "metalsound",
+    "name": "Metal Sound",
+    "num": 319,
+    "type": "Steel",
+    "category": "Status",
+    "basePower": 0,
+    "accuracy": 100,
+    "pp": 20,
+    "priority": 0,
+    "target": "normal",
+    "flags": {
+      "protect": 1,
+      "reflectable": 1,
+      "mirror": 1,
+      "sound": 1,
+      "bypasssub": 1,
+      "allyanim": 1,
+      "metronome": 1
+    },
+    "secondary": null,
+    "secondaries": null,
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
   },
   "meteorassault": {
     "id": "meteorassault",
@@ -4101,45 +3969,6 @@
     "secondaryVolatileStatuses": [],
     "secondarySelfVolatileStatuses": [],
     "sideCondition": "mist",
-    "slotCondition": null,
-    "isNonstandard": "Past"
-  },
-  "mistball": {
-    "id": "mistball",
-    "name": "Mist Ball",
-    "num": 296,
-    "type": "Psychic",
-    "category": "Special",
-    "basePower": 95,
-    "accuracy": 100,
-    "pp": 5,
-    "priority": 0,
-    "target": "normal",
-    "flags": {
-      "protect": 1,
-      "mirror": 1,
-      "metronome": 1,
-      "bullet": 1
-    },
-    "secondary": {
-      "chance": 50,
-      "boosts": {
-        "spa": -1
-      }
-    },
-    "secondaries": [
-      {
-        "chance": 50,
-        "boosts": {
-          "spa": -1
-        }
-      }
-    ],
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
     "slotCondition": null,
     "isNonstandard": "Past"
   },
@@ -4514,7 +4343,7 @@
     "secondarySelfVolatileStatuses": [],
     "sideCondition": null,
     "slotCondition": null,
-    "isNonstandard": "Past"
+    "isNonstandard": null
   },
   "originpulse": {
     "id": "originpulse",
@@ -5302,6 +5131,43 @@
     "slotCondition": null,
     "isNonstandard": "Past"
   },
+  "rockslide": {
+    "id": "rockslide",
+    "name": "Rock Slide",
+    "num": 157,
+    "type": "Rock",
+    "category": "Physical",
+    "basePower": 75,
+    "accuracy": 95,
+    "pp": 10,
+    "priority": 0,
+    "target": "allAdjacentFoes",
+    "flags": {
+      "protect": 1,
+      "mirror": 1,
+      "metronome": 1
+    },
+    "secondary": {
+      "chance": 20,
+      "volatileStatus": "flinch"
+    },
+    "secondaries": [
+      {
+        "chance": 20,
+        "volatileStatus": "flinch"
+      }
+    ],
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [
+      "flinch",
+      "flinch"
+    ],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
+  },
   "rockthrow": {
     "id": "rockthrow",
     "name": "Rock Throw",
@@ -5566,6 +5432,36 @@
     "sideCondition": null,
     "slotCondition": null,
     "isNonstandard": "Past"
+  },
+  "screech": {
+    "id": "screech",
+    "name": "Screech",
+    "num": 103,
+    "type": "Normal",
+    "category": "Status",
+    "basePower": 0,
+    "accuracy": 100,
+    "pp": 20,
+    "priority": 0,
+    "target": "normal",
+    "flags": {
+      "protect": 1,
+      "reflectable": 1,
+      "mirror": 1,
+      "sound": 1,
+      "bypasssub": 1,
+      "allyanim": 1,
+      "metronome": 1
+    },
+    "secondary": null,
+    "secondaries": null,
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
   },
   "secretsword": {
     "id": "secretsword",
@@ -6291,6 +6187,49 @@
     "slotCondition": null,
     "isNonstandard": "Past"
   },
+  "steelwing": {
+    "id": "steelwing",
+    "name": "Steel Wing",
+    "num": 211,
+    "type": "Steel",
+    "category": "Physical",
+    "basePower": 70,
+    "accuracy": 100,
+    "pp": 20,
+    "priority": 0,
+    "target": "normal",
+    "flags": {
+      "contact": 1,
+      "protect": 1,
+      "mirror": 1,
+      "metronome": 1
+    },
+    "secondary": {
+      "chance": 10,
+      "self": {
+        "boosts": {
+          "def": 1
+        }
+      }
+    },
+    "secondaries": [
+      {
+        "chance": 10,
+        "self": {
+          "boosts": {
+            "def": 1
+          }
+        }
+      }
+    ],
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
+  },
   "stomp": {
     "id": "stomp",
     "name": "Stomp",
@@ -6878,31 +6817,6 @@
     "secondary": null,
     "secondaries": null,
     "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": "Past"
-  },
-  "thundercage": {
-    "id": "thundercage",
-    "name": "Thunder Cage",
-    "num": 819,
-    "type": "Electric",
-    "category": "Special",
-    "basePower": 80,
-    "accuracy": 90,
-    "pp": 15,
-    "priority": 0,
-    "target": "normal",
-    "flags": {
-      "protect": 1,
-      "mirror": 1
-    },
-    "secondary": null,
-    "secondaries": null,
-    "volatileStatus": "partiallytrapped",
     "selfVolatileStatus": null,
     "secondaryVolatileStatuses": [],
     "secondarySelfVolatileStatuses": [],
@@ -10480,6 +10394,56 @@
     "slotCondition": null,
     "isNonstandard": "Past"
   },
+  "conversion": {
+    "id": "conversion",
+    "name": "Conversion",
+    "num": 160,
+    "type": "Normal",
+    "category": "Status",
+    "basePower": 0,
+    "accuracy": true,
+    "pp": 20,
+    "priority": 0,
+    "target": "self",
+    "flags": {
+      "snatch": 1,
+      "metronome": 1
+    },
+    "secondary": null,
+    "secondaries": null,
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
+  },
+  "conversion2": {
+    "id": "conversion2",
+    "name": "Conversion 2",
+    "num": 176,
+    "type": "Normal",
+    "category": "Status",
+    "basePower": 0,
+    "accuracy": true,
+    "pp": 20,
+    "priority": 0,
+    "target": "normal",
+    "flags": {
+      "bypasssub": 1,
+      "metronome": 1
+    },
+    "secondary": null,
+    "secondaries": null,
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
+  },
   "copycat": {
     "id": "copycat",
     "name": "Copycat",
@@ -10834,6 +10798,33 @@
         }
       }
     ],
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
+  },
+  "crushgrip": {
+    "id": "crushgrip",
+    "name": "Crush Grip",
+    "num": 462,
+    "type": "Normal",
+    "category": "Physical",
+    "basePower": 0,
+    "accuracy": 100,
+    "pp": 5,
+    "priority": 0,
+    "target": "normal",
+    "flags": {
+      "contact": 1,
+      "protect": 1,
+      "mirror": 1,
+      "metronome": 1
+    },
+    "secondary": null,
+    "secondaries": null,
     "volatileStatus": null,
     "selfVolatileStatus": null,
     "secondaryVolatileStatuses": [],
@@ -11197,6 +11188,28 @@
     "slotCondition": null,
     "isNonstandard": "Past"
   },
+  "doodle": {
+    "id": "doodle",
+    "name": "Doodle",
+    "num": 867,
+    "type": "Normal",
+    "category": "Status",
+    "basePower": 0,
+    "accuracy": 100,
+    "pp": 10,
+    "priority": 0,
+    "target": "adjacentFoe",
+    "flags": {},
+    "secondary": null,
+    "secondaries": null,
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
+  },
   "doubleedge": {
     "id": "doubleedge",
     "name": "Double-Edge",
@@ -11409,6 +11422,31 @@
       "mirror": 1,
       "metronome": 1,
       "noparentalbond": 1
+    },
+    "secondary": null,
+    "secondaries": null,
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
+  },
+  "dragonenergy": {
+    "id": "dragonenergy",
+    "name": "Dragon Energy",
+    "num": 820,
+    "type": "Dragon",
+    "category": "Special",
+    "basePower": 150,
+    "accuracy": 100,
+    "pp": 5,
+    "priority": 0,
+    "target": "allAdjacentFoes",
+    "flags": {
+      "protect": 1,
+      "mirror": 1
     },
     "secondary": null,
     "secondaries": null,
@@ -13557,32 +13595,6 @@
     "secondaries": null,
     "volatileStatus": null,
     "selfVolatileStatus": "mustrecharge",
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": null
-  },
-  "frostbreath": {
-    "id": "frostbreath",
-    "name": "Frost Breath",
-    "num": 524,
-    "type": "Ice",
-    "category": "Special",
-    "basePower": 60,
-    "accuracy": 90,
-    "pp": 10,
-    "priority": 0,
-    "target": "normal",
-    "flags": {
-      "protect": 1,
-      "mirror": 1,
-      "metronome": 1
-    },
-    "secondary": null,
-    "secondaries": null,
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
     "secondaryVolatileStatuses": [],
     "secondarySelfVolatileStatuses": [],
     "sideCondition": null,
@@ -17271,6 +17283,44 @@
     "slotCondition": null,
     "isNonstandard": null
   },
+  "lusterpurge": {
+    "id": "lusterpurge",
+    "name": "Luster Purge",
+    "num": 295,
+    "type": "Psychic",
+    "category": "Special",
+    "basePower": 95,
+    "accuracy": 100,
+    "pp": 5,
+    "priority": 0,
+    "target": "normal",
+    "flags": {
+      "protect": 1,
+      "mirror": 1,
+      "metronome": 1
+    },
+    "secondary": {
+      "chance": 50,
+      "boosts": {
+        "spd": -1
+      }
+    },
+    "secondaries": [
+      {
+        "chance": 50,
+        "boosts": {
+          "spd": -1
+        }
+      }
+    ],
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
+  },
   "machpunch": {
     "id": "machpunch",
     "name": "Mach Punch",
@@ -17370,6 +17420,32 @@
     "secondary": null,
     "secondaries": null,
     "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
+  },
+  "magmastorm": {
+    "id": "magmastorm",
+    "name": "Magma Storm",
+    "num": 463,
+    "type": "Fire",
+    "category": "Special",
+    "basePower": 100,
+    "accuracy": 75,
+    "pp": 5,
+    "priority": 0,
+    "target": "normal",
+    "flags": {
+      "protect": 1,
+      "mirror": 1,
+      "metronome": 1
+    },
+    "secondary": null,
+    "secondaries": null,
+    "volatileStatus": "partiallytrapped",
     "selfVolatileStatus": null,
     "secondaryVolatileStatuses": [],
     "secondarySelfVolatileStatuses": [],
@@ -18202,36 +18278,6 @@
     "slotCondition": null,
     "isNonstandard": null
   },
-  "metalsound": {
-    "id": "metalsound",
-    "name": "Metal Sound",
-    "num": 319,
-    "type": "Steel",
-    "category": "Status",
-    "basePower": 0,
-    "accuracy": 85,
-    "pp": 20,
-    "priority": 0,
-    "target": "normal",
-    "flags": {
-      "protect": 1,
-      "reflectable": 1,
-      "mirror": 1,
-      "sound": 1,
-      "bypasssub": 1,
-      "allyanim": 1,
-      "metronome": 1
-    },
-    "secondary": null,
-    "secondaries": null,
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": null
-  },
   "meteorbeam": {
     "id": "meteorbeam",
     "name": "Meteor Beam",
@@ -18499,6 +18545,45 @@
     "sideCondition": null,
     "slotCondition": null,
     "isNonstandard": "Past"
+  },
+  "mistball": {
+    "id": "mistball",
+    "name": "Mist Ball",
+    "num": 296,
+    "type": "Psychic",
+    "category": "Special",
+    "basePower": 95,
+    "accuracy": 100,
+    "pp": 5,
+    "priority": 0,
+    "target": "normal",
+    "flags": {
+      "protect": 1,
+      "mirror": 1,
+      "metronome": 1,
+      "bullet": 1
+    },
+    "secondary": {
+      "chance": 50,
+      "boosts": {
+        "spa": -1
+      }
+    },
+    "secondaries": [
+      {
+        "chance": 50,
+        "boosts": {
+          "spa": -1
+        }
+      }
+    ],
+    "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
   },
   "mistyexplosion": {
     "id": "mistyexplosion",
@@ -21380,43 +21465,6 @@
     "slotCondition": null,
     "isNonstandard": null
   },
-  "rockslide": {
-    "id": "rockslide",
-    "name": "Rock Slide",
-    "num": 157,
-    "type": "Rock",
-    "category": "Physical",
-    "basePower": 75,
-    "accuracy": 90,
-    "pp": 10,
-    "priority": 0,
-    "target": "allAdjacentFoes",
-    "flags": {
-      "protect": 1,
-      "mirror": 1,
-      "metronome": 1
-    },
-    "secondary": {
-      "chance": 30,
-      "volatileStatus": "flinch"
-    },
-    "secondaries": [
-      {
-        "chance": 30,
-        "volatileStatus": "flinch"
-      }
-    ],
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [
-      "flinch",
-      "flinch"
-    ],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": null
-  },
   "rocktomb": {
     "id": "rocktomb",
     "name": "Rock Tomb",
@@ -21870,36 +21918,6 @@
         "status": "brn"
       }
     ],
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": null
-  },
-  "screech": {
-    "id": "screech",
-    "name": "Screech",
-    "num": 103,
-    "type": "Normal",
-    "category": "Status",
-    "basePower": 0,
-    "accuracy": 85,
-    "pp": 20,
-    "priority": 0,
-    "target": "normal",
-    "flags": {
-      "protect": 1,
-      "reflectable": 1,
-      "mirror": 1,
-      "sound": 1,
-      "bypasssub": 1,
-      "allyanim": 1,
-      "metronome": 1
-    },
-    "secondary": null,
-    "secondaries": null,
     "volatileStatus": null,
     "selfVolatileStatus": null,
     "secondaryVolatileStatuses": [],
@@ -23864,49 +23882,6 @@
     "slotCondition": null,
     "isNonstandard": null
   },
-  "steelwing": {
-    "id": "steelwing",
-    "name": "Steel Wing",
-    "num": 211,
-    "type": "Steel",
-    "category": "Physical",
-    "basePower": 70,
-    "accuracy": 90,
-    "pp": 20,
-    "priority": 0,
-    "target": "normal",
-    "flags": {
-      "contact": 1,
-      "protect": 1,
-      "mirror": 1,
-      "metronome": 1
-    },
-    "secondary": {
-      "chance": 10,
-      "self": {
-        "boosts": {
-          "def": 1
-        }
-      }
-    },
-    "secondaries": [
-      {
-        "chance": 10,
-        "self": {
-          "boosts": {
-            "def": 1
-          }
-        }
-      }
-    ],
-    "volatileStatus": null,
-    "selfVolatileStatus": null,
-    "secondaryVolatileStatuses": [],
-    "secondarySelfVolatileStatuses": [],
-    "sideCondition": null,
-    "slotCondition": null,
-    "isNonstandard": null
-  },
   "stickyweb": {
     "id": "stickyweb",
     "name": "Sticky Web",
@@ -25185,6 +25160,31 @@
       }
     ],
     "volatileStatus": null,
+    "selfVolatileStatus": null,
+    "secondaryVolatileStatuses": [],
+    "secondarySelfVolatileStatuses": [],
+    "sideCondition": null,
+    "slotCondition": null,
+    "isNonstandard": null
+  },
+  "thundercage": {
+    "id": "thundercage",
+    "name": "Thunder Cage",
+    "num": 819,
+    "type": "Electric",
+    "category": "Special",
+    "basePower": 80,
+    "accuracy": 90,
+    "pp": 15,
+    "priority": 0,
+    "target": "normal",
+    "flags": {
+      "protect": 1,
+      "mirror": 1
+    },
+    "secondary": null,
+    "secondaries": null,
+    "volatileStatus": "partiallytrapped",
     "selfVolatileStatus": null,
     "secondaryVolatileStatuses": [],
     "secondarySelfVolatileStatuses": [],
