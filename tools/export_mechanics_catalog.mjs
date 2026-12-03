@@ -71,7 +71,10 @@ function addReverse(index, key, id) {
 }
 
 function isLegalEffect(effect) {
-	return effect.exists && !effect.isNonstandard && !ruleTable.isBanned(effect);
+	if (!effect.exists || effect.isNonstandard) return false;
+	const kind = effect.effectType ? effect.effectType.toLowerCase() : "";
+	const key = kind ? `${kind}:${effect.id}` : effect.id;
+	return !ruleTable.isBanned(key);
 }
 
 const legalSpecies = dex.species.all()

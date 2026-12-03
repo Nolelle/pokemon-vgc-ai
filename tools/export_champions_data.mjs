@@ -12,9 +12,9 @@ import { pathToFileURL } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
 
-const [, , showdownRepo, outDir] = process.argv;
+const [, , showdownRepo, outDir, formatId = "gen9championsvgc2026regmc"] = process.argv;
 if (!showdownRepo || !outDir) {
-	console.error("usage: node export_champions_data.mjs <showdown-repo> <output-dir>");
+	console.error("usage: node export_champions_data.mjs <showdown-repo> <output-dir> [format-id]");
 	process.exit(1);
 }
 
@@ -30,6 +30,12 @@ const dexModule = await import(pathToFileURL(dexPath).href);
 // (the whole module.exports object) rather than named exports.
 const Dex = dexModule.Dex ?? dexModule.default.Dex;
 const mod = Dex.mod("champions");
+const format = mod.formats.get(formatId);
+if (!format.exists) {
+	console.error(`format "${formatId}" not found in Showdown dex`);
+	process.exit(1);
+}
+const ruleTable = mod.formats.getRuleTable(format);
 
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -125,7 +131,7 @@ writeJson("moves.json", moves);
 // assume vanilla gen9 VGC item legality here.
 const items = {};
 for (const i of mod.items.all()) {
-	if (i.isNonstandard != null) continue;
+	if (i.isNonstandard != null || ruleTable.isBanned(`item:${i.id}`)) continue;
 	items[i.id] = {
 		id: i.id,
 		name: i.name,
