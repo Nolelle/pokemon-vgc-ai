@@ -108,7 +108,13 @@ def test_sun_mega_is_recognized_as_a_lead_mode() -> None:
     opp_team[5] = _mon("sylveon", ["hypervoice", "protect"], ability="cutecharm")
     battle = _FakeBattle(_our_team(), opp_team)
 
-    order = build_team_order(battle, PolicyConfig())
+    order = build_team_order(
+        battle,
+        PolicyConfig(
+            usage_spreads_file="spreads_regmb.json",
+            set_priors_file="set_priors_regmb.json",
+        ),
+    )
 
     leads = {int(digit) for digit in order.removeprefix("/team ")[:2]}
     assert 1 in leads  # Charizard-Y's Mega stats and Drought are no longer ignored.

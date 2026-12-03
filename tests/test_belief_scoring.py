@@ -523,10 +523,18 @@ def test_search_shortlist_follows_belief_rank_and_keeps_opponent_responses(
 def test_belief_shortlist_trace_note_appears_once_per_decision(monkeypatch) -> None:
     monkeypatch.setenv("VGC_TRACE", "1")
     battle = _crossing_battle()
-    myopic = score_joint_orders(battle, PolicyConfig(model_move_accuracy=False))
+    myopic = score_joint_orders(
+        battle, PolicyConfig(model_move_accuracy=False, usage_spreads_file=_MB_SPREADS)
+    )
     token = start_trace()
     belief_ordered_candidates(
-        battle, myopic, PolicyConfig(model_move_accuracy=False, shortlist_belief_hypotheses=3)
+        battle,
+        myopic,
+        PolicyConfig(
+            model_move_accuracy=False,
+            usage_spreads_file=_MB_SPREADS,
+            shortlist_belief_hypotheses=3,
+        ),
     )
     trace = finish_trace(token)
     assert trace is not None
@@ -541,7 +549,9 @@ def test_belief_shortlist_trace_note_appears_once_per_decision(monkeypatch) -> N
     )
     search_module.search_joint_orders(
         battle,
-        PolicyConfig(model_move_accuracy=False, 
+        PolicyConfig(
+            model_move_accuracy=False,
+            usage_spreads_file=_MB_SPREADS,
             shortlist_belief_hypotheses=3,
             search_our_candidates=_CROSSING_K,
             search_diverse_candidates=False,
