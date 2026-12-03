@@ -6,43 +6,47 @@ consent Open Team Sheets, but this bot rejects them and assumes no opponent shee
 best-of-one ladder. Backed by the local Showdown checkout's `champions` mod (see
 `config/formats.ts` in that repo), not vanilla gen9.
 
-## Current State & Active Direction (2026-11-24)
+## Current State & Active Direction (2026-12-02)
 
 See [`docs/rust_rl_and_search.md`](docs/rust_rl_and_search.md) and [`README.md`](README.md)
 for the current playing/training stack (historical audits and pre-Rust plans now live in
 [`docs/archive/`](docs/archive/README.md)):
 
 - **Active playing stack (`--policy-mode rust-search`):** Rust `pikapro 0.2.0` vectorized
-  self-play RL (`selfplay/train_rust_vec.py`, `src/vgc/rl/rust_policy.py` v2/v3
-  equivariant Transformer over the 88-col / 1,124-float rich observation) paired with
+  self-play RL (`selfplay/train_rust_vec.py`, `src/vgc/rl/rust_policy.py` `policy_version=4`
+  equivariant Transformer over the **95-col / 1,208-float** rich observation) paired with
   Team Preview Rust lookahead (`search_teampreview_rust`) and 2-turn regularized live
-  lookahead search (`src/vgc/rl/rust_search.py`, default `10w × 8a × 4s × 2000 iters`,
-  root noise pruning, uncapped `3×3×3` world axes, cross-world MPS GPU batching,
-  ~1.0s/turn). Mirror fidelity verified **2,126/2,126 (100%)** and 3-round adversarial
-  torture fuzzing verified **558/558** live decisions with 0 mask diffs.
-- **Current best trained checkpoint (`v3c`, 11M total self-play games):**
-  `runs/rust_v3c_m192_l6_counters/policy_4000012.pt` (`192×6`, `policy_version=2`,
-  3.32M params, trained on the 88-col counter + 8-turn extender rich encoder and 696
-  `pikapro`-validated November Reg M-C teams). Beat `v3b` **58.8% (+61.7 Elo)** over
-  1,024 unseen holdout games and `v3` **67.4% (+126.0 Elo)** over 512 games.
-- **Current best live public ladder peak:** **1477 Elo** (30-game Phase 0–3 session
-  with `v3b` + upgraded `10w` search + Team Preview search on
-  `teams/mc_ladder_01.packed.txt`, avg opp 1443, 0 fallbacks, **10–2 / 83.3%** vs
-  non-clone opponents; `v3c` + Track A live ladder run pending).
-- **Refreshed opponent set priors (2026-11-23):** `data/usage/set_priors.json` rebuilt
-  with `tools/build_set_priors.py --since 2026-10-15` from **39,589** rated (>=1200)
-  Reg M-C replays (171,258 indexed).
-- **Next milestone (`v4` ready to launch):** train `v4` (`256×6`, `policy_version=3`,
-  `ffn_mult=3`, **6.40M params** with 32-feature static move metadata, GPU Speed/Trick
-  Room rank cues, and 90-group symmetric Team Preview; ~90–96 games/sec on M4 Pro MPS)
-  using `selfplay/train_rust_vec.py` (`--gamma 1.0`, decoupled `AdamW`,
-  `--snapshots-per-wave 2`, `--use-manifest-weights`) on the rating-weighted 696-team
-  manifest `data/selfplay/v4_nov_meta_weighted_manifest.json` (`>=1500` Elo share raised
-  from 22.0% -> 45.1%), then push live ladder Elo toward 1700+.
-- **Note on `.venv`:** patched `pikapro 0.2.0` is installed in `.venv` (patch saved at
-  `patches/pikapro/0001-rich-encoder-and-patch-public.patch`, including 88-col rich
-  encoder, `disable_moves`, and `trap_pokemon_event` in `patch_public`). Avoid
-  overwriting `.venv` with `uv sync` without rebuilding `pikapro`.
+  lookahead search (`src/vgc/rl/rust_search.py`, root noise pruning, uncapped `3×3×3`
+  world axes, cross-world MPS GPU batching). Mirror fidelity verified **3,034/3,034 (100%
+  across 150 battles)** and 300-battle / **6,663-decision** fuzzing verified **0** `v4`
+  sensor mismatches, **0** leaks, and CPU vs MPS parity `< 1e-6`.
+- **Current promoted main checkpoint (`v4c`, 5M warm-started PPO after 15M `v4b`):**
+  `runs/rust_v4c_m256_l6_5m/policy_5000000.pt` (`256×6`, `policy_version=4`, `ffn_mult=3`,
+  **6.42M params**, lossless `upgrade_v3_to_v4` warm-start from `v4b` `policy_15000009.pt`,
+  adds fog-safe `Unburden`/`Flash Fire`/`Imprison`/`Taunt`/`Encore`/`Disable`/`Throat Chop`
+  countdowns + pre-computed `2x` Speed/Post-Mega Speed, Combat Physics, 48-class move
+  rulebook, and Move Matchup 4x/0x/STAB cues). Beat `v4b (15M)` across every offline test:
+  **51.37% (+9.5 Elo)** over 1,024 unseen holdout games, **51.37% (+9.5 Elo)** over 1,024
+  High-Elo Meta `w>=3` games, **50.59% (+4.1 Elo)** over 512 `mc_ladder_01` mirrors,
+  **36.0/48 (75.0%)** on the `mc_ladder_01` live-search Team Gauntlet (up from `v4b`'s
+  `31.0/48` / `64.6%`), and **19.0/32 (59.38%, ~+66 Elo)** in direct `v4c + search` vs
+  `v4b + search` on unseen holdout pairs (`turn_p50=0.252s`).
+- **Live public ladder baseline (`v4b`):** **1501 Elo peak** (60-game `v4b` sessions) and
+  **1493 Elo peak** in Run #3 (`16–14 / 53.3%`, `14–4 / 77.8%` vs non-Archaludon) prior to
+  PR #60's weather-preview-guard removal and `v4c` training.
+- **Refreshed opponent set priors (2026-11-30):** `data/usage/set_priors.json` rebuilt
+  with `tools/build_set_priors.py --since 2026-10-15` from **39,589** rated (`>=1200`)
+  Reg M-C replays (plus 696 validated November OTS teams & `1760` chaos stats).
+- **Next milestone (`Phase C & Phase D`):** benchmark `1..6` turn lookahead + Simultaneous-Move
+  MCTS on `v4c` (`policy_5000000.pt`) inside Showdown's turn timer (**Phase C**), then
+  distill MCTS policy/value targets back into the neural net via an AlphaZero-style loop
+  (**Phase D**) before pushing live ladder Elo toward 1700+.
+- **Note on `.venv` and `pikapro-engine`:** patched `pikapro 0.2.0` is built from permanent
+  sibling checkout `/Users/edmundyu/code/projects/pikapro-engine` (`0bfff72` +
+  [`patches/pikapro/0001-rich-encoder-and-patch-public.patch`](patches/pikapro/0001-rich-encoder-and-patch-public.patch))
+  and installed in `.venv` (`95`-col rich encoder, `ITEM_LOST_THIS_STINT`, `flash_fire`/
+  `imprison` in `patch_public`). Avoid overwriting `.venv` with `uv sync` without
+  reinstalling `/Users/edmundyu/code/projects/pikapro-engine/crates/pikapro-py`.
 
 ## Regulation M-C (2026-09-09)
 
