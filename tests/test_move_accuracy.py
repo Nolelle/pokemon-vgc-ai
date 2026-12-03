@@ -75,7 +75,8 @@ def test_accuracy_abilities_and_items() -> None:
     assert hit_probability(MOVES["flashcannon"], _mon_state(ability="hustle"), d) == 1.0  # special
     assert hit_probability(MOVES["focusblast"], _mon_state(ability="noguard"), d) == 1.0
     assert hit_probability(MOVES["focusblast"], _mon_state(), _klefki(ability="noguard")) == 1.0
-    assert hit_probability(MOVES["rockslide"], _mon_state(item="widelens"), d) == pytest.approx(0.99)
+    assert hit_probability(MOVES["heatwave"], _mon_state(item="widelens"), d) == pytest.approx(0.99)
+    assert hit_probability(MOVES["rockslide"], _mon_state(item="widelens"), d) == 1.0
     assert hit_probability(MOVES["earthquake"], _mon_state(), _klefki(item="brightpowder")) == pytest.approx(0.9)
     assert hit_probability(MOVES["earthquake"], _mon_state(), _klefki(ability="sandveil"), "sand") == pytest.approx(0.8)
     assert hit_probability(MOVES["earthquake"], _mon_state(), _klefki(ability="sandveil"), None) == 1.0
@@ -131,8 +132,8 @@ def test_spread_move_rolls_accuracy_per_target() -> None:
                            "opp_speed": [100.0, 100.0]})
     move, single = _single_for("rockslide")
     info = _score_attack_order(move, MOVES["rockslide"], single, 0, ctx, PolicyConfig())[2]
-    assert info["hit_probability_by_target"][0] == pytest.approx(0.9)
-    assert info["hit_probability_by_target"][1] == pytest.approx(0.67)  # trunc(90 * 3 / 4) = 67
+    assert info["hit_probability_by_target"][0] == pytest.approx(0.95)
+    assert info["hit_probability_by_target"][1] == pytest.approx(0.71)  # trunc(95 * 3 / 4) = 71
 
 
 # --- search -----------------------------------------------------------------------------------

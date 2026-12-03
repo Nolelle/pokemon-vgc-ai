@@ -19371,9 +19371,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Field"
     ],
@@ -19544,9 +19544,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Bug",
       "Dragon"
@@ -19809,9 +19809,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Field"
     ],
@@ -19851,9 +19851,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Field",
       "Dragon"
@@ -20671,9 +20671,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Field"
     ],
@@ -22065,9 +22065,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -22107,9 +22107,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -22149,9 +22149,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -22193,9 +22193,9 @@
       "Latias-Mega"
     ],
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -22237,9 +22237,9 @@
     "changesFrom": "Latias",
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -22281,9 +22281,9 @@
       "Latios-Mega"
     ],
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -22325,9 +22325,9 @@
     "changesFrom": "Latios",
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -27244,9 +27244,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Mineral"
     ],
@@ -28118,9 +28118,9 @@
       "Heatran-Mega"
     ],
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -28147,8 +28147,7 @@
       "spe": 67
     },
     "abilities": {
-      "0": "Flash Fire",
-      "H": "Flame Body"
+      "0": "Water Compaction"
     },
     "weightkg": 570,
     "heightm": 2.8,
@@ -28163,9 +28162,9 @@
     "changesFrom": "Heatran",
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Future",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -28204,9 +28203,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -35662,9 +35661,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Mineral"
     ],
@@ -36798,9 +36797,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -36840,9 +36839,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -36882,9 +36881,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -38269,9 +38268,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "UU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -54774,9 +54773,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -54815,9 +54814,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Undiscovered"
     ],
@@ -57421,9 +57420,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Field"
     ],
@@ -58759,9 +58758,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Flying"
     ],
@@ -58931,9 +58930,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Water 2"
     ],
@@ -58980,9 +58979,9 @@
       "Tatsugiri-Stretchy-Mega"
     ],
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Water 2"
     ],
@@ -59023,9 +59022,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Water 2"
     ],
@@ -59066,9 +59065,9 @@
     "changesFrom": null,
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Past",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Water 2"
     ],
@@ -59095,8 +59094,7 @@
       "spe": 92
     },
     "abilities": {
-      "0": "Commander",
-      "H": "Storm Drain"
+      "0": "Special Order"
     },
     "weightkg": 24,
     "heightm": 0.3,
@@ -59111,9 +59109,9 @@
     "changesFrom": "Tatsugiri",
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Future",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Water 2"
     ],
@@ -59140,8 +59138,7 @@
       "spe": 92
     },
     "abilities": {
-      "0": "Commander",
-      "H": "Storm Drain"
+      "0": "Special Order"
     },
     "weightkg": 24,
     "heightm": 0.3,
@@ -59156,9 +59153,9 @@
     "changesFrom": "Tatsugiri-Droopy",
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Future",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Water 2"
     ],
@@ -59185,8 +59182,7 @@
       "spe": 92
     },
     "abilities": {
-      "0": "Commander",
-      "H": "Storm Drain"
+      "0": "Special Order"
     },
     "weightkg": 24,
     "heightm": 0.3,
@@ -59201,9 +59197,9 @@
     "changesFrom": "Tatsugiri-Stretchy",
     "otherFormes": null,
     "cosmeticFormes": null,
-    "tier": "Illegal",
-    "doublesTier": "Illegal",
-    "isNonstandard": "Future",
+    "tier": "OU",
+    "doublesTier": "DOU",
+    "isNonstandard": null,
     "eggGroups": [
       "Water 2"
     ],
