@@ -414,6 +414,8 @@ class BattleMemory:
         """Record public `[from] ability:` / `[from] item:` reveals for both sides."""
         if len(message) < 4:
             return
+        tag = str(message[1] or "")
+        subject_ident = str(message[2] or "")
         from_ability: str | None = None
         from_item: str | None = None
         of_ident: str | None = None
@@ -427,23 +429,42 @@ class BattleMemory:
                 of_ident = text[5:].strip()
         if not from_ability and not from_item:
             return
-        owner_ident = of_ident if of_ident is not None else str(message[2] or "")
-        role = _side(owner_ident)
-        if role not in {self.our_role, self.opponent_role}:
-            return
-        species = self._species_for_ident(owner_ident)
-        if not species or species == "unknown":
-            return
-        if from_ability and species not in self._transformed_species:
-            if role == self.our_role:
-                self.our_revealed_abilities.setdefault(species, from_ability)
-            elif role == self.opponent_role:
-                self.opponent_abilities.setdefault(species, from_ability)
+
+        if from_ability:
+            if tag == "-heal":
+                # `[of]` is the attacker whose move was absorbed (Volt/Water Absorb),
+                # except Hospitality where `[of]` is the healer.
+                ability_owner: str | None = (
+                    of_ident
+                    if (of_ident is not None and from_ability == "hospitality")
+                    else subject_ident
+                )
+            elif tag == "-enditem" and from_ability in ("pickpocket", "magician"):
+                ability_owner = None
+            elif tag == "-item" and from_ability != "frisk":
+                ability_owner = subject_ident
+            else:
+                ability_owner = of_ident if of_ident is not None else subject_ident
+            if ability_owner:
+                role = _side(ability_owner)
+                if role in {self.our_role, self.opponent_role}:
+                    species = self._species_for_ident(ability_owner)
+                    if species and species != "unknown" and species not in self._transformed_species:
+                        if role == self.our_role:
+                            self.our_revealed_abilities.setdefault(species, from_ability)
+                        elif role == self.opponent_role:
+                            self.opponent_abilities.setdefault(species, from_ability)
+
         if from_item:
-            if role == self.our_role:
-                self.our_revealed_items.setdefault(species, from_item)
-            elif role == self.opponent_role:
-                self.opponent_items.setdefault(species, from_item)
+            item_owner = of_ident if (tag == "-damage" and of_ident is not None) else subject_ident
+            role = _side(item_owner)
+            if role in {self.our_role, self.opponent_role}:
+                species = self._species_for_ident(item_owner)
+                if species and species != "unknown":
+                    if role == self.our_role:
+                        self.our_revealed_items.setdefault(species, from_item)
+                    elif role == self.opponent_role:
+                        self.opponent_items.setdefault(species, from_item)
 
     def locked_move(self, role: str | None, name: str | None, turn: int) -> str | None:
         """The Outrage-family move ``name`` used last turn (so it is locked into it now)."""

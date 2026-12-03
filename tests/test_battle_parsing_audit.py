@@ -94,6 +94,21 @@ def test_yawn_exemption_needs_a_sleeping_pokemon() -> None:
     assert ex.classify(_finding("volatile", "missing", "taunt"), {"tm": {"status": "slp"}}) is None
 
 
+def test_hidden_special_ability_forme_exemption_only_when_unrevealed() -> None:
+    from types import SimpleNamespace
+
+    f = _finding("species", "mismatch", "foe", truth="greninjabond", belief="greninja")
+    assert ex.classify(f, {"bm": SimpleNamespace(ability_known=False)}) == "hidden_special_ability_forme"
+    assert ex.classify(f, {"bm": SimpleNamespace(ability_known=True)}) is None
+    assert (
+        ex.classify(
+            _finding("species", "mismatch", "foe", truth="pikachu", belief="raichu"),
+            {"bm": SimpleNamespace(ability_known=False)},
+        )
+        is None
+    )
+
+
 def test_protocol_tracker_attributes_from_the_line_not_from_the_repairs() -> None:
     know = proto.ProtocolKnowledge("p1")
     know.feed(

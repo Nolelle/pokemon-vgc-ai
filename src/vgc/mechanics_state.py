@@ -337,6 +337,28 @@ def _mega_forme_id(species_id: str, forme_change_ability_id: str | None) -> str 
     return None
 
 
+def _special_ability_forme_id(species_id: str, base_ability_id: str | None) -> str | None:
+    """Resolve special-ability formes (e.g. Greninja-Bond, Rockruff-Dusk) from ``abilities['S']``."""
+
+    if not species_id or not base_ability_id:
+        return None
+    species = load_species().get(species_id)
+    if not species:
+        return None
+    special = to_id((species.get("abilities") or {}).get("S"))
+    if not special or base_ability_id != special:
+        return None
+    for raw_forme in species.get("otherFormes") or ():
+        forme_id = to_id(raw_forme)
+        entry = load_species().get(forme_id) or {}
+        if entry.get("isMega") or entry.get("battleOnly"):
+            continue
+        forme_abilities = {to_id(a) for a in (entry.get("abilities") or {}).values() if a}
+        if forme_abilities == {special}:
+            return forme_id
+    return None
+
+
 def _revealed_items_for(battle: Any) -> dict[str, str] | None:
     memory = getattr(battle, "_vgc_battle_memory", None)
     if memory is None:
@@ -454,6 +476,10 @@ def snapshot_pokemon(
     )
     if mega_forme_id:
         species_id = mega_forme_id
+    else:
+        special_forme_id = _special_ability_forme_id(species_id, base_ability)
+        if special_forme_id:
+            species_id = special_forme_id
     raw_stats = getattr(pokemon, "stats", None) or {}
     raw_boosts = getattr(pokemon, "boosts", None) or {}
     raw_stat_points = getattr(pokemon, "evs", None)

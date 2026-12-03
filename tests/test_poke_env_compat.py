@@ -95,3 +95,22 @@ def test_costar_copies_the_ally_onto_the_user() -> None:
         battle.parse_message(normalize_for_poke_env(line.split("|")))
     assert battle.get_pokemon("p1b: Dondozo").boosts["spa"] == 2
     assert battle.get_pokemon("p1a: Flamigo").boosts["spa"] == 2
+
+
+def test_confusion_activate_increments_elapsed_counter() -> None:
+    from poke_env.battle.effect import Effect
+
+    from vgc.mechanics_state import snapshot_pokemon
+    from vgc.rl.hidden_state import _pokemon_timer_options
+
+    battle = _battle_seeing_unrevealed_sylveon()
+    mon = battle.get_pokemon("p1b: Sylveon")
+    battle.parse_message(normalize_for_poke_env("|-start|p1b: Sylveon|confusion".split("|")))
+    assert mon.effects[Effect.CONFUSION] == 0
+    battle.parse_message(normalize_for_poke_env("|-activate|p1b: Sylveon|confusion".split("|")))
+    assert mon.effects[Effect.CONFUSION] == 1
+    battle.parse_message(normalize_for_poke_env("|-activate|p1b: Sylveon|confusion".split("|")))
+    assert mon.effects[Effect.CONFUSION] == 2
+
+    options = dict(_pokemon_timer_options(snapshot_pokemon(mon, opponent=True)))
+    assert [v for v, _p in options["confusionTime"]] == [1, 2, 3]

@@ -1,7 +1,9 @@
 # Two jobs, run in parallel:
-#   unit   -- fast ruff lint (before installing torch) + the default (non-integration) pytest suite.
-#   engine -- builds public Showdown at the PINNED commit, caches/rebuilds the seeded team pool,
-#             runs the three readiness gates' static checks and every integration test.
+#   unit   -- fast ruff lint (before installing torch), CPU torch + cached patched pikapro
+#             build, and the default (non-integration) pytest suite (including Rust tests).
+#   engine -- builds public Showdown at the PINNED commit, installs cached patched pikapro,
+#             caches/rebuilds the seeded team pool, runs the three readiness gates' static
+#             checks, Rust-vs-Showdown replica parity tests, and every integration test.
 #
 # What this deliberately does NOT check: whether the pin is still current with public
 # Showdown. That is showdown-watch.yml's job, so an upstream commit can't turn every PR
@@ -39,8 +41,27 @@ jobs:
           .venv/bin/ruff check .
       - name: Install training dependencies (CPU torch)
         run: .github/scripts/install_python_deps.sh
+      - name: Cache patched pikapro wheel
+        id: pikapro-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/pikapro-wheel
+          key: pikapro-wheel-0bfff72d3b6a15ce56a226655b8fce45a15d3016-${{ hashFiles('patches/pikapro/**', '.github/scripts/build_patched_pikapro.sh') }}-py312-linux-x86_64
+      - name: Install Rust toolchain (on cache miss)
+        if: steps.pikapro-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build patched pikapro wheel
+        run: .github/scripts/build_patched_pikapro.sh "$RUNNER_TEMP/pikapro-wheel"
+      - name: Install patched pikapro wheel
+        run: uv pip install --python .venv/bin/python --no-deps --force-reinstall "$RUNNER_TEMP"/pikapro-wheel/pikapro-*.whl
       - name: Unit tests
-        run: .venv/bin/python -m pytest -q -rfs
+        run: |
+          set -o pipefail
+          .venv/bin/python -m pytest -q -rfs | tee unit_pytest.txt
+          if grep -qiE 'SKIPPED .*pikapro' unit_pytest.txt; then
+            echo "::error::Rust tests were skipped because pikapro failed to load"
+            exit 1
+          fi
 
   engine:
     runs-on: ubuntu-24.04
@@ -59,6 +80,19 @@ jobs:
           cache-dependency-path: tools/parser_deps/package-lock.json
       - name: Install Python dependencies
         run: .github/scripts/install_python_deps.sh
+      - name: Cache patched pikapro wheel
+        id: pikapro-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/pikapro-wheel
+          key: pikapro-wheel-0bfff72d3b6a15ce56a226655b8fce45a15d3016-${{ hashFiles('patches/pikapro/**', '.github/scripts/build_patched_pikapro.sh') }}-py312-linux-x86_64
+      - name: Install Rust toolchain (on cache miss)
+        if: steps.pikapro-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build patched pikapro wheel
+        run: .github/scripts/build_patched_pikapro.sh "$RUNNER_TEMP/pikapro-wheel"
+      - name: Install patched pikapro wheel
+        run: uv pip install --python .venv/bin/python --no-deps --force-reinstall "$RUNNER_TEMP"/pikapro-wheel/pikapro-*.whl
       - name: Read pinned Showdown commit
         id: pin
         run: >-
@@ -101,10 +135,19 @@ jobs:
           .venv/bin/python offline/check_action_readiness.py --static-only
       - name: Unit tests that need the team pool
         run: .venv/bin/python -m pytest -q -rfs tests/test_counterfactual_q.py
+      - name: Rust vs Showdown replica parity tests
+        run: |
+          set -o pipefail
+          .venv/bin/python -m pytest -q -rfs tests/test_replica_engine.py | tee replica_pytest.txt
+          if grep -qiE 'SKIPPED .*(pikapro|requires the built local showdown engine)' replica_pytest.txt; then
+            echo "::error::replica engine tests were skipped due to missing pikapro or Showdown"
+            exit 1
+          fi
       - name: Integration tests against the pinned engine
         # Fail if any integration test skips specifically because the engine or team pool
         # could not be found (without false-failing on unrelated conditional skips).
         run: |
+          set -o pipefail
           .venv/bin/python -m pytest -q -rfs -m integration | tee pytest.txt
           if grep -qiE 'SKIPPED .*(showdown.*(unavailable|missing)|no built showdown|requires the built local showdown engine|archetype_pool_150)' pytest.txt; then
             echo "::error::integration tests were skipped due to missing engine or team pool"

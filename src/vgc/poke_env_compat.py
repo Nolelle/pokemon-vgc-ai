@@ -73,6 +73,7 @@ ALL_FIXES = (
     "imposter_not_a_revealed_move",  # Imposter's switch-in Transform was listed as a known move
     "skill_swap_base_ability",  # a revealed Skill Swap shows both OLD abilities; the bases stayed unknown
     "temporary_forme_types",  # Castform-Rainy etc. kept the weather forme's types after switching out
+    "confusion_action_counter",  # -activate|MON|confusion never incremented poke-env's confusion counter
     "extender_item_suppressed",  # Damp Rock / Light Clay were counted under Magic Room or Klutz
     "gastro_acid_keeps_swapped",  # Gastro Acid forgot a Worry Seed / Skill Swap ability instead of suppressing it
     "clock_setter_by_slot",  # a disguised own Zoroark's Damp Rock / Light Clay was looked up under the disguise's name
@@ -662,6 +663,9 @@ def _on_activate(battle: AbstractBattle, split: list[str]) -> Any:
             swap_bases.append((other, shown_swap[0]))
 
     def after() -> None:
+        if split[3] == "confusion" and fix_enabled("confusion_action_counter"):
+            if Effect.CONFUSION in before and Effect.CONFUSION in mon._effects:
+                mon._effects[Effect.CONFUSION] += 1
         if pending_gravity is not None:
             pending_gravity()
         for swapped_mon, old_ability in swap_bases:

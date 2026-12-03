@@ -212,6 +212,35 @@ def _trace_mega(finding: dict[str, Any], cx: dict[str, Any]) -> bool:
 
 
 @register(
+    id="hidden_special_ability_forme",
+    key=r"species/mismatch/foe",
+    kind="hidden",
+    reason=(
+        "Showdown sends base species details (e.g. `Greninja, L50, M`) for special-ability "
+        "formes like Greninja-Bond and Rockruff-Dusk, so an unrevealed foe is indistinguishable "
+        "from its base species until its special ability is revealed"
+    ),
+)
+def _hidden_special_ability_forme(finding: dict[str, Any], cx: dict[str, Any]) -> bool:
+    bm = cx.get("bm")
+    if bm is not None and getattr(bm, "ability_known", False):
+        return False
+    from vgc.damage import to_id
+    from vgc.data import load_species
+
+    species_db = load_species()
+    base = species_db.get(finding["belief"]) or {}
+    forme = species_db.get(finding["truth"]) or {}
+    special = to_id((base.get("abilities") or {}).get("S"))
+    if not special or finding["truth"] not in {to_id(f) for f in (base.get("otherFormes") or ())}:
+        return False
+    if forme.get("isMega") or forme.get("battleOnly"):
+        return False
+    forme_abilities = {to_id(a) for a in (forme.get("abilities") or {}).values() if a}
+    return forme_abilities == {special}
+
+
+@register(
     id="illusion_episode_within_one_step",
     key=r"(foe_moves|status|hp|ability|item|active_flag)/.*",
     kind="hidden",

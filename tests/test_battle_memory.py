@@ -325,3 +325,26 @@ def test_first_damage_observation_uses_full_hp_percent_baseline() -> None:
     )
 
     assert memory.damage_observations[-1].damage_fraction == (202 - 150) / 202
+
+
+def test_observe_public_source_tags_attributes_absorb_and_hospitality_heals() -> None:
+    memory = BattleMemory("heal-tags", our_role="p1", current_turn=1)
+    memory._ident_species.update(
+        {
+            "p2a: Jolteon": "jolteon",
+            "p2b: Toxtricity": "toxtricity",
+            "p2b: Excadrill": "excadrill",
+            "p2a: Sinistcha": "sinistcha",
+        }
+    )
+    memory.observe_protocol(
+        [
+            ["", "-heal", "p2a: Jolteon", "100/100", "[from] ability: Volt Absorb", "[of] p2b: Toxtricity"],
+            ["", "-heal", "p2b: Excadrill", "100/100", "[from] ability: Hospitality", "[of] p2a: Sinistcha"],
+        ]
+    )
+
+    assert memory.opponent_abilities["jolteon"] == "voltabsorb"
+    assert "toxtricity" not in memory.opponent_abilities
+    assert memory.opponent_abilities["sinistcha"] == "hospitality"
+    assert "excadrill" not in memory.opponent_abilities
