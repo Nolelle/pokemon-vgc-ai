@@ -34,9 +34,10 @@ for the current playing/training stack (historical audits and pre-Rust plans now
 - **Live public ladder baseline (`v4b`):** **1501 Elo peak** (60-game `v4b` sessions) and
   **1493 Elo peak** in Run #3 (`16–14 / 53.3%`, `14–4 / 77.8%` vs non-Archaludon) prior to
   PR #60's weather-preview-guard removal and `v4c` training.
-- **Refreshed opponent set priors (2026-11-30):** `data/usage/set_priors.json` rebuilt
-  with `tools/build_set_priors.py --since 2026-10-15` from **39,589** rated (`>=1200`)
-  Reg M-C replays (plus 696 validated November OTS teams & `1760` chaos stats).
+- **Refreshed opponent set priors (2026-12-03):** `data/usage/set_priors.json` rebuilt
+  with `tools/build_set_priors.py --since 2026-10-15` from **61,184** rated (`>=1200`)
+  Reg M-C replays through `2026-12-03` (plus 696 validated November OTS teams &
+  `2026-11` `1760` chaos stats; `data/usage/spreads.json` also rebuilt from `2026-11`).
 - **Next milestone (`Phase C & Phase D`):** benchmark `1..6` turn lookahead + Simultaneous-Move
   MCTS on `v4c` (`policy_5000000.pt`) inside Showdown's turn timer (**Phase C**), then
   distill MCTS policy/value targets back into the neural net via an AlphaZero-style loop
