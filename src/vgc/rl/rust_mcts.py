@@ -27,6 +27,7 @@ from vgc.rl.rust_search import (
     _choice_str_from_slots,
     _extract_rust_request_meta,
     _factored_mask_for_battle,
+    _reviving_fallback_result,
 )
 
 
@@ -49,6 +50,25 @@ class MctsConfig:
     temperature: float = 1.0
     dirichlet_alpha: float = 0.0
     dirichlet_eps: float = 0.0
+
+
+@dataclass(frozen=True)
+class HybridConfig:
+    """Hyperparameters for Hybrid Turn-1 Nash Matrix + Selective Deep SM-MCTS Refinement."""
+
+    top_our: int = 3
+    top_opp: int = 3
+    simulations_per_cell: int = 24
+    batch_size: int = 4
+    inner_actions: int = 4
+    c_puct: float = 1.25
+    fpu_reduction: float = 0.15
+    max_depth: int = 5
+    virtual_loss: float = 0.35
+    mcts_blend: float = 0.50
+    top_prob_threshold: float = 0.78
+    ev_gap_threshold: float = 0.15
+    always_refine: bool = False
 
 
 @dataclass
@@ -416,21 +436,10 @@ def search_rust_battle_mcts(
             opp_limits=eval_opp_lims,
             min_prior_prob=cfg.min_prior_prob,
         )
-        for node, val, (o_acts, o_pr), (e_acts, e_pr) in zip(
+        for node, val, our_pair, opp_pair in zip(
             eval_nodes, vals, our_res, opp_res, strict=True
         ):
-            node.init_value = val
-            node.our_actions = o_acts
-            node.our_priors = o_pr
-            node.our_n = np.zeros(len(o_acts), dtype=np.float64)
-            node.our_w = np.zeros(len(o_acts), dtype=np.float64)
-            node.our_pending = np.zeros(len(o_acts), dtype=np.float64)
-            node.opp_actions = e_acts
-            node.opp_priors = e_pr
-            node.opp_n = np.zeros(len(e_acts), dtype=np.float64)
-            node.opp_w = np.zeros(len(e_acts), dtype=np.float64)
-            node.opp_pending = np.zeros(len(e_acts), dtype=np.float64)
-            node.expanded = True
+            _init_expanded_node(node, val, our_pair, opp_pair)
 
     # Shared Information-Set root actions & priors across all worlds.
     non_term_roots = [n for n in world_nodes if not n.terminal]
@@ -632,56 +641,17 @@ def search_rust_battle_mcts(
                         break
                     cur = child
 
-        # Batch-resolve any mid-turn forced switches on newly spawned child clones.
-        if new_clones:
-            _batch_resolve_forced_switches(new_clones, new_turns, new_roots, policy, space)
-            for child, root in zip(new_nodes, new_roots, strict=True):
-                if child.battle.over:
-                    child.terminal = True
-                    child.terminal_value = (
-                        0.0
-                        if child.battle.winner is None
-                        else (1.0 if child.battle.winner == root.our_side_idx else -1.0)
-                    )
-                    child.expanded = True
-                else:
-                    if child.depth >= cfg.max_depth:
-                        child.terminal = True
-                    leaves_to_eval_map[id(child)] = (child, root)
-
-        # Evaluate all newly spawned + unexpanded wave leaves in ONE batched GPU call.
-        if leaves_to_eval_map:
-            batch_nodes = [v[0] for v in leaves_to_eval_map.values()]
-            batch_roots = [v[1] for v in leaves_to_eval_map.values()]
-            batch_lims = [cfg.inner_actions] * len(batch_nodes)
-            vals, our_res, opp_res = _batch_eval_leaf_nodes(
-                policy,
-                space,
-                batch_nodes,
-                batch_roots,
-                our_limits=batch_lims,
-                opp_limits=batch_lims,
-                min_prior_prob=0.0,
-            )
-            nodes_expanded += len(batch_nodes)
-            for node, val, (o_acts, o_pr), (e_acts, e_pr) in zip(
-                batch_nodes, vals, our_res, opp_res, strict=True
-            ):
-                node.init_value = val
-                if node.terminal:
-                    node.terminal_value = val
-                else:
-                    node.our_actions = o_acts
-                    node.our_priors = o_pr
-                    node.our_n = np.zeros(len(o_acts), dtype=np.float64)
-                    node.our_w = np.zeros(len(o_acts), dtype=np.float64)
-                    node.our_pending = np.zeros(len(o_acts), dtype=np.float64)
-                    node.opp_actions = e_acts
-                    node.opp_priors = e_pr
-                    node.opp_n = np.zeros(len(e_acts), dtype=np.float64)
-                    node.opp_w = np.zeros(len(e_acts), dtype=np.float64)
-                    node.opp_pending = np.zeros(len(e_acts), dtype=np.float64)
-                node.expanded = True
+        nodes_expanded += _expand_wave_leaves(
+            policy,
+            space,
+            new_clones,
+            new_turns,
+            new_roots,
+            new_nodes,
+            leaves_to_eval_map,
+            max_depth=cfg.max_depth,
+            inner_actions=cfg.inner_actions,
+        )
 
         # Backpropagate exact values & clear virtual loss across every trajectory in this wave.
         for wi, path, leaf in trajs:
@@ -754,6 +724,289 @@ def search_rust_battle_mcts(
     return result, stats
 
 
+def _init_expanded_node(
+    node: _MctsNode,
+    val: float,
+    our_pair: tuple[list[str], np.ndarray],
+    opp_pair: tuple[list[str], np.ndarray],
+) -> None:
+    """Populate a newly evaluated `_MctsNode` with value and action priors."""
+    node.init_value = val
+    if node.terminal:
+        node.terminal_value = val
+    else:
+        o_acts, o_pr = our_pair
+        e_acts, e_pr = opp_pair
+        node.our_actions = o_acts
+        node.our_priors = o_pr
+        node.our_n = np.zeros(len(o_acts), dtype=np.float64)
+        node.our_w = np.zeros(len(o_acts), dtype=np.float64)
+        node.our_pending = np.zeros(len(o_acts), dtype=np.float64)
+        node.opp_actions = e_acts
+        node.opp_priors = e_pr
+        node.opp_n = np.zeros(len(e_acts), dtype=np.float64)
+        node.opp_w = np.zeros(len(e_acts), dtype=np.float64)
+        node.opp_pending = np.zeros(len(e_acts), dtype=np.float64)
+    node.expanded = True
+
+
+def _expand_wave_leaves(
+    policy: RustFactoredPolicy,
+    space: pikapro.ActionSpace,
+    new_clones: list[pikapro.Battle],
+    new_turns: list[int],
+    new_roots: list[RustWorldRoot],
+    new_nodes: list[_MctsNode],
+    leaves_to_eval_map: dict[int, tuple[_MctsNode, RustWorldRoot]],
+    *,
+    max_depth: int,
+    inner_actions: int,
+) -> int:
+    """Resolve forced switches on new children and batch-evaluate wave leaves."""
+    if new_clones:
+        _batch_resolve_forced_switches(new_clones, new_turns, new_roots, policy, space)
+        for child, root in zip(new_nodes, new_roots, strict=True):
+            if child.battle.over:
+                child.terminal = True
+                child.terminal_value = (
+                    0.0
+                    if child.battle.winner is None
+                    else (1.0 if child.battle.winner == root.our_side_idx else -1.0)
+                )
+                child.expanded = True
+            else:
+                if child.depth >= max_depth:
+                    child.terminal = True
+                leaves_to_eval_map[id(child)] = (child, root)
+
+    if not leaves_to_eval_map:
+        return 0
+
+    batch_nodes = [v[0] for v in leaves_to_eval_map.values()]
+    batch_roots = [v[1] for v in leaves_to_eval_map.values()]
+    batch_lims = [inner_actions] * len(batch_nodes)
+    vals, our_res, opp_res = _batch_eval_leaf_nodes(
+        policy,
+        space,
+        batch_nodes,
+        batch_roots,
+        our_limits=batch_lims,
+        opp_limits=batch_lims,
+        min_prior_prob=0.0,
+    )
+    for node, val, our_pair, opp_pair in zip(
+        batch_nodes, vals, our_res, opp_res, strict=True
+    ):
+        _init_expanded_node(node, val, our_pair, opp_pair)
+    return len(batch_nodes)
+
+
+def _batch_refine_post_turn1_mcts(
+    clones: Sequence[pikapro.Battle],
+    roots: Sequence[RustWorldRoot],
+    policy: RustFactoredPolicy,
+    space: pikapro.ActionSpace,
+    config: HybridConfig,
+    *,
+    seed: int = 1,
+) -> tuple[list[float], dict[str, Any]]:
+    """Refine a batch of post-Turn-1 clones using cross-subtree batched Decoupled PUCT."""
+    if not clones:
+        return (
+            [],
+            {
+                "subtrees": 0,
+                "simulations_run": 0,
+                "nodes_expanded": 0,
+                "max_depth_reached": 0,
+                "mean_depth": 0.0,
+            },
+        )
+
+    rng = np.random.default_rng(seed)
+    sub_nodes: list[_MctsNode] = []
+    eval_nodes: list[_MctsNode] = []
+    eval_roots: list[RustWorldRoot] = []
+
+    for clone, root in zip(clones, roots, strict=True):
+        if clone.over:
+            tv = 0.0 if clone.winner is None else (1.0 if clone.winner == root.our_side_idx else -1.0)
+            sub_nodes.append(
+                _MctsNode(
+                    battle=clone,
+                    depth=0,
+                    terminal=True,
+                    terminal_value=tv,
+                    expanded=True,
+                    init_value=tv,
+                )
+            )
+        else:
+            node = _MctsNode(battle=clone, depth=0, terminal=False)
+            sub_nodes.append(node)
+            eval_nodes.append(node)
+            eval_roots.append(root)
+
+    if eval_nodes:
+        eval_lims = [config.inner_actions] * len(eval_nodes)
+        vals, our_res, opp_res = _batch_eval_leaf_nodes(
+            policy,
+            space,
+            eval_nodes,
+            eval_roots,
+            our_limits=eval_lims,
+            opp_limits=eval_lims,
+            min_prior_prob=0.0,
+        )
+        for node, val, our_pair, opp_pair in zip(
+            eval_nodes, vals, our_res, opp_res, strict=True
+        ):
+            _init_expanded_node(node, val, our_pair, opp_pair)
+
+    sims_per_cell = max(0, int(config.simulations_per_cell))
+    wave_b = max(1, int(config.batch_size))
+    n_waves = (sims_per_cell + wave_b - 1) // wave_b
+
+    sims_run = 0
+    nodes_expanded = len(eval_nodes)
+    max_depth_reached = 0
+    depth_sum = 0
+
+    for _wave in range(n_waves):
+        done_per_cell = sims_run // len(sub_nodes)
+        k_wave = min(wave_b, sims_per_cell - done_per_cell)
+        if k_wave <= 0:
+            break
+
+        trajs: list[tuple[list[tuple[_MctsNode, int, int]], _MctsNode]] = []
+        new_clones: list[pikapro.Battle] = []
+        new_turns: list[int] = []
+        new_roots: list[RustWorldRoot] = []
+        new_nodes: list[_MctsNode] = []
+        leaves_to_eval_map: dict[int, tuple[_MctsNode, RustWorldRoot]] = {}
+
+        for sub_root, world_root in zip(sub_nodes, roots, strict=True):
+            for _bi in range(k_wave):
+                if sub_root.terminal:
+                    trajs.append(([], sub_root))
+                    continue
+
+                cur = sub_root
+                path: list[tuple[_MctsNode, int, int]] = []
+                while True:
+                    if not cur.our_actions or not cur.opp_actions:
+                        trajs.append((path, cur))
+                        break
+                    pq = cur.node_w / cur.node_n if cur.node_n > 0 else cur.init_value
+                    i = _puct_select(
+                        cur.our_n,
+                        cur.our_w,
+                        cur.our_pending,
+                        cur.our_priors,
+                        float(cur.node_n),
+                        pq,
+                        c_puct=config.c_puct,
+                        fpu_reduction=config.fpu_reduction,
+                        virtual_loss=config.virtual_loss,
+                        negate_value=False,
+                    )
+                    j = _puct_select(
+                        cur.opp_n,
+                        cur.opp_w,
+                        cur.opp_pending,
+                        cur.opp_priors,
+                        float(cur.node_n),
+                        pq,
+                        c_puct=config.c_puct,
+                        fpu_reduction=config.fpu_reduction,
+                        virtual_loss=config.virtual_loss,
+                        negate_value=True,
+                    )
+                    cur.our_pending[i] += 1.0
+                    cur.opp_pending[j] += 1.0
+                    path.append((cur, i, j))
+
+                    edge_key = (i, j)
+                    ch_list = cur.children.setdefault(edge_key, [])
+                    ev = cur.edge_n.get(edge_key, 0)
+                    cur.edge_n[edge_key] = ev + 1
+                    if not ch_list:
+                        our_c = cur.our_actions[i]
+                        opp_c = cur.opp_actions[j]
+                        fseed = tuple(map(int, rng.integers(0, 2**16, size=4)))
+                        clone = cur.battle.fork(seed=fseed)
+                        st_turn = int(clone.turn)
+                        if our_c != "<wait>" and clone.request_kind(world_root.our_side_idx) != "wait":
+                            clone.submit(world_root.our_side_idx, our_c)
+                        if not clone.over and opp_c != "<wait>" and clone.request_kind(world_root.opp_side_idx) != "wait":
+                            clone.submit(world_root.opp_side_idx, opp_c)
+                        child = _MctsNode(battle=clone, depth=cur.depth + 1, terminal=False)
+                        ch_list.append(child)
+                        new_clones.append(clone)
+                        new_turns.append(st_turn)
+                        new_roots.append(world_root)
+                        new_nodes.append(child)
+                        trajs.append((path, child))
+                        break
+
+                    child = ch_list[0]
+                    if child.terminal:
+                        trajs.append((path, child))
+                        break
+                    if not child.expanded:
+                        leaves_to_eval_map[id(child)] = (child, world_root)
+                        trajs.append((path, child))
+                        break
+                    cur = child
+
+        nodes_expanded += _expand_wave_leaves(
+            policy,
+            space,
+            new_clones,
+            new_turns,
+            new_roots,
+            new_nodes,
+            leaves_to_eval_map,
+            max_depth=config.max_depth,
+            inner_actions=config.inner_actions,
+        )
+
+        for path, leaf in trajs:
+            v_leaf = leaf.terminal_value if leaf.terminal else leaf.init_value
+            if leaf.depth > max_depth_reached:
+                max_depth_reached = leaf.depth
+            depth_sum += leaf.depth
+            sims_run += 1
+
+            for node, i, j in reversed(path):
+                node.node_n += 1
+                node.node_w += v_leaf
+                node.our_pending[i] = max(0.0, node.our_pending[i] - 1.0)
+                node.our_n[i] += 1.0
+                node.our_w[i] += v_leaf
+                node.opp_pending[j] = max(0.0, node.opp_pending[j] - 1.0)
+                node.opp_n[j] += 1.0
+                node.opp_w[j] += v_leaf
+
+    refined_values: list[float] = []
+    for node in sub_nodes:
+        if node.terminal:
+            refined_values.append(float(node.terminal_value))
+        elif node.node_n > 0:
+            refined_values.append(float(np.clip(node.node_w / float(node.node_n), -1.0, 1.0)))
+        else:
+            refined_values.append(float(node.init_value))
+
+    stats = {
+        "subtrees": len(sub_nodes),
+        "simulations_run": sims_run,
+        "nodes_expanded": nodes_expanded,
+        "max_depth_reached": max_depth_reached,
+        "mean_depth": round(depth_sum / max(1, sims_run), 2),
+    }
+    return refined_values, stats
+
+
 def search_public_mcts(
     battle: Any,
     packed_team: str,
@@ -773,6 +1026,9 @@ def search_public_mcts(
     """Run fog-safe SM-MCTS from a live/public `Battle` matching `search_public_rust` contract."""
     if not 1 <= worlds <= 16 or not 1 <= actions <= 8:
         raise ValueError("worlds/actions must be within 1..16 / 1..8")
+    reviving_res = _reviving_fallback_result(battle, search_mode="mcts")
+    if reviving_res is not None:
+        return reviving_res
     eff_cfg = config or MctsConfig(
         worlds=worlds,
         root_actions=actions,
@@ -815,3 +1071,44 @@ def search_public_mcts(
         return result, audit
     finally:
         vars(battle).update(private)
+
+
+def search_public_hybrid(
+    battle: Any,
+    packed_team: str,
+    policy: RustFactoredPolicy,
+    *,
+    worlds: int = 6,
+    actions: int = 6,
+    seeds: int = 4,
+    iterations: int = 2000,
+    seed: int = 1,
+    mirror: RustExactMirror | None = None,
+    memory: Any = None,
+    hybrid_config: HybridConfig | None = None,
+    worst_case_weight: float = 0.5,
+    min_prior_prob: float = 0.01,
+    prior_bonus: float = 0.025,
+) -> tuple[ReplicaSearchResult[str], dict[str, Any]]:
+    """Run Turn-1 Nash Matrix search with selective deep SM-MCTS refinement on contested lines."""
+    from vgc.rl.rust_search import search_public_rust
+
+    return search_public_rust(
+        battle,
+        packed_team,
+        policy,
+        worlds=worlds,
+        actions=actions,
+        seeds=seeds,
+        iterations=iterations,
+        seed=seed,
+        mirror=mirror,
+        memory=memory,
+        worst_case_weight=worst_case_weight,
+        min_prior_prob=min_prior_prob,
+        prior_bonus=prior_bonus,
+        rollout_turns=1,
+        second_turn_top_k=3,
+        second_turn_branch=1,
+        hybrid_mcts=hybrid_config or HybridConfig(),
+    )

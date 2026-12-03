@@ -1495,3 +1495,171 @@ def test_rust_mcts_fog_safety_legality_depth_and_determinism() -> None:
                 live.step(c_map)
         finally:
             live.close()
+
+
+def test_rust_hybrid_search_legality_refinement_and_determinism() -> None:
+    """Verify Hybrid search legality, fog isolation, selective refinement depth, and determinism."""
+    from vgc.rl.rust_mcts import HybridConfig, search_public_hybrid
+
+    torch.manual_seed(11)
+    policy = RustFactoredPolicy(width=32, layers=1).eval()
+    t1 = TEAM_PATH.read_text().strip()
+    t2 = (TEAM_PATH.parent / "mc_ladder_02.packed.txt").read_text().strip()
+
+    with ReplicaRustWorker() as worker:
+        live = DirectBattle.start(worker, "hybrid-unit-test", t1, t2, seed=[2, 3, 4, 5])
+        try:
+            live.step({"p1": "team 1234", "p2": "team 1234"})
+            b1 = live.battles["p1"]
+            rust_b = worker._games["hybrid-unit-test"].battle
+
+            cfg_forced = HybridConfig(
+                top_our=2,
+                top_opp=2,
+                simulations_per_cell=16,
+                batch_size=4,
+                inner_actions=3,
+                max_depth=4,
+                always_refine=True,
+            )
+            r1, a1 = search_public_hybrid(
+                b1,
+                t1,
+                policy,
+                worlds=2,
+                actions=4,
+                seeds=2,
+                iterations=400,
+                seed=42,
+                hybrid_config=cfg_forced,
+            )
+            r2, a2 = search_public_hybrid(
+                b1,
+                t1,
+                policy,
+                worlds=2,
+                actions=4,
+                seeds=2,
+                iterations=400,
+                seed=42,
+                hybrid_config=cfg_forced,
+            )
+            assert a1["search_mode"] == "hybrid"
+            assert a1["hybrid"]["triggered"] is True
+            assert a1["hybrid"]["cells_refined"] > 0
+            assert a1["hybrid"]["max_depth_reached"] >= 2
+            assert r1.actions == r2.actions
+            assert r1.probabilities == pytest.approx(r2.probabilities, abs=1e-6)
+            assert a1["hybrid"] == a2["hybrid"]
+            leg1 = {str(c) for c in rust_b.legal_choices(0)}
+            assert set(r1.actions).issubset(leg1)
+            assert sum(r1.probabilities) == pytest.approx(1.0, abs=1e-5)
+
+            # Verify fog safety: private _vgc_direct_root is popped during search and restored in finally.
+            from vgc.rl.rust_search import RustExactMirror
+
+            mirror_fog = RustExactMirror(t1)
+            orig_hyps = mirror_fog.hypotheses
+            saw_hidden = False
+
+            def _checked_hyps(b_arg, **kw):
+                nonlocal saw_hidden
+                saw_hidden = getattr(b_arg, "_vgc_direct_root", None) is None
+                return orig_hyps(b_arg, **kw)
+
+            mirror_fog.hypotheses = _checked_hyps  # type: ignore[method-assign]
+            sentinel = object()
+            setattr(b1, "_vgc_direct_root", sentinel)
+            try:
+                r_priv, a_priv = search_public_hybrid(
+                    b1,
+                    t1,
+                    policy,
+                    worlds=2,
+                    actions=4,
+                    seeds=2,
+                    iterations=400,
+                    seed=42,
+                    mirror=mirror_fog,
+                    hybrid_config=cfg_forced,
+                )
+                assert saw_hidden, "_vgc_direct_root must be popped before world reconstruction"
+                assert getattr(b1, "_vgc_direct_root", None) is sentinel
+            finally:
+                vars(b1).pop("_vgc_direct_root", None)
+            assert r_priv.actions == r1.actions
+            assert r_priv.probabilities == pytest.approx(r1.probabilities, abs=1e-6)
+            assert a_priv["hybrid"] == a1["hybrid"]
+
+            # Step 3 active turns across both seats using default selective trigger.
+            cfg_default = HybridConfig(
+                top_our=2,
+                top_opp=2,
+                simulations_per_cell=12,
+                batch_size=4,
+                inner_actions=3,
+                max_depth=4,
+            )
+            for step_i in range(3):
+                if rust_b.over:
+                    break
+                c_map: dict[str, str] = {}
+                for s_i, s_n in enumerate(("p1", "p2")):
+                    if rust_b.request_kind(s_i) != "wait":
+                        r_s, a_s = search_public_hybrid(
+                            live.battles[s_n],
+                            t1 if s_i == 0 else t2,
+                            policy,
+                            worlds=2,
+                            actions=4,
+                            seeds=2,
+                            iterations=400,
+                            seed=200 + step_i * 2 + s_i,
+                            hybrid_config=cfg_default,
+                        )
+                        assert a_s["search_mode"] == "hybrid"
+                        leg = {str(c) for c in rust_b.legal_choices(s_i)}
+                        assert set(r_s.actions).issubset(leg)
+                        assert sum(r_s.probabilities) == pytest.approx(1.0, abs=1e-5)
+                        assert not np.isnan(r_s.value)
+                        c_map[s_n] = r_s.actions[0]
+                if not c_map:
+                    break
+                live.step(c_map)
+        finally:
+            live.close()
+
+
+def test_reviving_fallback_produces_exact_legal_revival_blessing_choice() -> None:
+    """Verify Matrix, MCTS, and Hybrid all handle Revival Blessing `reviving=True` legally."""
+    from types import SimpleNamespace
+
+    from vgc.rl.rust_mcts import search_public_hybrid, search_public_mcts
+
+    policy = RustFactoredPolicy(width=32, layers=1).eval()
+    t1 = TEAM_PATH.read_text().strip()
+    battle = SimpleNamespace(
+        reviving=True,
+        force_switch=[False, True],
+        last_request={
+            "forceSwitch": [False, True],
+            "side": {
+                "pokemon": [
+                    {"details": "Charizard-Mega-Y, L50, M", "active": True, "condition": "155/155", "reviving": False},
+                    {"details": "Pawmot, L50, M", "active": True, "condition": "147/147", "reviving": True},
+                    {"details": "Incineroar, L50, M", "active": False, "condition": "64/202", "reviving": False},
+                    {"details": "Gholdengo, L50", "active": False, "condition": "0 fnt", "reviving": False},
+                ]
+            },
+        },
+    )
+    r_mat, a_mat = search_public_rust(battle, t1, policy, worlds=2, actions=4, seeds=1, iterations=100)
+    r_mcts, a_mcts = search_public_mcts(battle, t1, policy, worlds=2, actions=4, simulations=8)
+    r_hyb, a_hyb = search_public_hybrid(battle, t1, policy, worlds=2, actions=4, seeds=1, iterations=100)
+
+    for res, audit in ((r_mat, a_mat), (r_mcts, a_mcts), (r_hyb, a_hyb)):
+        assert res.actions == ("pass, switch 4",)
+        assert res.probabilities == pytest.approx((1.0,))
+        assert audit["reviving_fallback"] is True
+    assert a_mcts["search_mode"] == "mcts"
+    assert a_hyb["search_mode"] == "hybrid"

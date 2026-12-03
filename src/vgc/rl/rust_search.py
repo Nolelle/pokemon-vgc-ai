@@ -1543,6 +1543,96 @@ def _eval_turn2_minigame(
     return out_vals
 
 
+def _reviving_fallback_result(
+    battle: Any, *, search_mode: str | None = None
+) -> tuple[ReplicaSearchResult[str], dict[str, Any]] | None:
+    """Handle Revival Blessing `ForceSwitch` (`reviving=True`) legally via `last_request`.
+
+    `pikapro.Battle.patch_public` does not reconstruct `reviving=True`, so reconstructed
+    worlds would otherwise offer alive bench slots instead of fainted ones.
+    """
+    req = getattr(battle, "last_request", None) or {}
+    side_mons = (req.get("side") or {}).get("pokemon") or []
+    has_reviving = bool(getattr(battle, "reviving", False)) or any(
+        bool(m.get("reviving")) for m in side_mons if isinstance(m, dict)
+    )
+    if not has_reviving:
+        return None
+
+    raw_fs = list(req.get("forceSwitch") or getattr(battle, "force_switch", None) or (False, False))
+    force_sw = [bool(raw_fs[s]) if s < len(raw_fs) else False for s in range(2)]
+
+    fainted_pos: list[int] = []
+    alive_pos: list[int] = []
+    for idx, m in enumerate(side_mons):
+        if not isinstance(m, dict) or m.get("active"):
+            continue
+        pos = idx + 1
+        cond = str(m.get("condition") or "").strip().lower()
+        if cond.startswith("0") or "fnt" in cond:
+            fainted_pos.append(pos)
+        else:
+            alive_pos.append(pos)
+
+    explicit_rev = [
+        bool(s < len(side_mons) and isinstance(side_mons[s], dict) and side_mons[s].get("reviving"))
+        for s in range(2)
+    ]
+    slot_opts: list[list[str]] = [[], []]
+    for s in range(2):
+        if not force_sw[s]:
+            slot_opts[s] = ["pass"]
+        elif explicit_rev[s] or (not any(explicit_rev)):
+            slot_opts[s] = [f"switch {p}" for p in fainted_pos] or ["pass"]
+        else:
+            slot_opts[s] = [f"switch {p}" for p in alive_pos] or ["pass"]
+
+    choices = [
+        f"{o0}, {o1}"
+        for o0 in slot_opts[0]
+        for o1 in slot_opts[1]
+        if o0 == "pass" or o1 == "pass" or o0 != o1
+    ]
+    if not choices:
+        choices = ["pass, pass"]
+
+    p = 1.0 / float(len(choices))
+    result = ReplicaSearchResult(
+        actions=tuple(choices),
+        probabilities=tuple(p for _ in choices),
+        value=0.0,
+        opponent_probabilities=((1.0,),),
+        opponent_actions=(("<wait>",),),
+        exploitability=0.0,
+    )
+    root_slot_moves, root_team_species = _extract_battle_request_meta(battle)
+    audit: dict[str, Any] = {
+        "searched": 0,
+        "reviving_fallback": True,
+        "root_slot_moves": root_slot_moves,
+        "root_team_species": root_team_species,
+    }
+    if search_mode == "hybrid":
+        audit["search_mode"] = "hybrid"
+        audit["hybrid"] = {
+            "triggered": False,
+            "cells_refined": 0,
+            "simulations_run": 0,
+            "nodes_expanded": 0,
+            "max_depth_reached": 0,
+            "mean_depth": 0.0,
+        }
+    elif search_mode == "mcts":
+        audit["search_mode"] = "mcts"
+        audit["mcts"] = {
+            "simulations_run": 0,
+            "nodes_expanded": 0,
+            "max_depth_reached": 0,
+            "mean_depth": 0.0,
+        }
+    return result, audit
+
+
 def search_public_rust(
     battle,
     packed_team: str,
@@ -1561,6 +1651,7 @@ def search_public_rust(
     rollout_turns: int = 1,
     second_turn_top_k: int = 3,
     second_turn_branch: int = 1,
+    hybrid_mcts: Any | None = None,
 ) -> tuple[ReplicaSearchResult[str], dict[str, Any]]:
     """Run fast Rust-backed multi-world lookahead search (1-turn or 1+rollout_turns).
 
@@ -1584,6 +1675,11 @@ def search_public_rust(
         raise ValueError("worlds/actions/seeds must be within 1..16/1..8/positive")
     if rollout_turns < 0:
         raise ValueError("rollout_turns must be >= 0")
+    reviving_res = _reviving_fallback_result(
+        battle, search_mode="hybrid" if hybrid_mcts is not None else None
+    )
+    if reviving_res is not None:
+        return reviving_res
     config = dataclasses.replace(PolicyConfig(), exact_search_total_hypotheses=worlds)
     space = pikapro.ActionSpace("championsvgc")
     rng = np.random.default_rng(seed)
@@ -1709,8 +1805,12 @@ def search_public_rust(
         saved_turn1_by_world: list[dict[tuple[int, int], list[pikapro.Battle]]] = [
             {} for _ in world_roots
         ]
-        need_t2_check = rollout_turns == 1 and second_turn_branch >= 2 and len(our_orders_tuple) >= 2
-        pending_meta: list[tuple[int, int, int]] = []
+        need_t2_check = (
+            rollout_turns == 1 and second_turn_branch >= 2 and len(our_orders_tuple) >= 2
+        )
+        save_turn1_clones = need_t2_check or (hybrid_mcts is not None)
+        saved_turn1_base_val: dict[tuple[int, int, int], float] = {}
+        pending_meta: list[tuple[int, int, int, bool]] = []
         pending_clones: list[pikapro.Battle] = []
         pending_roots: list[RustWorldRoot] = []
 
@@ -1721,9 +1821,11 @@ def search_public_rust(
                 else:
                     cells_by_world[wi][i][j].append(1.0 if clone.winner == root.our_side_idx else -1.0)
             else:
-                if need_t2_check and not saved_turn1_by_world[wi].get((i, j)):
+                is_saved = False
+                if save_turn1_clones and not saved_turn1_by_world[wi].get((i, j)):
                     saved_turn1_by_world[wi][(i, j)] = [clone.fork(seed=future_seeds[0])]
-                pending_meta.append((wi, i, j))
+                    is_saved = True
+                pending_meta.append((wi, i, j, is_saved))
                 pending_clones.append(clone)
                 pending_roots.append(root)
 
@@ -1732,19 +1834,20 @@ def search_public_rust(
             if not pending_clones:
                 break
             _batch_step_policy_rollout(pending_clones, pending_roots, policy, space)
-            next_meta: list[tuple[int, int, int]] = []
+            next_meta: list[tuple[int, int, int, bool]] = []
             next_clones: list[pikapro.Battle] = []
             next_roots: list[RustWorldRoot] = []
-            for (wi, i, j), clone, root in zip(pending_meta, pending_clones, pending_roots, strict=True):
+            for (wi, i, j, is_saved), clone, root in zip(pending_meta, pending_clones, pending_roots, strict=True):
                 if clone.over:
                     if clone.winner is None:
-                        cells_by_world[wi][i][j].append(0.0)
+                        term_v = 0.0
                     else:
-                        cells_by_world[wi][i][j].append(
-                            1.0 if clone.winner == root.our_side_idx else -1.0
-                        )
+                        term_v = 1.0 if clone.winner == root.our_side_idx else -1.0
+                    cells_by_world[wi][i][j].append(term_v)
+                    if is_saved:
+                        saved_turn1_base_val[(wi, i, j)] = term_v
                 else:
-                    next_meta.append((wi, i, j))
+                    next_meta.append((wi, i, j, is_saved))
                     next_clones.append(clone)
                     next_roots.append(root)
             pending_meta = next_meta
@@ -1771,8 +1874,11 @@ def search_public_rust(
             if normal_idx:
                 vals = policy.values_from_obs(pending_obs_arr[normal_idx])
                 for idx_pos, v in zip(normal_idx, vals.tolist(), strict=True):
-                    wi, i, j = pending_meta[idx_pos]
-                    cells_by_world[wi][i][j].append(float(v))
+                    wi, i, j, is_saved = pending_meta[idx_pos]
+                    fv = float(v)
+                    cells_by_world[wi][i][j].append(fv)
+                    if is_saved:
+                        saved_turn1_base_val[(wi, i, j)] = fv
 
             if perish_idx:
                 ext_meta = [pending_meta[idx_pos] for idx_pos in perish_idx]
@@ -1783,19 +1889,20 @@ def search_public_rust(
                     if not ext_clones:
                         break
                     _batch_step_policy_rollout(ext_clones, ext_roots, policy, space)
-                    next_ext_meta: list[tuple[int, int, int]] = []
+                    next_ext_meta: list[tuple[int, int, int, bool]] = []
                     next_ext_clones: list[pikapro.Battle] = []
                     next_ext_roots: list[RustWorldRoot] = []
-                    for (wi, i, j), clone, root in zip(ext_meta, ext_clones, ext_roots, strict=True):
+                    for (wi, i, j, is_saved), clone, root in zip(ext_meta, ext_clones, ext_roots, strict=True):
                         if clone.over:
                             if clone.winner is None:
-                                cells_by_world[wi][i][j].append(0.0)
+                                term_v = 0.0
                             else:
-                                cells_by_world[wi][i][j].append(
-                                    1.0 if clone.winner == root.our_side_idx else -1.0
-                                )
+                                term_v = 1.0 if clone.winner == root.our_side_idx else -1.0
+                            cells_by_world[wi][i][j].append(term_v)
+                            if is_saved:
+                                saved_turn1_base_val[(wi, i, j)] = term_v
                         else:
-                            next_ext_meta.append((wi, i, j))
+                            next_ext_meta.append((wi, i, j, is_saved))
                             next_ext_clones.append(clone)
                             next_ext_roots.append(root)
                     ext_meta = next_ext_meta
@@ -1807,8 +1914,11 @@ def search_public_rust(
                         for clone, root in zip(ext_clones, ext_roots, strict=True)
                     ]
                     ext_vals = policy.values_from_obs(np.stack(ext_obs, axis=0))
-                    for (wi, i, j), v in zip(ext_meta, ext_vals.tolist(), strict=True):
-                        cells_by_world[wi][i][j].append(float(v))
+                    for (wi, i, j, is_saved), v in zip(ext_meta, ext_vals.tolist(), strict=True):
+                        fv = float(v)
+                        cells_by_world[wi][i][j].append(fv)
+                        if is_saved:
+                            saved_turn1_base_val[(wi, i, j)] = fv
 
         # Assemble per-world payoff matrices (with optional Turn-2 Nash refinement & prior bonus).
         precomputed_matrices: dict[int, np.ndarray] = {}
@@ -1934,12 +2044,169 @@ def search_public_rust(
             worst_case_weight=worst_case_weight,
             opponent_priors=opp_priors,
         )
+        hybrid_audit: dict[str, Any] | None = None
+        if hybrid_mcts is not None:
+            top_prob = float(max(result.probabilities)) if result.probabilities else 1.0
+            action_to_idx = {a: idx for idx, a in enumerate(our_orders_tuple)}
+            our_scores = np.zeros(len(our_orders_tuple), dtype=np.float64)
+            world_opp_probs: list[np.ndarray] = []
+            tot_w = 0.0
+            for wi, (root, sw) in enumerate(zip(world_roots, sampled, strict=True)):
+                mat = precomputed_matrices.get(id(root))
+                n_opp_w = len(opp_orders_by_world[wi])
+                opp_p = np.asarray(
+                    result.opponent_probabilities[wi]
+                    if wi < len(result.opponent_probabilities)
+                    else (),
+                    dtype=np.float64,
+                )
+                if opp_p.shape[0] != n_opp_w or float(opp_p.sum()) <= 0.0:
+                    opp_p = np.full(max(1, n_opp_w), 1.0 / max(1, n_opp_w), dtype=np.float64)
+                else:
+                    opp_p = opp_p / float(opp_p.sum())
+                world_opp_probs.append(opp_p)
+                if mat is None or mat.size == 0 or mat.shape[1] != n_opp_w:
+                    continue
+                ww = float(sw.weight)
+                if ww <= 0.0:
+                    continue
+                row_ev = mat @ opp_p
+                row_wc = mat.min(axis=1)
+                our_scores += ww * (
+                    (1.0 - float(worst_case_weight)) * row_ev
+                    + float(worst_case_weight) * row_wc
+                )
+                tot_w += ww
+            if tot_w > 0.0:
+                our_scores /= tot_w
+            sorted_scores = np.sort(our_scores)[::-1]
+            ev_gap = float(sorted_scores[0] - sorted_scores[1]) if len(sorted_scores) >= 2 else 1.0
+
+            base_obs = np.asarray(
+                world_roots[0].encode_obs(world_roots[0].battle, world_roots[0].our_side_idx),
+                dtype=np.float32,
+            )
+            base_mons = base_obs[: 12 * RICH_MON_WIDTH].reshape(12, RICH_MON_WIDTH)
+            has_perish = bool(
+                np.any(
+                    (base_mons[:, 10] > 0.5)
+                    & (base_mons[:, 11] < 0.5)
+                    & (base_mons[:, 80] > 0.0)
+                )
+            )
+            has_tr = bool(base_obs[12 * RICH_MON_WIDTH + 40 + 13] > 0.5)
+            has_perish_or_tr = has_perish or has_tr
+            should_refine = bool(
+                len(our_orders_tuple) >= 2
+                and (
+                    top_prob < float(hybrid_mcts.top_prob_threshold)
+                    or ev_gap < float(hybrid_mcts.ev_gap_threshold)
+                    or has_perish_or_tr
+                    or bool(hybrid_mcts.always_refine)
+                )
+            )
+            hybrid_audit = {
+                "triggered": should_refine,
+                "top_prob": round(top_prob, 4),
+                "ev_gap": round(ev_gap, 4),
+                "has_perish_or_tr": has_perish_or_tr,
+                "cells_refined": 0,
+                "simulations_run": 0,
+                "nodes_expanded": 0,
+                "max_depth_reached": 0,
+                "mean_depth": 0.0,
+            }
+            if should_refine:
+                stage1_probs = {
+                    action_to_idx[a]: float(p)
+                    for a, p in zip(result.actions, result.probabilities, strict=True)
+                    if a in action_to_idx
+                }
+                ranked_our = sorted(
+                    range(len(our_orders_tuple)),
+                    key=lambda idx: (stage1_probs.get(idx, 0.0), float(our_scores[idx])),
+                    reverse=True,
+                )
+                sel_our = ranked_our[: max(1, int(hybrid_mcts.top_our))]
+
+                refine_clones: list[pikapro.Battle] = []
+                refine_roots: list[RustWorldRoot] = []
+                refine_keys: list[tuple[int, int, int, int]] = []
+                for wi, root in enumerate(world_roots):
+                    opp_p = world_opp_probs[wi]
+                    ranked_opp = sorted(
+                        range(len(opp_orders_by_world[wi])),
+                        key=lambda j: float(opp_p[j]) if j < opp_p.shape[0] else 0.0,
+                        reverse=True,
+                    )
+                    sel_opp = ranked_opp[: max(1, int(hybrid_mcts.top_opp))]
+                    saved_w = saved_turn1_by_world[wi]
+                    for i in sel_our:
+                        for j in sel_opp:
+                            clones_ij = saved_w.get((i, j))
+                            if not clones_ij:
+                                continue
+                            clone_ij = clones_ij[0]
+                            if clone_ij.over:
+                                continue
+                            refine_clones.append(clone_ij)
+                            refine_roots.append(root)
+                            refine_keys.append((wi, id(root), i, j))
+
+                if refine_clones:
+                    from vgc.rl.rust_mcts import _batch_refine_post_turn1_mcts
+
+                    refined_vals, mcts_stats = _batch_refine_post_turn1_mcts(
+                        refine_clones,
+                        refine_roots,
+                        policy,
+                        space,
+                        hybrid_mcts,
+                        seed=seed + 1337,
+                    )
+                    blend = float(hybrid_mcts.mcts_blend)
+                    clamp_lim = 1.0 + float(prior_bonus)
+                    for (wi, root_id, i, j), v_mcts in zip(refine_keys, refined_vals, strict=True):
+                        mat = precomputed_matrices.get(root_id)
+                        if mat is None:
+                            continue
+                        cell_vals = cells_by_world[wi][i][j]
+                        if not cell_vals:
+                            continue
+                        base_val = saved_turn1_base_val.get(
+                            (wi, i, j), float(np.mean(cell_vals))
+                        )
+                        delta = float(v_mcts) - base_val
+                        mat[i, j] = float(
+                            np.clip(mat[i, j] + blend * delta, -clamp_lim, clamp_lim)
+                        )
+                    result = search_sampled_worlds(
+                        root_obs,
+                        sampled,
+                        select,
+                        eval_matrix,
+                        action_key=str,
+                        max_actions=actions,
+                        max_worlds=worlds,
+                        iterations=iterations,
+                        worst_case_weight=worst_case_weight,
+                        opponent_priors=opp_priors,
+                    )
+                    hybrid_audit["cells_refined"] = len(refine_clones)
+                    hybrid_audit["simulations_run"] = int(mcts_stats["simulations_run"])
+                    hybrid_audit["nodes_expanded"] = int(mcts_stats["nodes_expanded"])
+                    hybrid_audit["max_depth_reached"] = int(mcts_stats["max_depth_reached"])
+                    hybrid_audit["mean_depth"] = float(mcts_stats["mean_depth"])
+
         root_slot_moves, root_team_species = _extract_rust_request_meta(
             world_roots[0].battle.request(world_roots[0].our_side_idx)
         )
         audit = dict(mirror.last_hypothesis_audit)
         audit["root_slot_moves"] = root_slot_moves
         audit["root_team_species"] = root_team_species
+        if hybrid_audit is not None:
+            audit["search_mode"] = "hybrid"
+            audit["hybrid"] = hybrid_audit
         return result, audit
     finally:
         vars(battle).update(private)

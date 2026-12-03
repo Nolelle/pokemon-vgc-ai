@@ -278,7 +278,7 @@ def _make_session_player(
         import pikapro.rl as rl
 
         from vgc.actions import enumerate_joint_orders
-        from vgc.rl.rust_mcts import search_public_mcts
+        from vgc.rl.rust_mcts import HybridConfig, search_public_hybrid, search_public_mcts
         from vgc.rl.rust_policy import load_rust_policy
         from vgc.rl.rust_search import (
             RustExactMirror,
@@ -391,6 +391,25 @@ def _make_session_player(
                             seed=int(self.rust_rng.integers(0, 2**31)),
                             mirror=self._get_rust_mirror(),
                             memory=self._memory_for(battle),
+                        )
+                    elif rust_search_mode == "hybrid":
+                        sims_per_cell = (
+                            max(8, int(rust_mcts_simulations) // 4)
+                            if int(rust_mcts_simulations) != 96
+                            else 24
+                        )
+                        result, audit = search_public_hybrid(
+                            battle,
+                            self.packed_team,
+                            self.policy,
+                            worlds=replica_worlds,
+                            actions=replica_actions,
+                            seeds=replica_seeds,
+                            iterations=replica_iterations,
+                            seed=int(self.rust_rng.integers(0, 2**31)),
+                            mirror=self._get_rust_mirror(),
+                            memory=self._memory_for(battle),
+                            hybrid_config=HybridConfig(simulations_per_cell=sims_per_cell),
                         )
                     else:
                         result, audit = search_public_rust(
@@ -1192,9 +1211,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--rust-search-mode",
-        choices=("matrix", "mcts"),
+        choices=("matrix", "mcts", "hybrid"),
         default="matrix",
-        help="rust-search turn backend: 'matrix' (default 2-turn) or 'mcts' (SM-MCTS)",
+        help="rust-search turn backend: 'matrix' (default 2-turn), 'mcts' (SM-MCTS), or 'hybrid' (Matrix+MCTS)",
     )
     parser.add_argument(
         "--rust-mcts-simulations",
