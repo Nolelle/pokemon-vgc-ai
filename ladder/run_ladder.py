@@ -239,6 +239,8 @@ def _make_session_player(
     replica_seed: int = 1,
     rust_preview_search: bool = True,
     rust_turn2_branch: int = 1,
+    rust_search_mode: str = "matrix",
+    rust_mcts_simulations: int = 96,
     **player_kwargs,
 ) -> LadderPlayer:
     """Construct the heuristic logger or an explicitly selected learned logger.
@@ -276,6 +278,7 @@ def _make_session_player(
         import pikapro.rl as rl
 
         from vgc.actions import enumerate_joint_orders
+        from vgc.rl.rust_mcts import search_public_mcts
         from vgc.rl.rust_policy import load_rust_policy
         from vgc.rl.rust_search import (
             RustExactMirror,
@@ -377,19 +380,32 @@ def _make_session_player(
                 if not legal:
                     raise ValueError("Showdown request has no enumerated legal orders")
                 if self.use_rust_search:
-                    result, audit = search_public_rust(
-                        battle,
-                        self.packed_team,
-                        self.policy,
-                        worlds=replica_worlds,
-                        actions=replica_actions,
-                        seeds=replica_seeds,
-                        iterations=replica_iterations,
-                        seed=int(self.rust_rng.integers(0, 2**31)),
-                        mirror=self._get_rust_mirror(),
-                        memory=self._memory_for(battle),
-                        second_turn_branch=rust_turn2_branch,
-                    )
+                    if rust_search_mode == "mcts":
+                        result, audit = search_public_mcts(
+                            battle,
+                            self.packed_team,
+                            self.policy,
+                            worlds=replica_worlds,
+                            actions=replica_actions,
+                            simulations=rust_mcts_simulations,
+                            seed=int(self.rust_rng.integers(0, 2**31)),
+                            mirror=self._get_rust_mirror(),
+                            memory=self._memory_for(battle),
+                        )
+                    else:
+                        result, audit = search_public_rust(
+                            battle,
+                            self.packed_team,
+                            self.policy,
+                            worlds=replica_worlds,
+                            actions=replica_actions,
+                            seeds=replica_seeds,
+                            iterations=replica_iterations,
+                            seed=int(self.rust_rng.integers(0, 2**31)),
+                            mirror=self._get_rust_mirror(),
+                            memory=self._memory_for(battle),
+                            second_turn_branch=rust_turn2_branch,
+                        )
                     selected = select_search_action_index(result, self.rust_rng)
                     chosen_wire = result.actions[selected]
                     matched = match_pikapro_choice_to_order(
@@ -828,6 +844,8 @@ async def run_local_smoke(
     replica_seed: int = 1,
     rust_preview_search: bool = True,
     rust_turn2_branch: int = 1,
+    rust_search_mode: str = "matrix",
+    rust_mcts_simulations: int = 96,
 ) -> list[dict[str, object]]:
     """Exercise the ladder artifact pipeline using a local direct challenge."""
 
@@ -845,6 +863,8 @@ async def run_local_smoke(
         replica_seed=replica_seed,
         rust_preview_search=rust_preview_search,
         rust_turn2_branch=rust_turn2_branch,
+        rust_search_mode=rust_search_mode,
+        rust_mcts_simulations=rust_mcts_simulations,
         artifacts_dir=artifacts_dir,
         log_path=log_path,
         session_id=session_id,
@@ -895,6 +915,8 @@ async def run_live_session(
     replica_seed: int = 1,
     rust_preview_search: bool = True,
     rust_turn2_branch: int = 1,
+    rust_search_mode: str = "matrix",
+    rust_mcts_simulations: int = 96,
 ) -> list[dict[str, object]]:
     """Play one ladder game at a time, recreating the client after connection failures.
 
@@ -922,6 +944,8 @@ async def run_live_session(
                     replica_seed=replica_seed,
                     rust_preview_search=rust_preview_search,
                     rust_turn2_branch=rust_turn2_branch,
+                    rust_search_mode=rust_search_mode,
+                    rust_mcts_simulations=rust_mcts_simulations,
                     artifacts_dir=artifacts_dir,
                     log_path=log_path,
                     session_id=session_id,
@@ -1166,6 +1190,18 @@ def parse_args() -> argparse.Namespace:
         default=1,
         help="rust-search mode only: Turn-2 2x2 Nash mini-game branching per side (1 disables, 2 enables)",
     )
+    parser.add_argument(
+        "--rust-search-mode",
+        choices=("matrix", "mcts"),
+        default="matrix",
+        help="rust-search turn backend: 'matrix' (default 2-turn) or 'mcts' (SM-MCTS)",
+    )
+    parser.add_argument(
+        "--rust-mcts-simulations",
+        type=int,
+        default=96,
+        help="rust-search MCTS simulations per belief world (when --rust-search-mode=mcts)",
+    )
     parser.add_argument("--device", default="auto", help="learned-policy inference device")
     parser.add_argument(
         "--no-sync-showdown",
@@ -1235,6 +1271,8 @@ def main() -> int:
                 replica_seed=args.replica_seed,
                 rust_preview_search=rust_preview_search,
                 rust_turn2_branch=args.rust_turn2_branch,
+                rust_search_mode=args.rust_search_mode,
+                rust_mcts_simulations=args.rust_mcts_simulations,
                 timeout_seconds=args.game_timeout,
             )
         )
@@ -1299,6 +1337,8 @@ def main() -> int:
                 replica_seed=args.replica_seed,
                 rust_preview_search=rust_preview_search,
                 rust_turn2_branch=args.rust_turn2_branch,
+                rust_search_mode=args.rust_search_mode,
+                rust_mcts_simulations=args.rust_mcts_simulations,
                 game_timeout_seconds=args.game_timeout,
                 max_retries=args.max_retries,
             )

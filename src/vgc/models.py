@@ -1452,3 +1452,7 @@ class PolicyConfig:
     # relative to the CWD). Lets an offline A/B, whose players are discarded after each
     # game, report judge latency/overturn/fallback rates. Empty = in-memory log only.
     exact_judge_log_path: str = ""
+    # Rust lookahead search backend ("matrix" = 1+rollout_turns simultaneous equilibrium;
+    # "mcts" = batched Information-Set Simultaneous-Move MCTS in vgc.rl.rust_mcts).
+    rust_search_mode: str = "matrix"
+    rust_mcts_simulations: int = 96
