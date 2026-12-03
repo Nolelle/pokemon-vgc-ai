@@ -1073,3 +1073,21 @@
   - `offline/evaluate_team_gauntlet.py` (`mc_ladder_01`, 48g live search): **`36.0/48 (75.0%)`**, `CI95 [0.6265, 0.8735]` (up from `v4b`'s `31.0/48 / 64.6%`; `perish_control 5-1`, `trick_room_farig 5-1`, `sun_rain_screens 3-3`, `psyspam_balance 4-2`, 4 unseen holdouts `19-5`).
   - Paired Search-vs-Search (`32g` unseen holdouts, `6w × 6a × 2s × 1000i`, 2-turn rollout): **`v4c + search` beat `v4b + search` 19.0/32 (59.38%, ~+66 Elo)**, `CI95 [0.410, 0.778]`, `preview_p50=0.179s`, `turn_p50=0.252s`, `turn_p95=0.475s`.
 - **Next (`Phase C`):** benchmark `1..6`-turn rollout horizons & Turn-2 branching on `v4c`, then implement & A/B test Simultaneous-Move MCTS within the Showdown ladder timer.
+
+## 2026-12-02 – Phase C: Lookahead Depth Sweep & Batched SM-MCTS Benchmark (`feat/phase-c-sm-mcts`)
+- **Part 1 — Unbranched Lookahead Depth Sweep on `v4c` (`policy_5000000.pt`, MPS, 24 paired holdout games/variant vs 2-turn baseline):**
+  - `1-turn` (`rollout_turns=0`): **11.0/24 (45.8%)**, `p50=0.155s`, `p95=0.345s`, `max=0.472s`.
+  - `3-turn` (`rollout_turns=2`): **10.0/24 (41.7%)**, `p50=0.425s`, `p95=1.016s`, `max=3.360s`.
+  - `4-turn` (`rollout_turns=3`): **10.0/24 (41.7%)**, `p50=0.446s`, `p95=1.148s`, `max=1.550s`.
+  - `5-turn` (`rollout_turns=4`): **9.0/24 (37.5%)**, `p50=0.430s`, `p95=1.168s`, `max=1.480s`.
+  - `6-turn` (`rollout_turns=5`): **8.0/24 (33.3%)**, `p50=0.393s`, `p95=1.253s`, `max=2.683s`.
+  - `2-turn + 2x2 Nash` (`second_turn_branch=2`): **12.0/24 (50.0%)**, `p50=0.497s`, `p95=0.881s`, `max=1.526s`.
+  - **Finding:** Unbranched greedy rollouts past 2 turns degrade monotonically (`45.8% -> 33.3%`) as unbranched prediction errors compound, confirming 2-turn rollout is the optimal unbranched horizon.
+- **Part 2 — Batched Information-Set Simultaneous-Move MCTS (`src/vgc/rl/rust_mcts.py`):**
+  - Implemented `MctsConfig`, batched GPU/MPS leaf evaluation (`_batch_eval_leaf_nodes`), shared-root Information-Set Decoupled PUCT with virtual loss, chance widening, and forced-switch resolution (`search_rust_battle_mcts`, `search_public_mcts`), plus opt-in `--rust-search-mode {matrix,mcts}` and `--rust-mcts-simulations` in `src/vgc/models.py` / `ladder/run_ladder.py` (`"matrix"` remains default).
+  - **Verification:** `pytest tests/test_rust_pipeline.py tests/test_rust_policy_unit.py tests/test_set_priors.py tests/test_live_mirror_beliefs.py -q` passed **57 passed, 0 failed** (`test_rust_mcts_fog_safety_legality_depth_and_determinism` checks legality, `sum(probs)==1.0`, seed determinism, `_vgc_direct_root` isolation, forced switches, and depth `>= 2`). 40-game adversarial fuzz test (`MPS`, `worlds=4`, `sims=64`) passed **781/781 decisions** with **0** illegal moves, **0** NaNs, `max_depth_reached=8`, `p50=0.404s`, `p95=0.648s`, `max=1.358s`.
+  - **Paired Head-to-Head vs 2-turn Matrix baseline (`32g` unseen holdouts each, MPS, `6w × 6a`, neural preview):**
+    - `mcts_64sim` : **12.0/32 (37.5%)**, `CI95 [0.234, 0.517]`, `p50=0.505s`, `p95=0.678s`, `mean_depth=4.87/8`.
+    - `mcts_128sim`: **13.0/32 (40.6%)**, `CI95 [0.273, 0.540]`, `p50=0.902s`, `p95=1.327s`, `mean_depth=5.58/8`.
+    - `mcts_192sim`: **14.0/32 (43.8%)**, `CI95 [0.315, 0.560]`, `p50=1.381s`, `p95=2.062s`, `mean_depth=5.90/8`.
+  - **Diagnosis & decision:** Win rate scales monotonically with simulation budget (`37.5% -> 40.6% -> 43.8%`), yet pure Decoupled-PUCT still trails `2-turn` Regret-Matching Matrix because: (1) PUCT allocates sparse Turn-1 visits across 36 `(i, j)` pairs instead of exhaustively evaluating every Turn-1 counter-move, and (2) marginal PUCT optimizes average `Q` rather than a `worst_case_weight` Regret-Matching Nash equilibrium. Default stays `"matrix"`; next options are either a Hybrid Turn-1 Nash + MCTS tree refinement or proceeding to Phase D (AlphaZero-style distillation using the proven `2-turn` Matrix search as teacher).

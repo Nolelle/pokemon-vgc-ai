@@ -1417,3 +1417,81 @@ def test_v4_physics_edge_cases() -> None:
     cp_ng = v4._compute_combat_physics(mons, glob, it, ab, act)
     assert float(cp_guts[0, 4, 0]) == pytest.approx(0.25)  # Burn + Guts -> 1.0 / 4.0 = 0.25
     assert float(cp_ng[0, 4, 0]) == pytest.approx(0.125)  # Neutralizing Gas -> halved to 0.125!
+
+
+def test_rust_mcts_fog_safety_legality_depth_and_determinism() -> None:
+    """SM-MCTS must only emit legal choices, satisfy sum(probs)==1.0 and value in [-1,1],
+    be deterministic for identical seeds, pop `_vgc_direct_root` cleanly (fog safety),
+    reach depth >= 2, and handle forced switches & 1-action roots cleanly.
+    """
+    from vgc.rl.rust_mcts import MctsConfig, search_public_mcts
+
+    t1 = TEAM_PATH.read_text().strip()
+    t2 = (TEAM_PATH.parent / "mc_ladder_02.packed.txt").read_text().strip()
+    policy = RustFactoredPolicy(width=48, layers=1, policy_version=4).eval()
+
+    with ReplicaRustWorker() as worker:
+        live = DirectBattle.start(worker, "mcts-unit-test", t1, t2, seed=[1, 2, 3, 4])
+        try:
+            live.step({"p1": "team 1564", "p2": "team 1234"})
+            b_p1 = live.battles["p1"]
+            rust_b = worker._games["mcts-unit-test"].battle
+            legal_p1 = {str(c) for c in rust_b.legal_choices(0)}
+            mirror = RustExactMirror(t1)
+            cfg = MctsConfig(worlds=3, root_actions=4, inner_actions=3, simulations=24, batch_size=4, max_depth=6)
+
+            # Verify fog safety: private _vgc_direct_root must be hidden during mirror reconstruction and restored in finally.
+            sentinel = object()
+            saw_hidden = False
+            orig_build = mirror.build
+
+            def _spy_build(b_arg, hyp_arg, *, memory=None):
+                nonlocal saw_hidden
+                saw_hidden = getattr(b_arg, "_vgc_direct_root", None) is None
+                return orig_build(b_arg, hyp_arg, memory=memory)
+
+            mirror.build = _spy_build  # type: ignore[method-assign]
+            setattr(b_p1, "_vgc_direct_root", sentinel)
+            try:
+                res1, audit1 = search_public_mcts(b_p1, t1, policy, seed=42, mirror=mirror, config=cfg)
+                assert saw_hidden, "_vgc_direct_root must be popped before world reconstruction"
+                assert getattr(b_p1, "_vgc_direct_root", None) is sentinel, "private root must be restored after search"
+            finally:
+                vars(b_p1).pop("_vgc_direct_root", None)
+                mirror.build = orig_build  # type: ignore[method-assign]
+
+            res2, audit2 = search_public_mcts(b_p1, t1, policy, seed=42, mirror=mirror, config=cfg)
+
+            assert audit1["search_mode"] == "mcts"
+            assert audit1["mcts"]["simulations_run"] > 0
+            assert audit1["mcts"]["max_depth_reached"] >= 2
+            assert set(res1.actions).issubset(legal_p1)
+            assert sum(res1.probabilities) == pytest.approx(1.0, abs=1e-5)
+            assert -1.0 <= res1.value <= 1.0
+            assert res1.actions == res2.actions
+            assert res1.probabilities == pytest.approx(res2.probabilities, abs=1e-6)
+            assert res1.value == pytest.approx(res2.value, abs=1e-6)
+
+            # Edge case: advance until either battle ends or force_switch happens, then run MCTS safely.
+            for step_i in range(6):
+                if rust_b.over or live.ended:
+                    break
+                c_map = {}
+                for s_i, s_n in enumerate(("p1", "p2")):
+                    if rust_b.request_kind(s_i) != "wait":
+                        r_s, _ = search_public_mcts(
+                            live.battles[s_n],
+                            t1 if s_i == 0 else t2,
+                            policy,
+                            seed=100 + step_i * 2 + s_i,
+                            config=MctsConfig(worlds=2, root_actions=3, inner_actions=2, simulations=8, batch_size=2, max_depth=4),
+                        )
+                        leg = {str(c) for c in rust_b.legal_choices(s_i)}
+                        assert set(r_s.actions).issubset(leg)
+                        assert sum(r_s.probabilities) == pytest.approx(1.0, abs=1e-5)
+                        c_map[s_n] = r_s.actions[0]
+                if not c_map:
+                    break
+                live.step(c_map)
+        finally:
+            live.close()
