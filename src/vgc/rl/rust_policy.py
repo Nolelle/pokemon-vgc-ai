@@ -36,21 +36,25 @@ except ImportError:  # pragma: no cover - optional replica extra
     rl = None  # type: ignore[assignment]
 
 from vgc.damage import to_id
-from vgc.data import load_moves
+from vgc.data import load_moves, load_species, load_typechart
 
-RICH_MON_WIDTH = 88
+RICH_MON_WIDTH = 95
 RICH_MON_IDS = 8
-RICH_MON_SCALARS = RICH_MON_WIDTH - RICH_MON_IDS  # 80
+RICH_MON_SCALARS = RICH_MON_WIDTH - RICH_MON_IDS  # 87
 RICH_SIDE_WIDTH = 20
 RICH_FIELD_WIDTH = 28
 RICH_GLOBAL_DIM = 2 * RICH_SIDE_WIDTH + RICH_FIELD_WIDTH  # 68
-RICH_OBS_SIZE = 12 * RICH_MON_WIDTH + RICH_GLOBAL_DIM  # 1124
+RICH_OBS_SIZE = 12 * RICH_MON_WIDTH + RICH_GLOBAL_DIM  # 1208
 RICH_FIELD_TURN_IDX = 12 * RICH_MON_WIDTH + 2 * RICH_SIDE_WIDTH + 20
-RUST_POLICY_VERSION = 3
-SUPPORTED_RUST_POLICY_VERSIONS = (2, 3)
+RUST_POLICY_VERSION = 4
+SUPPORTED_RUST_POLICY_VERSIONS = (2, 3, 4)
 
-_MOVE_META_DIM = 32
-_SPEED_FEAT_DIM = 4
+_MOVE_META_DIM_V3 = 32
+_MOVE_META_DIM_V4 = 48
+_SPEED_FEAT_DIM_V3 = 4
+_SPEED_FEAT_DIM_V4 = 8
+_COMBAT_PHYS_DIM = 12
+_MOVE_MATCHUP_DIM = 8
 _TYPES_ORDER = (
     "normal",
     "fire",
@@ -89,17 +93,183 @@ _PROTECT_MOVES = frozenset(
 )
 
 
-def build_move_metadata_table(fmt: str = "championsvgc", num_rows: int | None = None) -> np.ndarray:
-    """Build a frozen `(num_moves + 2, 32)` static move metadata table indexed by 1-based pikapro move ID.
+_PIVOT_MOVES = frozenset(
+    {"uturn", "voltswitch", "flipturn", "partingshot", "chillyreception", "shedtail", "teleport", "batonpass"}
+)
+_REDIRECT_MOVES = frozenset({"followme", "ragepowder", "spotlight"})
+_TURN1_ONLY_MOVES = frozenset({"fakeout", "firstimpression"})
+_ALLY_SUPPORT_MOVES = frozenset(
+    {"helpinghand", "coaching", "decorate", "acupressure", "instruct", "floralhealing", "pollenpuff", "lifedew", "healpulse"}
+)
+_SCREEN_BREAK_MOVES = frozenset({"brickbreak", "psychicfangs", "ragingbull"})
+_ALT_SCALE_OR_UNAWARE_MOVES = frozenset({"bodypress", "foulplay", "sacredsword", "darkestlariat"})
+_ITEM_DISRUPT_MOVES = frozenset(
+    {"knockoff", "trick", "switcheroo", "thief", "covet", "incinerate", "corrosivegas"}
+)
+_CLEAR_BOOST_MOVES = frozenset({"haze", "clearsmog"})
+_RECOIL_OR_SELFKO_MOVES = frozenset(
+    {
+        "flareblitz",
+        "bravebird",
+        "woodhammer",
+        "wavecrash",
+        "doubleedge",
+        "wildcharge",
+        "headcharge",
+        "headsmash",
+        "takedown",
+        "submission",
+        "explosion",
+        "selfdestruct",
+        "finalgambit",
+        "memento",
+        "healingwish",
+        "lunardance",
+        "steelbeam",
+        "mindblown",
+        "chloroblast",
+    }
+)
+_SELF_STAT_DROP_MOVES = frozenset(
+    {
+        "closecombat",
+        "dracometeor",
+        "overheat",
+        "leafstorm",
+        "superpower",
+        "headlongrush",
+        "armorcannon",
+        "makeitrain",
+        "fleurcannon",
+        "psychoboost",
+        "hyperspacefury",
+        "spinout",
+        "hammerarm",
+        "icehammer",
+        "vcreate",
+        "scaleshot",
+        "clangingscales",
+    }
+)
+_SETUP_STATUS_MOVES = frozenset(
+    {
+        "clangoroussoul",
+        "noretreat",
+        "bellydrum",
+        "shellsmash",
+        "filletaway",
+        "tidyup",
+        "victorydance",
+        "quiverdance",
+        "dragondance",
+        "swordsdance",
+        "nastyplot",
+        "calmmind",
+        "bulkup",
+        "irondefense",
+        "amnesia",
+        "coil",
+        "workup",
+        "howl",
+        "tailglow",
+        "curse",
+    }
+)
+_CONDITIONAL_MOVES = frozenset(
+    {
+        "expandingforce",
+        "grassyglide",
+        "risingvoltage",
+        "mistyexplosion",
+        "terrainpulse",
+        "weatherball",
+        "solarbeam",
+        "solarblade",
+        "electroshot",
+        "hurricane",
+        "thunder",
+        "blizzard",
+        "lastrespects",
+        "ragefist",
+        "storedpower",
+        "facade",
+        "knockoff",
+        "acrobatics",
+        "hex",
+        "venoshock",
+    }
+)
 
-    Row 0 (absent/padding) is all zeros. Provides immediate Day-1 knowledge of move type,
-    category, base power, accuracy, priority, spread targeting, and Protect/contact/sound flags
-    without needing millions of games per rare move.
+
+def _has_flinch(entry: dict) -> bool:
+    sec = entry.get("secondary")
+    if isinstance(sec, dict) and sec.get("volatileStatus") == "flinch":
+        return True
+    secs = entry.get("secondaries")
+    return isinstance(secs, list) and any(
+        isinstance(s, dict) and s.get("volatileStatus") == "flinch" for s in secs
+    )
+
+
+def _has_neg_boost(entry: dict) -> bool:
+    sec = entry.get("secondary")
+    if isinstance(sec, dict) and isinstance(sec.get("boosts"), dict):
+        if any(float(v) < 0 for v in sec["boosts"].values()):
+            return True
+    secs = entry.get("secondaries")
+    if isinstance(secs, list):
+        for s in secs:
+            if isinstance(s, dict) and isinstance(s.get("boosts"), dict):
+                if any(float(v) < 0 for v in s["boosts"].values()):
+                    return True
+    return False
+
+
+def _has_status_inflict(entry: dict) -> bool:
+    if entry.get("volatileStatus") in ("yawn", "confusion") and entry.get("category") == "Status":
+        return True
+    sec = entry.get("secondary")
+    if isinstance(sec, dict) and (sec.get("status") or sec.get("volatileStatus") == "confusion"):
+        return True
+    secs = entry.get("secondaries")
+    if isinstance(secs, list):
+        for s in secs:
+            if isinstance(s, dict) and (s.get("status") or s.get("volatileStatus") == "confusion"):
+                return True
+    return entry.get("category") == "Status" and entry.get("name", "").lower().replace(" ", "") in (
+        "spore",
+        "sleeppowder",
+        "hypnosis",
+        "willowisp",
+        "thunderwave",
+        "glare",
+        "toxic",
+        "poisongas",
+        "lovelykiss",
+        "darkvoid",
+        "sing",
+        "stunspore",
+    )
+
+
+def build_move_metadata_table(
+    fmt: str = "championsvgc",
+    num_rows: int | None = None,
+    *,
+    meta_dim: int = _MOVE_META_DIM_V3,
+) -> np.ndarray:
+    """Build a frozen `(num_moves + 2, meta_dim)` static move metadata table indexed by 1-based pikapro move ID.
+
+    Columns `0..31` match `v3` identically; when `meta_dim >= 48` (`v4`), columns `32..47`
+    append static Champions VGC deterministic mechanic classes (pivots, redirection, Turn-1
+    flinch, ally support, screen break, stat scaling, item disruption, Haze, healing, recoil,
+    self-drops, setup, debuffs, status infliction, and conditional field/counter moves).
     """
     names = pikapro.names("moves", fmt)
     rows = int(num_rows) if num_rows is not None else len(names) + 2
-    table = np.zeros((rows, _MOVE_META_DIM), dtype=np.float32)
+    table = np.zeros((rows, int(meta_dim)), dtype=np.float32)
     moves_db = load_moves()
+    include_v4 = int(meta_dim) >= _MOVE_META_DIM_V4
     for idx, raw_name in enumerate(names):
         row = idx + 1
         if row >= rows:
@@ -138,7 +308,109 @@ def build_move_metadata_table(fmt: str = "championsvgc", num_rows: int | None = 
         table[row, 29] = 1.0 if flags.get("contact") else 0.0
         table[row, 30] = 1.0 if flags.get("sound") else 0.0
         table[row, 31] = 1.0 if flags.get("bypasssub") else 0.0
+        if include_v4:
+            table[row, 32] = 1.0 if mid in _PIVOT_MOVES else 0.0
+            table[row, 33] = 1.0 if mid in _REDIRECT_MOVES else 0.0
+            table[row, 34] = 1.0 if mid in _TURN1_ONLY_MOVES else 0.0
+            table[row, 35] = 1.0 if _has_flinch(entry) else 0.0
+            table[row, 36] = 1.0 if mid in _ALLY_SUPPORT_MOVES else 0.0
+            table[row, 37] = 1.0 if mid in _SCREEN_BREAK_MOVES else 0.0
+            table[row, 38] = 1.0 if mid in _ALT_SCALE_OR_UNAWARE_MOVES else 0.0
+            table[row, 39] = 1.0 if mid in _ITEM_DISRUPT_MOVES else 0.0
+            table[row, 40] = 1.0 if mid in _CLEAR_BOOST_MOVES else 0.0
+            table[row, 41] = 1.0 if flags.get("heal") else 0.0
+            table[row, 42] = 1.0 if mid in _RECOIL_OR_SELFKO_MOVES else 0.0
+            table[row, 43] = 1.0 if mid in _SELF_STAT_DROP_MOVES else 0.0
+            table[row, 44] = 1.0 if mid in _SETUP_STATUS_MOVES else 0.0
+            table[row, 45] = 1.0 if (_has_neg_boost(entry) or mid == "partingshot") else 0.0
+            table[row, 46] = 1.0 if _has_status_inflict(entry) else 0.0
+            table[row, 47] = 1.0 if mid in _CONDITIONAL_MOVES else 0.0
     return table
+
+
+def _build_type_chart_tensor() -> torch.Tensor:
+    chart = torch.ones((18, 18), dtype=torch.float32)
+    tc_db = load_typechart()
+    for def_t, def_i in _TYPE_TO_IDX.items():
+        dmg_taken = (tc_db.get(def_t) or {}).get("damageTaken") or {}
+        for atk_raw, code in dmg_taken.items():
+            atk_i = _TYPE_TO_IDX.get(to_id(atk_raw))
+            if atk_i is None:
+                continue
+            if code == 1:
+                chart[atk_i, def_i] = 2.0
+            elif code == 2:
+                chart[atk_i, def_i] = 0.5
+            elif code == 3:
+                chart[atk_i, def_i] = 0.0
+    return chart
+
+
+def _build_v4_physics_tables(
+    format_id: str,
+    sp_names: list[str],
+    it_names: list[str],
+    mv_names: list[str],
+    num_items: int,
+    num_moves: int,
+) -> dict[str, torch.Tensor]:
+    sp_id_map = {to_id(raw): idx + 1 for idx, raw in enumerate(sp_names)}
+    it_id_map = {to_id(raw): idx + 1 for idx, raw in enumerate(it_names)}
+
+    mega_spe_by_item = torch.zeros(num_items, dtype=torch.float32)
+    mega_req_sp_by_item = torch.zeros(num_items, dtype=torch.long)
+    species_db = load_species()
+    for sp_entry in species_db.values():
+        if not sp_entry.get("isMega"):
+            continue
+        req_item = to_id(sp_entry.get("requiredItem"))
+        base_sp = to_id(sp_entry.get("baseSpecies"))
+        it_id = it_id_map.get(req_item)
+        sp_id = sp_id_map.get(base_sp)
+        if it_id and sp_id and it_id < num_items:
+            mega_spe_by_item[it_id] = float((sp_entry.get("baseStats") or {}).get("spe") or 0.0)
+            mega_req_sp_by_item[it_id] = int(sp_id)
+
+    mv_type_idx = torch.full((num_moves,), -1, dtype=torch.long)
+    mv_cat_idx = torch.zeros(num_moves, dtype=torch.long)
+    mv_bp_norm = torch.zeros(num_moves, dtype=torch.float32)
+    mv_prio = torch.zeros(num_moves, dtype=torch.float32)
+    mv_sound = torch.zeros(num_moves, dtype=torch.bool)
+    mv_bullet = torch.zeros(num_moves, dtype=torch.bool)
+    mv_foe_target = torch.zeros(num_moves, dtype=torch.bool)
+    moves_db = load_moves()
+    for idx, raw in enumerate(mv_names):
+        row = idx + 1
+        if row >= num_moves:
+            break
+        entry = moves_db.get(to_id(raw))
+        if not entry:
+            continue
+        t_idx = _TYPE_TO_IDX.get(to_id(entry.get("type")))
+        if t_idx is not None:
+            mv_type_idx[row] = t_idx
+        cat = str(entry.get("category") or "").lower()
+        mv_cat_idx[row] = 1 if cat == "physical" else (2 if cat == "special" else 0)
+        mv_bp_norm[row] = float(entry.get("basePower") or 0.0) / 150.0
+        mv_prio[row] = float(entry.get("priority") or 0.0)
+        flags = entry.get("flags") or {}
+        mv_sound[row] = bool(flags.get("sound"))
+        mv_bullet[row] = bool(flags.get("bullet"))
+        tgt = str(entry.get("target") or "")
+        mv_foe_target[row] = tgt in ("normal", "any", "allAdjacentFoes", "allAdjacent", "all", "randomNormal", "scripted")
+
+    return {
+        "type_chart": _build_type_chart_tensor(),
+        "mega_spe_by_item": mega_spe_by_item,
+        "mega_req_sp_by_item": mega_req_sp_by_item,
+        "mv_type_idx": mv_type_idx,
+        "mv_cat_idx": mv_cat_idx,
+        "mv_bp_norm": mv_bp_norm,
+        "mv_prio": mv_prio,
+        "mv_sound": mv_sound,
+        "mv_bullet": mv_bullet,
+        "mv_foe_target": mv_foe_target,
+    }
 
 
 def _lookup_1based_id(names: list[str], target_id: str) -> int:
@@ -168,6 +440,8 @@ class BoardEncoding:
     active1_mvs: torch.Tensor  # (B, 4) long move IDs
     active0_mfeats: torch.Tensor  # (B, 4, 2) [pp_frac, disabled]
     active1_mfeats: torch.Tensor  # (B, 4, 2) [pp_frac, disabled]
+    active0_matchup: torch.Tensor | None = None  # (B, 4, 8) v4 move matchup cues
+    active1_matchup: torch.Tensor | None = None  # (B, 4, 8) v4 move matchup cues
 
     def index(self, idx: torch.Tensor) -> BoardEncoding:
         return BoardEncoding(
@@ -181,6 +455,8 @@ class BoardEncoding:
             active1_mvs=self.active1_mvs[idx],
             active0_mfeats=self.active0_mfeats[idx],
             active1_mfeats=self.active1_mfeats[idx],
+            active0_matchup=self.active0_matchup[idx] if self.active0_matchup is not None else None,
+            active1_matchup=self.active1_matchup[idx] if self.active1_matchup is not None else None,
         )
 
     def expand_batch(self, n: int) -> BoardEncoding:
@@ -195,6 +471,16 @@ class BoardEncoding:
             active1_mvs=self.active1_mvs.expand(n, -1),
             active0_mfeats=self.active0_mfeats.expand(n, -1, -1),
             active1_mfeats=self.active1_mfeats.expand(n, -1, -1),
+            active0_matchup=(
+                self.active0_matchup.expand(n, -1, -1)
+                if self.active0_matchup is not None
+                else None
+            ),
+            active1_matchup=(
+                self.active1_matchup.expand(n, -1, -1)
+                if self.active1_matchup is not None
+                else None
+            ),
         )
 
 
@@ -279,12 +565,18 @@ class RustFactoredPolicy(nn.Module):
         )
 
         if self.policy_version >= 3:
-            move_meta_np = build_move_metadata_table(format_id, self.move_emb.num_embeddings)
+            meta_dim = _MOVE_META_DIM_V4 if self.policy_version >= 4 else _MOVE_META_DIM_V3
+            speed_dim = _SPEED_FEAT_DIM_V4 if self.policy_version >= 4 else _SPEED_FEAT_DIM_V3
+            move_meta_np = build_move_metadata_table(
+                format_id, self.move_emb.num_embeddings, meta_dim=meta_dim
+            )
             self.register_buffer("move_meta", torch.from_numpy(move_meta_np), persistent=False)
-            self.move_meta_proj = nn.Linear(_MOVE_META_DIM, width)
-            self.speed_proj = nn.Linear(_SPEED_FEAT_DIM, width)
+            self.move_meta_proj = nn.Linear(meta_dim, width)
+            self.speed_proj = nn.Linear(speed_dim, width)
+            species_names = pikapro.names("species", format_id)
             item_names = pikapro.names("items", format_id)
             ability_names = pikapro.names("abilities", format_id)
+            move_names = pikapro.names("moves", format_id)
             self._scarf_item_id = _lookup_1based_id(item_names, "choicescarf")
             self._chlorophyll_id = _lookup_1based_id(ability_names, "chlorophyll")
             self._swiftswim_id = _lookup_1based_id(ability_names, "swiftswim")
@@ -293,11 +585,92 @@ class RustFactoredPolicy(nn.Module):
         else:
             self.move_meta_proj = None
             self.speed_proj = None
+            species_names = []
+            item_names = []
+            ability_names = []
+            move_names = []
             self._scarf_item_id = -1
             self._chlorophyll_id = -1
             self._swiftswim_id = -1
             self._sandrush_id = -1
             self._slushrush_id = -1
+
+        if self.policy_version >= 4:
+            phys_tables = _build_v4_physics_tables(
+                format_id,
+                species_names,
+                item_names,
+                move_names,
+                self.item_emb.num_embeddings,
+                self.move_emb.num_embeddings,
+            )
+            for buf_name, buf_tensor in phys_tables.items():
+                self.register_buffer(buf_name, buf_tensor, persistent=False)
+            self.combat_phys_proj = nn.Linear(_COMBAT_PHYS_DIM, width)
+            self.move_matchup_proj = nn.Linear(_MOVE_MATCHUP_DIM, width)
+            self._ironball_id = _lookup_1based_id(item_names, "ironball")
+            self._surgesurfer_id = _lookup_1based_id(ability_names, "surgesurfer")
+            self._guts_id = _lookup_1based_id(ability_names, "guts")
+            self._hugepower_id = _lookup_1based_id(ability_names, "hugepower")
+            self._purepower_id = _lookup_1based_id(ability_names, "purepower")
+            self._levitate_id = _lookup_1based_id(ability_names, "levitate")
+            self._eartheater_id = _lookup_1based_id(ability_names, "eartheater")
+            self._flashfire_id = _lookup_1based_id(ability_names, "flashfire")
+            self._wellbakedbody_id = _lookup_1based_id(ability_names, "wellbakedbody")
+            self._lightningrod_id = _lookup_1based_id(ability_names, "lightningrod")
+            self._voltabsorb_id = _lookup_1based_id(ability_names, "voltabsorb")
+            self._motordrive_id = _lookup_1based_id(ability_names, "motordrive")
+            self._stormdrain_id = _lookup_1based_id(ability_names, "stormdrain")
+            self._waterabsorb_id = _lookup_1based_id(ability_names, "waterabsorb")
+            self._dryskin_id = _lookup_1based_id(ability_names, "dryskin")
+            self._sapsipper_id = _lookup_1based_id(ability_names, "sapsipper")
+            self._soundproof_id = _lookup_1based_id(ability_names, "soundproof")
+            self._bulletproof_id = _lookup_1based_id(ability_names, "bulletproof")
+            self._goodasgold_id = _lookup_1based_id(ability_names, "goodasgold")
+            self._armortail_id = _lookup_1based_id(ability_names, "armortail")
+            self._dazzling_id = _lookup_1based_id(ability_names, "dazzling")
+            self._queenlymajesty_id = _lookup_1based_id(ability_names, "queenlymajesty")
+            self._adaptability_id = _lookup_1based_id(ability_names, "adaptability")
+            self._aerilate_id = _lookup_1based_id(ability_names, "aerilate")
+            self._pixilate_id = _lookup_1based_id(ability_names, "pixilate")
+            self._refrigerate_id = _lookup_1based_id(ability_names, "refrigerate")
+            self._galvanize_id = _lookup_1based_id(ability_names, "galvanize")
+            self._prankster_id = _lookup_1based_id(ability_names, "prankster")
+            self._neutralizinggas_id = _lookup_1based_id(ability_names, "neutralizinggas")
+            self._freezedry_id = _lookup_1based_id(move_names, "freezedry")
+        else:
+            self.combat_phys_proj = None
+            self.move_matchup_proj = None
+            self._ironball_id = -1
+            self._surgesurfer_id = -1
+            self._guts_id = -1
+            self._hugepower_id = -1
+            self._purepower_id = -1
+            self._levitate_id = -1
+            self._eartheater_id = -1
+            self._flashfire_id = -1
+            self._wellbakedbody_id = -1
+            self._lightningrod_id = -1
+            self._voltabsorb_id = -1
+            self._motordrive_id = -1
+            self._stormdrain_id = -1
+            self._waterabsorb_id = -1
+            self._dryskin_id = -1
+            self._sapsipper_id = -1
+            self._soundproof_id = -1
+            self._bulletproof_id = -1
+            self._goodasgold_id = -1
+            self._armortail_id = -1
+            self._dazzling_id = -1
+            self._queenlymajesty_id = -1
+            self._adaptability_id = -1
+            self._aerilate_id = -1
+            self._pixilate_id = -1
+            self._refrigerate_id = -1
+            self._galvanize_id = -1
+            self._prankster_id = -1
+            self._neutralizinggas_id = -1
+            self._freezedry_id = -1
 
         # Remove per-slot PP/disabled from mon_scalars so the Transformer token is 100%
         # permutation-invariant to move slot order; PP/disabled feed directly into move_head
@@ -395,6 +768,38 @@ class RustFactoredPolicy(nn.Module):
         present = (mvs > 0).unsqueeze(-1).to(emb.dtype)
         return emb + self.move_meta_proj(meta) * present
 
+    def _active_speed_block(
+        self,
+        eff_spe: torch.Tensor,
+        is_active: torch.Tensor,
+        is_tr: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        order_key = torch.where(is_tr > 0.5, -eff_spe, eff_spe)
+        other_active = is_active.unsqueeze(1)  # (B, 1, 12)
+        faster_than = (order_key.unsqueeze(2) > order_key.unsqueeze(1)) & other_active
+        tied_with = (order_key.unsqueeze(2) == order_key.unsqueeze(1)) & other_active
+        n_other_active = (is_active.to(eff_spe.dtype).sum(dim=1, keepdim=True) - 1.0).clamp(min=1.0)
+        rank = (
+            faster_than.to(eff_spe.dtype).sum(dim=2)
+            + 0.5 * (tied_with.to(eff_spe.dtype).sum(dim=2) - is_active.to(eff_spe.dtype)).clamp(min=0.0)
+        ) / n_other_active
+        rank = rank * is_active.to(eff_spe.dtype)
+        spe_norm = (eff_spe / 300.0).clamp(max=3.0)
+        spe_log = torch.log1p(eff_spe.clamp(min=0.0)) / 6.0
+        tr_rank = rank * is_tr
+        return spe_norm, spe_log, rank, tr_rank
+
+    def _effective_abilities(
+        self, mons: torch.Tensor, act: torch.Tensor, ab: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Suppress active ability IDs across the board when Neutralizing Gas is active."""
+        if self.policy_version < 4 or self._neutralizinggas_id <= 0:
+            return ab, torch.zeros((mons.shape[0], 1), device=mons.device, dtype=torch.bool)
+        is_alive_active = (act > 0) & (mons[:, :, 11] < 0.5)
+        ngas_active = (is_alive_active & (ab == self._neutralizinggas_id)).any(dim=1, keepdim=True)
+        ab_eff = torch.where(ngas_active, 0, ab)
+        return ab_eff, ngas_active
+
     def _compute_speed_features(
         self,
         mons: torch.Tensor,
@@ -402,13 +807,16 @@ class RustFactoredPolicy(nn.Module):
         it: torch.Tensor,
         ab: torch.Tensor,
         act: torch.Tensor,
+        sp: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Compute fog-safe effective Speed & Trick Room speed-order features on GPU `(B, 12, 4)`."""
+        """Compute fog-safe effective Speed & Trick Room speed-order features on GPU `(B, 12, 4|8)`."""
         present = mons[:, :, 8]
         # Exact Speed for own mons (`col 53`), fog-safe Level-50 estimate (`base + 36`) for foes (`col 59`).
         own_raw = mons[:, :6, 53] * 255.0
         foe_raw = mons[:, 6:12, 59] * 255.0 + 36.0
         raw_spe = torch.cat((own_raw, foe_raw), dim=1)
+
+        ab_eff, ngas_active = self._effective_abilities(mons, act, ab)
 
         # Stat stage multiplier from Speed boost (`col 27`, stored as stage / 6.0).
         stage = torch.round(mons[:, :, 27] * 6.0)
@@ -431,41 +839,276 @@ class RustFactoredPolicy(nn.Module):
         snow = (glob[:, 43] > 0.5).unsqueeze(-1)
         w_boost = torch.zeros_like(it, dtype=torch.bool)
         if self._chlorophyll_id > 0:
-            w_boost = w_boost | (sun & (ab == self._chlorophyll_id))
+            w_boost = w_boost | (sun & (ab_eff == self._chlorophyll_id))
         if self._swiftswim_id > 0:
-            w_boost = w_boost | (rain & (ab == self._swiftswim_id))
+            w_boost = w_boost | (rain & (ab_eff == self._swiftswim_id))
         if self._sandrush_id > 0:
-            w_boost = w_boost | (sand & (ab == self._sandrush_id))
+            w_boost = w_boost | (sand & (ab_eff == self._sandrush_id))
         if self._slushrush_id > 0:
-            w_boost = w_boost | (snow & (ab == self._slushrush_id))
+            w_boost = w_boost | (snow & (ab_eff == self._slushrush_id))
+
+        if self.policy_version >= 4:
+            magic_room = (glob[:, 57] > 0.5).unsqueeze(-1)
+            if self._scarf_item_id > 0:
+                scarf_mult = torch.where(magic_room, 1.0, scarf_mult)
+            electric = (glob[:, 48] > 0.5).unsqueeze(-1)
+            if self._surgesurfer_id > 0:
+                w_boost = w_boost | (electric & (ab_eff == self._surgesurfer_id))
+            unburden_mult = torch.where((mons[:, :, 88] > 0.5) & (~ngas_active), 2.0, 1.0)
+            ironball_mult = (
+                torch.where((it == self._ironball_id) & (~magic_room), 0.5, 1.0)
+                if self._ironball_id > 0
+                else torch.ones_like(raw_spe)
+            )
+            extra_mult = unburden_mult * ironball_mult
+        else:
+            extra_mult = torch.ones_like(raw_spe)
+
         weather_mult = torch.where(w_boost, 2.0, 1.0)
+        total_mult = stage_mult * par_mult * tw_mult * scarf_mult * weather_mult * extra_mult
+        eff_spe = (raw_spe * total_mult) * present
 
-        eff_spe = (raw_spe * stage_mult * par_mult * tw_mult * scarf_mult * weather_mult) * present
-
-        # Normalized active move-order rank in [0, 1] (automatically inverted under Trick Room!).
-        # Exclude fainted Pokémon (`col 11 >= 0.5`): `PlayerView` keeps `active_slot > 0`
-        # on fainted slots during force_switch and 2v1/1v1 endgames, whereas `encode_state_rich`
-        # clears `active_slot` on fainted mons.
         is_active = (act > 0) & (mons[:, :, 11] < 0.5)
         is_tr = glob[:, 53:54]  # (B, 1)
-        # Signed speed for ordering: higher moves first normally; lower moves first in Trick Room.
-        order_key = torch.where(is_tr > 0.5, -eff_spe, eff_spe)
-        # Pairwise comparison across the 12 rows, masked to other active mons.
-        other_active = is_active.unsqueeze(1)  # (B, 1, 12)
-        faster_than = (order_key.unsqueeze(2) > order_key.unsqueeze(1)) & other_active
-        tied_with = (order_key.unsqueeze(2) == order_key.unsqueeze(1)) & other_active
-        n_other_active = (is_active.to(eff_spe.dtype).sum(dim=1, keepdim=True) - 1.0).clamp(min=1.0)
-        # Exclude self from tied_with by subtracting 1 when active.
-        rank = (
-            faster_than.to(eff_spe.dtype).sum(dim=2)
-            + 0.5 * (tied_with.to(eff_spe.dtype).sum(dim=2) - is_active.to(eff_spe.dtype)).clamp(min=0.0)
-        ) / n_other_active
-        rank = rank * is_active.to(eff_spe.dtype)
+        spe_norm, spe_log, rank, tr_rank = self._active_speed_block(eff_spe, is_active, is_tr)
+        if self.policy_version < 4:
+            return torch.stack((spe_norm, spe_log, rank, tr_rank), dim=-1)
 
-        spe_norm = (eff_spe / 300.0).clamp(max=3.0)
-        spe_log = torch.log1p(eff_spe.clamp(min=0.0)) / 6.0
-        tr_rank = rank * is_tr
-        return torch.stack((spe_norm, spe_log, rank, tr_rank), dim=-1)
+        # Same-turn Post-Mega Speed for own Mega-ready mons and un-Mega'd foes when foe Mega is still available.
+        if sp is None:
+            sp = mons[:, :, 0].long().clamp(0, self.species_emb.num_embeddings - 1)
+        req_sp = self.mega_req_sp_by_item[it]
+        target_mega_base = self.mega_spe_by_item[it]
+        base_spe = mons[:, :, 59] * 255.0
+        foe_can_mega = (mons[:, :, 9] < 0.5) & (glob[:, 22:23] < 0.5)
+        mega_ready = (req_sp > 0) & (sp == req_sp) & (mons[:, :, 13] < 0.5) & ((mons[:, :, 63] > 0.5) | foe_can_mega)
+        mega_raw = torch.where(mega_ready, (raw_spe + (target_mega_base - base_spe)).clamp(min=1.0), raw_spe)
+        mega_eff_spe = (mega_raw * total_mult) * present
+        m_norm, m_log, m_rank, m_tr_rank = self._active_speed_block(mega_eff_spe, is_active, is_tr)
+        return torch.stack(
+            (spe_norm, spe_log, rank, tr_rank, m_norm, m_log, m_rank, m_tr_rank), dim=-1
+        )
+
+    def _is_grounded_mask(self, mons: torch.Tensor, glob: torch.Tensor, it: torch.Tensor, ab_eff: torch.Tensor) -> torch.Tensor:
+        gravity = (glob[:, 55] > 0.5).unsqueeze(-1)
+        magic_room = (glob[:, 57] > 0.5).unsqueeze(-1)
+        has_ironball = ((it == self._ironball_id) & (~magic_room)) if self._ironball_id > 0 else torch.zeros_like(it, dtype=torch.bool)
+        is_flying = mons[:, :, 30 + _TYPE_TO_IDX["flying"]] > 0.5
+        has_levitate = (ab_eff == self._levitate_id) if self._levitate_id > 0 else torch.zeros_like(ab_eff, dtype=torch.bool)
+        return gravity | has_ironball | (~(is_flying | has_levitate))
+
+    def _compute_combat_physics(
+        self,
+        mons: torch.Tensor,
+        glob: torch.Tensor,
+        it: torch.Tensor,
+        ab: torch.Tensor,
+        act: torch.Tensor,
+    ) -> torch.Tensor:
+        """Compute deterministic offense/defense, weather, terrain, and volatile physics `(B, 12, 12)`."""
+        present = mons[:, :, 8]
+        ab_eff, _ = self._effective_abilities(mons, act, ab)
+
+        def _stage_m(col: int) -> torch.Tensor:
+            st = torch.round(mons[:, :, col] * 6.0)
+            return torch.where(st >= 0.0, (2.0 + st) * 0.5, 2.0 / (2.0 - st))
+
+        is_guts = (ab_eff == self._guts_id) if self._guts_id > 0 else torch.zeros_like(ab_eff, dtype=torch.bool)
+        burn_atk_mult = torch.where((mons[:, :, 16] > 0.5) & (~is_guts), 0.5, 1.0)
+        is_huge = torch.zeros_like(ab_eff, dtype=torch.bool)
+        if self._hugepower_id > 0:
+            is_huge = is_huge | (ab_eff == self._hugepower_id)
+        if self._purepower_id > 0:
+            is_huge = is_huge | (ab_eff == self._purepower_id)
+        huge_mult = torch.where(is_huge, 2.0, 1.0)
+        atk_eff = (_stage_m(23) * burn_atk_mult * huge_mult * present) / 4.0
+        spa_eff = (_stage_m(25) * present) / 4.0
+
+        sand = (glob[:, 42] > 0.5).unsqueeze(-1)
+        snow = (glob[:, 43] > 0.5).unsqueeze(-1)
+        is_ice = mons[:, :, 30 + _TYPE_TO_IDX["ice"]] > 0.5
+        is_rock = mons[:, :, 30 + _TYPE_TO_IDX["rock"]] > 0.5
+        snow_def = torch.where(snow & is_ice, 1.5, 1.0)
+        sand_spd = torch.where(sand & is_rock, 1.5, 1.0)
+
+        own_ref = ((glob[:, 5] > 0.5) | (glob[:, 9] > 0.5)).unsqueeze(-1).expand(-1, 6)
+        foe_ref = ((glob[:, 25] > 0.5) | (glob[:, 29] > 0.5)).unsqueeze(-1).expand(-1, 6)
+        own_ls = ((glob[:, 7] > 0.5) | (glob[:, 9] > 0.5)).unsqueeze(-1).expand(-1, 6)
+        foe_ls = ((glob[:, 27] > 0.5) | (glob[:, 29] > 0.5)).unsqueeze(-1).expand(-1, 6)
+        ref_mult = torch.where(torch.cat((own_ref, foe_ref), dim=1), 1.5, 1.0)
+        ls_mult = torch.where(torch.cat((own_ls, foe_ls), dim=1), 1.5, 1.0)
+        def_eff = (_stage_m(24) * snow_def * ref_mult * present) / 4.0
+        spd_eff = (_stage_m(26) * sand_spd * ls_mult * present) / 4.0
+
+        grounded = self._is_grounded_mask(mons, glob, it, ab_eff) & (present > 0.5)
+        grounded_f = grounded.to(mons.dtype)
+        is_active_f = ((act > 0) & (mons[:, :, 11] < 0.5)).to(mons.dtype)
+        sun = (((glob[:, 40] > 0.5) | (glob[:, 44] > 0.5)).unsqueeze(-1)).to(mons.dtype) * is_active_f
+        rain = (((glob[:, 41] > 0.5) | (glob[:, 45] > 0.5)).unsqueeze(-1)).to(mons.dtype) * is_active_f
+        gr_elec = grounded_f * (glob[:, 48:49] > 0.5).to(mons.dtype) * is_active_f
+        gr_gras = grounded_f * (glob[:, 49:50] > 0.5).to(mons.dtype) * is_active_f
+        gr_psyc = grounded_f * (glob[:, 51:52] > 0.5).to(mons.dtype) * is_active_f
+        flash_fire = mons[:, :, 89]
+        imprison = mons[:, :, 90]
+        return torch.stack(
+            (
+                atk_eff,
+                spa_eff,
+                def_eff,
+                spd_eff,
+                grounded_f,
+                sun,
+                rain,
+                gr_elec,
+                gr_gras,
+                gr_psyc,
+                flash_fire,
+                imprison,
+            ),
+            dim=-1,
+        )
+
+    def _compute_move_matchup(
+        self,
+        mons: torch.Tensor,
+        glob: torch.Tensor,
+        it: torch.Tensor,
+        ab: torch.Tensor,
+        act: torch.Tensor,
+        own_mvs: torch.Tensor,
+    ) -> torch.Tensor:
+        """Compute deterministic type effectiveness, ability/terrain immunities, and STAB `(B, 6, 4, 8)`."""
+        bsz = mons.shape[0]
+        dtype = mons.dtype
+        ab_eff, _ = self._effective_abilities(mons, act, ab)
+        foe_mons = mons[:, 6:12, :]
+        foe_act = act[:, 6:12]
+        foe_ab = ab_eff[:, 6:12]
+        foe_alive = mons[:, 6:12, 11] < 0.5
+        foe_grounded = self._is_grounded_mask(mons, glob, it, ab_eff)[:, 6:12]
+
+        m_f0 = (foe_act == 1) & foe_alive
+        m_f1 = (foe_act == 2) & foe_alive
+        f0_present = m_f0.any(dim=1)
+        f1_present = m_f1.any(dim=1)
+        f0_types = (foe_mons[:, :, 30:48] * m_f0.unsqueeze(-1).to(dtype)).sum(dim=1)  # (B, 18)
+        f1_types = (foe_mons[:, :, 30:48] * m_f1.unsqueeze(-1).to(dtype)).sum(dim=1)  # (B, 18)
+        f0_ab = (foe_ab * m_f0.long()).sum(dim=1)
+        f1_ab = (foe_ab * m_f1.long()).sum(dim=1)
+        f0_gr = (foe_grounded & m_f0).any(dim=1)
+        f1_gr = (foe_grounded & m_f1).any(dim=1)
+
+        mv_present = own_mvs > 0
+        mv_cat = self.mv_cat_idx[own_mvs]
+        is_dmg = mv_present & (mv_cat > 0)
+        mv_t = self.mv_type_idx[own_mvs].clamp(min=0)  # (B, 6, 4)
+        own_ab = ab_eff[:, :6].unsqueeze(-1)  # (B, 6, 1)
+
+        is_normal = is_dmg & (mv_t == _TYPE_TO_IDX["normal"])
+        ate_mult = torch.ones((bsz, 6, 4), device=mons.device, dtype=dtype)
+        for ab_id, new_t_name in (
+            (self._aerilate_id, "flying"),
+            (self._pixilate_id, "fairy"),
+            (self._refrigerate_id, "ice"),
+            (self._galvanize_id, "electric"),
+        ):
+            if ab_id > 0:
+                cond = is_normal & (own_ab == ab_id)
+                mv_t = torch.where(cond, _TYPE_TO_IDX[new_t_name], mv_t)
+                ate_mult = torch.where(cond, 1.2, ate_mult)
+
+        chart_rows = self.type_chart[mv_t]  # (B, 6, 4, 18)
+        mv_prio = self.mv_prio[own_mvs]
+        mv_sound = self.mv_sound[own_mvs]
+        mv_bullet = self.mv_bullet[own_mvs]
+        mv_foe_tgt = self.mv_foe_target[own_mvs]
+        psychic_ter = glob[:, 51] > 0.5
+        is_prankster_status = (
+            (mv_present & (mv_cat == 0) & (own_ab == self._prankster_id))
+            if self._prankster_id > 0
+            else torch.zeros_like(mv_present)
+        )
+
+        def _ab_in(fab: torch.Tensor, ids: tuple[int, ...]) -> torch.Tensor:
+            out = torch.zeros_like(fab, dtype=torch.bool)
+            for aid in ids:
+                if aid > 0:
+                    out = out | (fab == aid)
+            return out
+
+        foe_side_prio_blk = (
+            (f0_present & _ab_in(f0_ab, (self._armortail_id, self._dazzling_id, self._queenlymajesty_id)))
+            | (f1_present & _ab_in(f1_ab, (self._armortail_id, self._dazzling_id, self._queenlymajesty_id)))
+        )
+
+        flying_i = _TYPE_TO_IDX["flying"]
+        ground_i = _TYPE_TO_IDX["ground"]
+        dark_i = _TYPE_TO_IDX["dark"]
+
+        def _vs_foe(ftypes: torch.Tensor, fab: torch.Tensor, fgr: torch.Tensor, fpres: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+            eff_terms = torch.where(ftypes[:, None, None, :] > 0.5, chart_rows, 1.0)
+            ground_fgr = is_dmg & (mv_t == ground_i) & fgr[:, None, None]
+            fly_col = torch.where(ground_fgr, torch.ones_like(eff_terms[..., flying_i]), eff_terms[..., flying_i])
+            eff = torch.cat(
+                (eff_terms[..., :flying_i], fly_col.unsqueeze(-1), eff_terms[..., flying_i + 1 :]), dim=-1
+            ).prod(dim=-1)
+            if self._freezedry_id > 0:
+                has_water = ftypes[:, _TYPE_TO_IDX["water"]] > 0.5
+                fd_cond = (own_mvs == self._freezedry_id) & has_water[:, None, None]
+                eff = torch.where(fd_cond, eff * 4.0, eff)
+
+            imm = torch.zeros_like(eff, dtype=torch.bool)
+            # Ground vs Levitate (negated when foe is grounded by Gravity/Iron Ball) & Earth Eater (ability-suppressed only)
+            imm = imm | (is_dmg & (mv_t == ground_i) & (~fgr[:, None, None]) & _ab_in(fab, (self._levitate_id,))[:, None, None])
+            imm = imm | (is_dmg & (mv_t == ground_i) & _ab_in(fab, (self._eartheater_id,))[:, None, None])
+            # Electric absorb/redirect
+            imm = imm | (is_dmg & (mv_t == _TYPE_TO_IDX["electric"]) & _ab_in(fab, (self._lightningrod_id, self._voltabsorb_id, self._motordrive_id))[:, None, None])
+            # Water absorb/redirect
+            imm = imm | (is_dmg & (mv_t == _TYPE_TO_IDX["water"]) & _ab_in(fab, (self._stormdrain_id, self._waterabsorb_id, self._dryskin_id))[:, None, None])
+            # Fire immune
+            imm = imm | (is_dmg & (mv_t == _TYPE_TO_IDX["fire"]) & _ab_in(fab, (self._flashfire_id, self._wellbakedbody_id))[:, None, None])
+            # Grass immune
+            imm = imm | (is_dmg & (mv_t == _TYPE_TO_IDX["grass"]) & _ab_in(fab, (self._sapsipper_id,))[:, None, None])
+            # Soundproof / Bulletproof / Good as Gold
+            if self._soundproof_id > 0:
+                imm = imm | (mv_sound & mv_foe_tgt & (fab == self._soundproof_id)[:, None, None])
+            if self._bulletproof_id > 0:
+                imm = imm | (mv_bullet & (fab == self._bulletproof_id)[:, None, None])
+            if self._goodasgold_id > 0:
+                imm = imm | (mv_present & (mv_cat == 0) & mv_foe_tgt & (fab == self._goodasgold_id)[:, None, None])
+            # Prankster status moves fail against Dark-type foes
+            is_dark = ftypes[:, dark_i] > 0.5
+            imm = imm | (is_prankster_status & mv_foe_tgt & is_dark[:, None, None])
+            # Priority blockers: opposing Armor Tail/Dazzling/Queenly Majesty side-wide, or Psychic Terrain on grounded target
+            prio_blk = foe_side_prio_blk | (psychic_ter & fgr)
+            imm = imm | (mv_present & ((mv_prio > 0.0) | is_prankster_status) & mv_foe_tgt & prio_blk[:, None, None])
+
+            eff = torch.where(imm, 0.0, eff)
+            active_mask = fpres[:, None, None] & mv_present
+            is_zero = active_mask & (eff < 1e-4) & (is_dmg | imm)
+            log_eff = torch.where(
+                active_mask & is_dmg & (~is_zero),
+                torch.log2(eff.clamp(min=0.125)) / 2.0,
+                torch.where(is_zero, -1.5, 0.0),
+            )
+            super_f = (active_mask & is_dmg & (eff >= 1.99)).to(dtype)
+            eff_valid = torch.where(active_mask & is_dmg, eff, 0.0)
+            return log_eff, is_zero.to(dtype), super_f, eff_valid
+
+        l0, z0, s0, e0 = _vs_foe(f0_types, f0_ab, f0_gr, f0_present)
+        l1, z1, s1, e1 = _vs_foe(f1_types, f1_ab, f1_gr, f1_present)
+
+        own_types = mons[:, :6, 30:48]  # (B, 6, 18)
+        has_stab = (own_types.gather(-1, mv_t) > 0.5) & is_dmg
+        adapt_mult = torch.where(own_ab == self._adaptability_id, 2.0, 1.5) if self._adaptability_id > 0 else torch.full_like(ate_mult, 1.5)
+        stab_mult = torch.where(has_stab, adapt_mult, 1.0)
+        stab_feat = torch.where(has_stab, adapt_mult - 1.0, 0.0)
+        best_eff = torch.maximum(e0, e1)
+        eff_bp_norm = (self.mv_bp_norm[own_mvs] * ate_mult * stab_mult * best_eff).clamp(max=4.0)
+        eff_bp_norm = eff_bp_norm * is_dmg.to(dtype)
+
+        out = torch.stack((l0, z0, s0, l1, z1, s1, stab_feat, eff_bp_norm), dim=-1)
+        return out * mv_present.unsqueeze(-1).to(dtype)
 
     def encode_board(self, obs: torch.Tensor) -> BoardEncoding:
         """Encode a batch of 1,124-float Rust `rich` observations into `BoardEncoding`."""
@@ -491,6 +1134,18 @@ class RustFactoredPolicy(nn.Module):
             (self._move_repr(mvs) + self.move_state_proj(move_feats)) * move_present
         ).sum(dim=-2)
 
+        own_mvs = mvs[:, :6, :]  # (B, 6, 4)
+        own_mfeats = move_feats[:, :6, :, :]  # (B, 6, 4, 2)
+        own_mv_present = move_present[:, :6, :, :]
+
+        own_matchup = None
+        if self.policy_version >= 4 and self.move_matchup_proj is not None:
+            own_matchup = self._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+            own_matchup_pool = (self.move_matchup_proj(own_matchup) * own_mv_present).sum(dim=-2)
+            move_pool = torch.cat(
+                (move_pool[:, :6] + own_matchup_pool, move_pool[:, 6:12]), dim=1
+            )
+
         scalars_no_mv = torch.cat((mons[:, :, RICH_MON_IDS:66], mons[:, :, 74:]), dim=-1)
         mon_tokens = (
             self.species_emb(sp)
@@ -502,8 +1157,11 @@ class RustFactoredPolicy(nn.Module):
             + self.mon_scalars(scalars_no_mv)
         )
         if self.speed_proj is not None:
-            speed_feats = self._compute_speed_features(mons, glob, it, ab, act)
+            speed_feats = self._compute_speed_features(mons, glob, it, ab, act, sp=sp)
             mon_tokens = mon_tokens + self.speed_proj(speed_feats)
+        if self.combat_phys_proj is not None:
+            combat_feats = self._compute_combat_physics(mons, glob, it, ab, act)
+            mon_tokens = mon_tokens + self.combat_phys_proj(combat_feats)
         glob_token = self.global_proj(glob).unsqueeze(1)
         encoded = self.board(torch.cat((glob_token, mon_tokens), dim=1))
         context = encoded[:, 0]
@@ -522,12 +1180,16 @@ class RustFactoredPolicy(nn.Module):
         foe0 = (foe_tokens * m_foe0.to(foe_tokens.dtype)).sum(dim=1)
         foe1 = (foe_tokens * m_foe1.to(foe_tokens.dtype)).sum(dim=1)
 
-        own_mvs = mvs[:, :6, :]  # (B, 6, 4)
-        own_mfeats = move_feats[:, :6, :, :]  # (B, 6, 4, 2)
         active0_mvs = (own_mvs * m_own0.long()).sum(dim=1)
         active1_mvs = (own_mvs * m_own1.long()).sum(dim=1)
         active0_mfeats = (own_mfeats * m_own0.unsqueeze(-1).to(obs.dtype)).sum(dim=1)
         active1_mfeats = (own_mfeats * m_own1.unsqueeze(-1).to(obs.dtype)).sum(dim=1)
+        if own_matchup is not None:
+            active0_matchup = (own_matchup * m_own0.unsqueeze(-1).to(obs.dtype)).sum(dim=1)
+            active1_matchup = (own_matchup * m_own1.unsqueeze(-1).to(obs.dtype)).sum(dim=1)
+        else:
+            active0_matchup = None
+            active1_matchup = None
 
         return BoardEncoding(
             context=context,
@@ -540,6 +1202,8 @@ class RustFactoredPolicy(nn.Module):
             active1_mvs=active1_mvs,
             active0_mfeats=active0_mfeats,
             active1_mfeats=active1_mfeats,
+            active0_matchup=active0_matchup,
+            active1_matchup=active1_matchup,
         )
 
     def value_from_context(self, context: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -575,6 +1239,7 @@ class RustFactoredPolicy(nn.Module):
         slot_ctx: torch.Tensor,
         active_mvs: torch.Tensor,
         active_mfeats: torch.Tensor,
+        active_matchup: torch.Tensor | None,
         own_tokens: torch.Tensor,
         move_head: nn.Module,
         switch_head: nn.Module,
@@ -582,7 +1247,11 @@ class RustFactoredPolicy(nn.Module):
     ) -> torch.Tensor:
         bsz = slot_ctx.shape[0]
         mv_ctx = slot_ctx[:, None, :].expand(-1, _MOVE_SLOTS, -1)
-        mv_in = torch.cat((mv_ctx, self._move_repr(active_mvs), active_mfeats), dim=-1)
+        mv_repr = self._move_repr(active_mvs)
+        if active_matchup is not None and self.move_matchup_proj is not None:
+            mv_present = (active_mvs > 0).unsqueeze(-1).to(mv_repr.dtype)
+            mv_repr = mv_repr + self.move_matchup_proj(active_matchup) * mv_present
+        mv_in = torch.cat((mv_ctx, mv_repr, active_mfeats), dim=-1)
         mv_logits = move_head(mv_in).reshape(bsz, _NUM_MOVE_ACTIONS)
 
         sw_ctx = slot_ctx[:, None, :].expand(-1, _NUM_SWITCH_ACTIONS, -1)
@@ -600,6 +1269,7 @@ class RustFactoredPolicy(nn.Module):
             slot0_ctx,
             enc.active0_mvs,
             enc.active0_mfeats,
+            enc.active0_matchup,
             enc.own_tokens,
             self.slot0_move_head,
             self.slot0_switch_head,
@@ -640,6 +1310,7 @@ class RustFactoredPolicy(nn.Module):
             slot1_ctx,
             enc.active1_mvs,
             enc.active1_mfeats,
+            enc.active1_matchup,
             enc.own_tokens,
             self.slot1_move_head,
             self.slot1_switch_head,
@@ -834,6 +1505,47 @@ def upgrade_v2_to_v3(src: RustFactoredPolicy) -> RustFactoredPolicy:
         dst.move_meta_proj.bias.zero_()
         dst.speed_proj.weight.zero_()
         dst.speed_proj.bias.zero_()
+    return dst.eval()
+
+
+def upgrade_v3_to_v4(src: RustFactoredPolicy) -> RustFactoredPolicy:
+    """Function-preserving lossless warm-start upgrade from a `policy_version=3` model to `v4`.
+
+    Copies the entire Transformer trunk, embeddings, `preview_head`, `value_head`,
+    Slot 0/1 heads, `mon_scalars[:, :72]`, `move_meta_proj[:, :32]`, and `speed_proj[:, :4]`
+    from `src`, and zero-initializes only newly appended `v4` sensor inputs and
+    deterministic physics projections (`combat_phys_proj`, `move_matchup_proj`).
+    """
+    if src.policy_version != 3:
+        raise ValueError(f"upgrade_v3_to_v4 expects policy_version=3, got {src.policy_version}")
+    dst = RustFactoredPolicy(
+        width=src.width,
+        layers=src.layers,
+        format_id=src.format_id,
+        dex_sizes=src.dex_sizes,
+        policy_version=4,
+        ffn_mult=src.ffn_mult,
+    ).to(src.device)
+    src_state = src.state_dict()
+    dst_state = dst.state_dict()
+    for key, tensor in src_state.items():
+        if key not in dst_state:
+            continue
+        dst_t = dst_state[key]
+        if dst_t.shape == tensor.shape:
+            dst_state[key] = tensor.detach().clone().to(dst.device)
+        elif key in ("mon_scalars.weight", "move_meta_proj.weight", "speed_proj.weight"):
+            if tensor.shape[0] == dst_t.shape[0] and tensor.shape[1] < dst_t.shape[1]:
+                padded = torch.zeros_like(dst_t, device=dst.device, dtype=tensor.dtype)
+                padded[:, : tensor.shape[1]] = tensor.detach().to(dst.device)
+                dst_state[key] = padded
+    dst.load_state_dict(dst_state)
+    with torch.no_grad():
+        assert dst.combat_phys_proj is not None and dst.move_matchup_proj is not None
+        dst.combat_phys_proj.weight.zero_()
+        dst.combat_phys_proj.bias.zero_()
+        dst.move_matchup_proj.weight.zero_()
+        dst.move_matchup_proj.bias.zero_()
     return dst.eval()
 
 
