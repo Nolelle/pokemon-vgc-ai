@@ -195,16 +195,25 @@ _original_update_from_pokedex = Pokemon._update_from_pokedex
 def _update_from_pokedex_with_champions_abilities(
     self: Pokemon, species: str, store_species: bool = True
 ) -> None:
-    _original_update_from_pokedex(self, species, store_species)
-    if not fix_enabled("champions_mega_ability") or self.forme_change_ability is None:
-        return
-    from vgc.data import load_species  # local: keep this module import-light
+    if fix_enabled("champions_mega_ability"):
+        from vgc.data import load_species  # local: keep this module import-light
 
-    entry = load_species().get(_to_id(species))
-    if entry and entry.get("isMega"):
-        ability = (entry.get("abilities") or {}).get("0")
-        if ability:
-            self.forme_change_ability = ability
+        entry = load_species().get(_to_id(species))
+        if entry and entry.get("isMega"):
+            had_ability = hasattr(self, "_ability")
+            prev_ability = getattr(self, "_ability", None)
+            had_possible = hasattr(self, "_possible_abilities")
+            prev_possible = list(self._possible_abilities) if had_possible else None
+            _original_update_from_pokedex(self, species, store_species)
+            ability = (entry.get("abilities") or {}).get("0")
+            if ability:
+                self.forme_change_ability = ability
+            if had_ability:
+                self._ability = prev_ability
+            if had_possible and prev_possible is not None:
+                self._possible_abilities = prev_possible
+            return
+    _original_update_from_pokedex(self, species, store_species)
 
 
 if not getattr(Pokemon._update_from_pokedex, "_vgc_champions_abilities", False):

@@ -854,3 +854,41 @@ def test_commander_tracks_both_volatiles_and_clears_on_faint() -> None:
     tatsu_faints = play(dondozo_tatsugiri + ["|faint|p1b: Tatsugiri"])
     assert "commanding" not in mon_effects(tatsu_faints, "Tatsugiri")
     assert "commanded" in mon_effects(tatsu_faints, "Dondozo")
+
+
+def test_suffix_mega_formes_keep_species_mega_ability_and_base_ability() -> None:
+    battle = play(
+        [
+            "|gametype|doubles",
+            "|switch|p2a: Tatsugiri|Tatsugiri, L50, F|143/143",
+            "|switch|p2b: Meowstic|Meowstic-F, L50, F|150/150",
+            "|detailschange|p2a: Tatsugiri|Tatsugiri-Curly-Mega, L50, F",
+            "|-mega|p2a: Tatsugiri|Tatsugiri|Tatsugirinite",
+            "|detailschange|p2b: Meowstic|Meowstic-F-Mega, L50, F",
+            "|-mega|p2b: Meowstic|Meowstic-F|Meowsticite",
+        ]
+    )
+    # Give Tatsugiri its known base ability before Mega Evolution on a separate replay.
+    with_base = play(
+        [
+            "|gametype|doubles",
+            "|switch|p2a: Tatsugiri|Tatsugiri, L50, F|143/143",
+            "|switch|p2b: Meowstic|Meowstic-F, L50, F|150/150",
+            "|-ability|p2a: Tatsugiri|Commander",
+            "|detailschange|p2a: Tatsugiri|Tatsugiri-Curly-Mega, L50, F",
+            "|-mega|p2a: Tatsugiri|Tatsugiri|Tatsugirinite",
+        ]
+    )
+    snap = snapshot_battle(battle)
+    foe_tatsu = next(m for m in snap.opponent_side.pokemon if m.name == "Tatsugiri")
+    foe_meow = next(m for m in snap.opponent_side.pokemon if m.name == "Meowstic")
+    assert foe_tatsu.species_id == "tatsugiricurlymega"
+    assert foe_tatsu.ability_id == "specialorder"
+    assert foe_meow.species_id == "meowsticfmega"
+    assert foe_meow.ability_id == "trace"
+
+    base_snap = snapshot_battle(with_base)
+    base_tatsu = next(m for m in base_snap.opponent_side.pokemon if m.name == "Tatsugiri")
+    assert base_tatsu.species_id == "tatsugiricurlymega"
+    assert base_tatsu.ability_id == "specialorder"
+    assert foe(with_base, "Tatsugiri")._ability == "commander"
