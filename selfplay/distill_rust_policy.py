@@ -51,6 +51,8 @@ from vgc.battle_state_gate import enforce_battle_state_gate_for_cli  # noqa: E40
 from vgc.mechanics_gate import enforce_mechanics_gate_for_cli  # noqa: E402
 from vgc.rl.rust_policy import (  # noqa: E402
     RustFactoredPolicy,
+    champions_dex_sizes,
+    expand_dex_embeddings,
     load_rust_policy,
     save_rust_policy,
 )
@@ -375,8 +377,11 @@ def distill(args: argparse.Namespace) -> Path:
     holdout_pool = rl.TeamPool(holdout_teams, "championsvgc") if holdout_teams else None
 
     teacher = load_rust_policy(args.teacher, device=device).eval()
+    target_dex = champions_dex_sizes(teacher.format_id)
     if args.init_student is not None:
         student = load_rust_policy(args.init_student, device=device).eval()
+        if student.dex_sizes != target_dex:
+            student = expand_dex_embeddings(student, target_dex).to(device).eval()
     else:
         ffn_mult = int(args.ffn_mult) if int(args.ffn_mult) > 0 else None
         student = (
@@ -384,7 +389,7 @@ def distill(args: argparse.Namespace) -> Path:
                 width=int(args.width),
                 layers=int(args.layers),
                 format_id=teacher.format_id,
-                dex_sizes=teacher.dex_sizes,
+                dex_sizes=target_dex,
                 policy_version=int(args.policy_version),
                 ffn_mult=ffn_mult,
             )

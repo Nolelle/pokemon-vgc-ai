@@ -290,6 +290,10 @@ def _revealed_ability_holder(split: list[str]) -> tuple[str, str] | None:
         of = next((m.group(1) for p in parts if (m := _OF.search(p))), None)
         if tag in ("-weather", "-fieldstart", "-sidestart"):
             return (of, ability) if of else None
+        if tag == "-copyboost" and len(split) > 3 and fix_enabled("copyboost"):
+            # `normalize_for_poke_env` swapped RECEIVER and SOURCE for poke-env, so the
+            # Costar holder (receiver) is now in `split[3]`.
+            return split[3], ability
         if tag == "-heal":
             # `[of]` is the attacker whose move was absorbed (Water Absorb, Dry Skin), even
             # when that attacker is the holder's ally. Hospitality is the one ability whose

@@ -203,3 +203,22 @@ def test_expand_dex_embeddings_preserves_outputs_and_combat_physics_cues() -> No
     assert phys_suppressed[0, 1, 1].item() == pytest.approx(1.0 / 4.0)
     assert phys_suppressed[0, 2, 3].item() == pytest.approx(1.0 / 4.0)
     assert phys_suppressed[0, 3, 0].item() == pytest.approx(1.0 / 4.0)
+
+
+def test_train_rust_vec_align_dex_sizes_expands_warm_start_checkpoint() -> None:
+    """Warm-starting an older checkpoint in train_rust_vec aligns abilities to pikapro 0.3.0."""
+    torch = pytest.importorskip("torch")
+    from vgc.rl.rust_policy import RustFactoredPolicy, champions_dex_sizes
+
+    selfplay_dir = str(Path(__file__).resolve().parents[1] / "selfplay")
+    if selfplay_dir not in sys.path:
+        sys.path.insert(0, selfplay_dir)
+    import train_rust_vec as trv
+
+    target_dex = champions_dex_sizes()
+    old_dex = {**target_dex, "abilities": target_dex["abilities"] - 1}
+    torch.manual_seed(11)
+    old_model = RustFactoredPolicy(width=64, layers=1, dex_sizes=old_dex, policy_version=4).eval()
+    aligned = trv._align_dex_sizes(old_model, "cpu")
+    assert aligned.dex_sizes == target_dex
+    assert aligned.ability_emb.num_embeddings == target_dex["abilities"] + 2

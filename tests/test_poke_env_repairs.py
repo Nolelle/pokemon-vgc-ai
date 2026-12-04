@@ -892,3 +892,26 @@ def test_suffix_mega_formes_keep_species_mega_ability_and_base_ability() -> None
     assert base_tatsu.species_id == "tatsugiricurlymega"
     assert base_tatsu.ability_id == "specialorder"
     assert foe(with_base, "Tatsugiri")._ability == "commander"
+
+
+def test_costar_reveals_receiver_and_slowstart_not_in_volatiles() -> None:
+    battle = play(
+        [
+            "|gametype|doubles",
+            "|switch|p1a: Regigigas|Regigigas, L50, M|200/200",
+            "|switch|p1b: Klefki|Klefki, L50, M|164/164",
+            "|switch|p2a: Snorlax|Snorlax, L50, M|267/267",
+            "|switch|p2b: Flamigo|Flamigo, L50, F|157/157",
+            "|-start|p1a: Regigigas|ability: Slow Start",
+            "|-boost|p2a: Snorlax|atk|2",
+            "|-copyboost|p2b: Flamigo|p2a: Snorlax|[from] ability: Costar",
+        ]
+    )
+    snap = snapshot_battle(battle)
+    own_regi = next(m for m in snap.our_side.pokemon if m.name == "Regigigas")
+    foe_snorlax = next(m for m in snap.opponent_side.pokemon if m.name == "Snorlax")
+    foe_flamigo = next(m for m in snap.opponent_side.pokemon if m.name == "Flamigo")
+    assert all(e.id != "slowstart" for e in own_regi.effects)
+    assert foe_flamigo.ability_id == "costar"
+    assert foe_snorlax.ability_id != "costar"
+    assert dict(foe_flamigo.boosts)["atk"] == 2

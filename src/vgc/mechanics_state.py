@@ -85,7 +85,15 @@ _EFFECT_ALIASES = {
 # snapshot already carries.
 # (Future Sight lives in a slot condition; Supreme Overlord's count lives in the ability state.)
 _NON_VOLATILE_EFFECTS = frozenset(
-    {"typechange", "typeadd", "futuresight", "doomdesire", "fallen", *(f"fallen{n}" for n in range(1, 6))}
+    {
+        "typechange",
+        "typeadd",
+        "futuresight",
+        "doomdesire",
+        "slowstart",
+        "fallen",
+        *(f"fallen{n}" for n in range(1, 6)),
+    }
 )
 
 
