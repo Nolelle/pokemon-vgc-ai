@@ -602,7 +602,9 @@ def test_rust_policy_v3_equivariance_preview_symmetry_and_roundtrip(tmp_path: Pa
         save_rust_policy,
     )
 
-    assert RUST_POLICY_VERSION == 3
+    assert RUST_POLICY_VERSION == 4
+    assert RICH_MON_WIDTH == 95
+    assert RICH_OBS_SIZE == 1208
     torch.manual_seed(42)
     model = RustFactoredPolicy(width=64, layers=2, policy_version=3).eval()
 
@@ -1112,3 +1114,552 @@ def test_distill_rust_policy_wave_smoke() -> None:
     m2 = distill_wave(student, teacher, opt, env.space, wave, random.Random(6), epochs=1, batch_size=64, value_weight=1.0)
     assert np.isfinite(m1["loss"]) and np.isfinite(m2["loss"])
     assert m2["loss"] < m1["loss"]
+
+
+def test_v4_unburden_and_control_countdown_parity() -> None:
+    """`vol_unburden` (`o[88]`) and control countdowns (`91..94`) must match 100% between
+    live `PlayerView.encode_rich` and `Battle.encode_state_rich`, and `vol_unburden` must
+    activate on seed/item consumption and clear cleanly when switching out and back in.
+    """
+    t1 = TEAM_PATH.read_text().strip()
+    t2 = (TEAM_PATH.parent / "mc_ladder_02.packed.txt").read_text().strip()
+    # Team 1 slots: 1=Salamence, 2=Excadrill, 3=Tyranitar, 4=Milotic, 5=Sneasler, 6=Indeedee
+    b = pikapro.Battle("championsvgc", [t1, t2], seed=[11, 22, 33, 44], log=True)
+    b.submit(0, "team 5614")
+    b.submit(1, "team 1234")
+
+    # Turn 1: Psychic Surge triggers Psychic Seed on Sneasler (row 4, active slot 0).
+    o_view = b.encode_rich(0)
+    o_state = b.encode_state_rich(0)
+    np.testing.assert_allclose(o_view[: 6 * RICH_MON_WIDTH], o_state[: 6 * RICH_MON_WIDTH], atol=1e-6)
+    sneasler_row = 4 * RICH_MON_WIDTH
+    assert float(o_view[sneasler_row + 88]) == 1.0
+    assert float(o_state[sneasler_row + 88]) == 1.0
+
+    # Switch Sneasler out -> switch back in next turn: Unburden must clear to 0.0!
+    b.submit(0, "switch 3, move 4")
+    b.submit(1, "move 4, move 4")
+    b.submit(0, "switch 3, move 4")
+    b.submit(1, "move 4, move 4")
+    o_view_back = b.encode_rich(0)
+    o_state_back = b.encode_state_rich(0)
+    assert float(o_view_back[sneasler_row + 88]) == 0.0
+    assert float(o_state_back[sneasler_row + 88]) == 0.0
+
+    # Verify control countdowns (`taunt_turns`, `encore_turns`, `throat_chop_turns`) parity.
+    t_ctrl = (
+        "Incineroar||SitrusBerry|Intimidate|Taunt,Protect,PartingShot,FakeOut|Careful|32,,16,,18,||||50|]"
+        "Whimsicott||FocusSash|Prankster|Encore,Protect,Moonblast,Tailwind|Timid|2,,,32,,32||||50|]"
+        "Sneasler||WhiteHerb|Unburden|ThroatChop,Protect,CloseCombat,DireClaw|Jolly|2,32,,,,32||||50|]"
+        "Gengar||Gengarite|CursedBody|ShadowBall,Protect,SludgeBomb,IcyWind|Timid|2,,,32,,32||||50|]"
+        "Milotic||Leftovers|Competitive|Scald,Protect,IceBeam,Recover|Bold|32,,32,,2,||||50|]"
+        "Indeedee||PsychicSeed|PsychicSurge|Psychic,Protect,MysticalFire,FakeOut|Timid|2,,,32,,32||||50|"
+    )
+    b2 = pikapro.Battle("championsvgc", [t_ctrl, t_ctrl], seed=[5, 6, 7, 8], log=True)
+    b2.submit(0, "team 1356")
+    b2.submit(1, "team 3156")
+    # Target foes with +1/+2 (not negative ally targets):
+    # p1 Incineroar Taunts p2 Sneasler (+1); p2 Sneasler Throat Chops p1 Incineroar (+1);
+    # p2 Incineroar Fake Outs p1 Sneasler (+2) so p1 Sneasler doesn't KO p2 Incineroar.
+    b2.submit(0, "move 1 +1, move 4 +2")
+    b2.submit(1, "move 1 +1, move 4 +2")
+    v2 = b2.encode_rich(0)
+    s2 = b2.encode_state_rich(0)
+    np.testing.assert_allclose(v2[: 6 * RICH_MON_WIDTH], s2[: 6 * RICH_MON_WIDTH], atol=1e-6)
+    # p2 Sneasler (`foe` row 2 -> global row 6+2=8) was Taunted; p1 Incineroar (`own` row 0) was Throat Chopped by p2 Sneasler?
+    # Note: p2 Sneasler used Throat Chop (move 1) on p1 Incineroar (-1) -> row 0 `throat_chop_turns` == 0.5 (1/2 after residual)
+    # Wait: p2 Sneasler moved BEFORE Incineroar, so at end-of-turn residual `throat_chop_turns` ticks down 2->1 -> 0.5!
+    assert float(v2[0 * RICH_MON_WIDTH + 94]) == pytest.approx(0.5)
+    assert float(s2[0 * RICH_MON_WIDTH + 94]) == pytest.approx(0.5)
+    assert float(v2[(6 + 2) * RICH_MON_WIDTH + 91]) > 0.0
+    assert float(s2[(6 + 2) * RICH_MON_WIDTH + 91]) == pytest.approx(float(v2[(6 + 2) * RICH_MON_WIDTH + 91]))
+
+
+def test_v4_deterministic_physics_and_lossless_v3_upgrade() -> None:
+    """`v4` Speed (`2x` Unburden + Post-Mega), Move Matchups (4x/0x/STAB), and `upgrade_v3_to_v4`
+    (preserving `v4b` logits & values on non-Unburden boards while flowing gradients to new v4 layers).
+    """
+    import torch
+
+    from vgc.rl.rust_policy import RustFactoredPolicy, load_rust_policy, upgrade_v3_to_v4
+
+    t1 = TEAM_PATH.read_text().strip()
+    t2 = (TEAM_PATH.parent / "mc_ladder_02.packed.txt").read_text().strip()
+    # Non-Unburden board: test lossless upgrade_v3_to_v4 parity.
+    b = pikapro.Battle("championsvgc", [t1, t2], seed=[1, 2, 3, 4], log=True)
+    b.submit(0, "team 1436")
+    b.submit(1, "team 1234")
+    obs = torch.from_numpy(b.encode_rich(0)).unsqueeze(0)
+
+    torch.manual_seed(77)
+    v3 = RustFactoredPolicy(width=48, layers=2, policy_version=3, ffn_mult=3).eval()
+    v4 = upgrade_v3_to_v4(v3)
+    assert v4.policy_version == 4
+
+    with torch.no_grad():
+        e3 = v3.encode_board(obs)
+        e4 = v4.encode_board(obs)
+        val3, _ = v3.value_from_context(e3.context)
+        val4, _ = v4.value_from_context(e4.context)
+        assert float((val3 - val4).abs().max()) < 1e-6
+        assert float((v3.slot0_logits(e3) - v4.slot0_logits(e4)).abs().max()) < 1e-5
+        assert float((v3.slot1_logits(e3, torch.tensor([0])) - v4.slot1_logits(e4, torch.tensor([0]))).abs().max()) < 1e-5
+        assert float((v3.preview_logits(e3) - v4.preview_logits(e4)).abs().max()) < 1e-5
+
+    # Check gradients flow immediately into combat_phys_proj and move_matchup_proj!
+    v4.train()
+    enc = v4.encode_board(obs)
+    val, _ = v4.value_from_context(enc.context)
+    loss = val.sum() + v4.slot0_logits(enc).sum()
+    loss.backward()
+    assert v4.combat_phys_proj is not None and float(v4.combat_phys_proj.weight.grad.abs().sum()) > 0.0
+    assert v4.move_matchup_proj is not None and float(v4.move_matchup_proj.weight.grad.abs().sum()) > 0.0
+
+    # Check Move Matchup tensor directly (Milotic Ice Beam vs Garchomp=4x & Lucario=0.5x + STAB Scald=1.5x).
+    # t2 slots: 1=Lucario, 2=Floette-Eternal, 3=Incineroar, 4=Rillaboom, 5=Politoed, 6=Garchomp.
+    b_mu = pikapro.Battle("championsvgc", [t1, t2], seed=[9, 8, 7, 6], log=True)
+    b_mu.submit(0, "team 4136")
+    b_mu.submit(1, "team 6134")  # Foe 0 = Garchomp, Foe 1 = Lucario; Own 0 = Milotic (Ice Beam slot 1)
+    obs_mu = torch.from_numpy(b_mu.encode_rich(0)).unsqueeze(0)
+    v4.eval()
+    mons = obs_mu[:, : 12 * RICH_MON_WIDTH].view(1, 12, RICH_MON_WIDTH)
+    glob = obs_mu[:, 12 * RICH_MON_WIDTH :]
+    ids = mons[:, :, :8].long()
+    mu = v4._compute_move_matchup(mons, glob, ids[:, :, 1], ids[:, :, 2], ids[:, :, 3], ids[:, :6, 4:8])
+    # Milotic is row 3 (`4` in 1-based team): Ice Beam is move slot 1 (`Scald=0, IceBeam=1, IcyWind=2, Protect=3`).
+    # Against Foe 0 (Garchomp Dragon/Ground): Ice Beam is 4x -> log2(4)/2 = +1.0, super_f=1.0!
+    assert float(mu[0, 3, 1, 0]) == pytest.approx(1.0)
+    assert float(mu[0, 3, 1, 2]) == pytest.approx(1.0)
+    # Scald (move slot 0) has Water STAB (+0.5 stab_feat)!
+    assert float(mu[0, 3, 0, 6]) == pytest.approx(0.5)
+
+    # Check Unburden 2x Speed + Post-Mega Speed on Sneasler (Psychic Seed consumed) & Salamence (can_mega=1).
+    b_unb = pikapro.Battle("championsvgc", [t1, t2], seed=[1, 2, 3, 4], log=True)
+    b_unb.submit(0, "team 5614")
+    b_unb.submit(1, "team 1234")
+    obs_unb = torch.from_numpy(b_unb.encode_rich(0)).unsqueeze(0)
+    m_u = obs_unb[:, : 12 * RICH_MON_WIDTH].view(1, 12, RICH_MON_WIDTH)
+    g_u = obs_unb[:, 12 * RICH_MON_WIDTH :]
+    id_u = m_u[:, :, :8].long()
+    sp_u = v4._compute_speed_features(m_u, g_u, id_u[:, :, 1], id_u[:, :, 2], id_u[:, :, 3], sp=id_u[:, :, 0])
+    # Sneasler (`row 4`) exact Spe 173 -> 2x Unburden = 346 -> spe_norm = 346/300 = 1.1533!
+    assert float(sp_u[0, 4, 0]) == pytest.approx(346.0 / 300.0, rel=1e-3)
+
+    # Verify real v4b checkpoint loads cleanly on the new 1208-obs wheel!
+    v4b_path = Path(__file__).resolve().parents[1] / "runs/rust_v4b_m256_l6_15m/policy_15000009.pt"
+    if v4b_path.is_file():
+        v4b = load_rust_policy(v4b_path)
+        v4c_init = upgrade_v3_to_v4(v4b)
+        with torch.no_grad():
+            assert float((v4b.value_from_context(v4b.encode_board(obs).context)[0] - v4c_init.value_from_context(v4c_init.encode_board(obs).context)[0]).abs().max()) < 1e-5
+
+
+def test_v4_physics_edge_cases() -> None:
+    """Verify v4 deterministic physics fixes: Gravity/Iron Ball vs Flying/Levitate/Earth Eater,
+    side-wide Armor Tail, Prankster vs Dark & Psychic Terrain, Neutralizing Gas suppression,
+    opponent `mega_used` gating Post-Mega Speed, and Magic Room disabling Scarf/Iron Ball.
+    """
+    import torch
+
+    from vgc.rl.rust_policy import RustFactoredPolicy
+
+    t_own = (
+        "Garchomp||LifeOrb|RoughSkin|Earthquake,DragonClaw,RockSlide,Protect|Jolly|2,32,,,,32||||50|]"
+        "Whimsicott||FocusSash|Prankster|Taunt,Tailwind,Moonblast,Protect|Timid|2,,,32,,32||||50|]"
+        "Incineroar||SafetyGoggles|Intimidate|FakeOut,FlareBlitz,KnockOff,PartingShot|Careful|32,,16,,18,||||50|]"
+        "Gyarados||ChoiceScarf|Intimidate|Waterfall,Earthquake,Crunch,Protect|Jolly|2,32,,,,32||||50|]"
+        "Ursaluna||FlameOrb|Guts|Facade,HeadlongRush,Earthquake,Protect|Brave|32,32,,,2,||||50|]"
+        "Weezing-Galar||SitrusBerry|NeutralizingGas|SludgeBomb,DazzlingGleam,WillOWisp,Protect|Bold|32,,32,,2,||||50|"
+    )
+    t_foe = (
+        "Charizard||Leftovers|Blaze|HeatWave,AirSlash,SolarBeam,Protect|Timid|2,,,32,,32||||50|]"
+        "Rotom-Wash||SitrisBerry|Levitate|HydroPump,Thunderbolt,WillOWisp,Protect|Modest|32,,,32,,2||||50|]"
+        "Orthworm||RockyHelmet|EarthEater|BodyPress,HeavySlam,ShedTail,Protect|Impish|32,,32,,2,||||50|]"
+        "Farigiraf||ThroatSpray|ArmorTail|HyperVoice,PsychicNoise,TrickRoom,Protect|Modest|32,,,32,,2||||50|]"
+        "Pelipper||DampRock|Drizzle|WeatherBall,Hurricane,WideGuard,Protect|Modest|2,,,32,,32||||50|]"
+        "Gengar||Gengarite|CursedBody|ShadowBall,SludgeBomb,IcyWind,Protect|Timid|2,,,32,,32||||50|"
+    )
+    # Fix typo in t_foe item name so pikapro accepts it cleanly
+    t_foe = t_foe.replace("SitrisBerry", "SitrusBerry")
+
+    v4 = RustFactoredPolicy(width=48, layers=1, policy_version=4).eval()
+    glob_base = 12 * RICH_MON_WIDTH
+
+    def _split(obs_np: np.ndarray):
+        x = torch.from_numpy(obs_np).unsqueeze(0)
+        mons = x[:, :glob_base].view(1, 12, RICH_MON_WIDTH)
+        glob = x[:, glob_base:]
+        ids = mons[:, :, :8].long()
+        return mons, glob, ids[:, :, 1], ids[:, :, 2], ids[:, :, 3], ids[:, :, 0], ids[:, :6, 4:8]
+
+    # 1. Gravity vs Flying (Charizard = 2x), Levitate (Rotom-Wash = 2x), Earth Eater (Orthworm = 0x)
+    b1 = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b1.submit(0, "team 1234")
+    b1.submit(1, "team 1234")  # Foe0=Charizard, Foe1=Rotom-Wash
+    o_base = b1.encode_rich(0)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_base)
+    mu0 = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    # Garchomp (row 0) Earthquake (move 0): both Charizard (z0=1) and Rotom-W (z1=1) are immune normally.
+    assert float(mu0[0, 0, 0, 1]) == 1.0 and float(mu0[0, 0, 0, 4]) == 1.0
+    o_grav = o_base.copy()
+    o_grav[glob_base + 55] = 1.0  # field.gravity
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_grav)
+    mu_g = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_g[0, 0, 0, 0]) == pytest.approx(0.5)  # 2x vs Charizard -> log2(2)/2 = 0.5
+    assert float(mu_g[0, 0, 0, 1]) == 0.0
+    assert float(mu_g[0, 0, 0, 3]) == pytest.approx(0.5)  # 2x vs Rotom-Wash
+    assert float(mu_g[0, 0, 0, 4]) == 0.0
+
+    # Replace Foe1 with Orthworm (row 8) under Gravity: before its ability is revealed it could
+    # be Sand Veil; once Earth Eater is revealed (`col 2 = _eartheater_id`), Gravity still leaves it 0x!
+    b1_orth = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b1_orth.submit(0, "team 1234")
+    b1_orth.submit(1, "team 1324")  # Foe0=Charizard, Foe1=Orthworm
+    o_orth = b1_orth.encode_rich(0)
+    o_orth[glob_base + 55] = 1.0
+    o_orth[(6 + 2) * RICH_MON_WIDTH + 2] = float(v4._eartheater_id)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_orth)
+    mu_orth = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_orth[0, 0, 0, 4]) == 1.0  # Orthworm Earth Eater still 0x!
+
+    # 2. Side-wide Armor Tail (revealed Farigiraf Foe0 blocks Fake Out on partner Pelipper Foe1!)
+    b2 = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b2.submit(0, "team 3214")  # Own0=Incineroar (row2), Own1=Whimsicott (row1)
+    b2.submit(1, "team 4512")  # Foe0=Farigiraf, Foe1=Pelipper
+    o_at = b2.encode_rich(0)
+    o_at[(6 + 3) * RICH_MON_WIDTH + 2] = float(v4._armortail_id)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_at)
+    mu_at = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    # Incineroar FakeOut (row2, mv0) blocked against BOTH Farigiraf (z0=1) and Pelipper (z1=1); FlareBlitz (mv1) not blocked vs Pelipper (z1=0)
+    assert float(mu_at[0, 2, 0, 1]) == 1.0 and float(mu_at[0, 2, 0, 4]) == 1.0
+    assert float(mu_at[0, 2, 1, 4]) == 0.0
+    # Whimsicott Prankster Tailwind (row1, mv1) is self-side -> NOT blocked (z0=0, z1=0)
+    assert float(mu_at[0, 1, 1, 1]) == 0.0 and float(mu_at[0, 1, 1, 4]) == 0.0
+    # Neutralizing Gas active on board suppresses Armor Tail priority block!
+    b2_ng = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b2_ng.submit(0, "team 3614")  # Own0=Incineroar, Own1=Weezing-Galar (Neutralizing Gas)
+    b2_ng.submit(1, "team 4512")  # Foe0=Farigiraf, Foe1=Pelipper
+    o_ng_at = b2_ng.encode_rich(0)
+    o_ng_at[(6 + 3) * RICH_MON_WIDTH + 2] = float(v4._armortail_id)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_ng_at)
+    mu_ng = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_ng[0, 2, 0, 1]) == 0.0 and float(mu_ng[0, 2, 0, 4]) == 0.0
+
+    # 3. Prankster vs Dark (Incineroar) & Psychic Terrain grounded vs Flying
+    b3 = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b3.submit(0, "team 2134")  # Own0=Whimsicott (row1)
+    b3.submit(1, "team 5146")  # Foe0=Pelipper (Water/Flying)
+    # Also test mirror vs t_own (Incineroar + Whimsicott)
+    b3_dark = pikapro.Battle("championsvgc", [t_own, t_own], seed=[2, 3, 4, 5], log=True)
+    b3_dark.submit(0, "team 2134")  # Whimsicott
+    b3_dark.submit(1, "team 3145")  # Foe0=Incineroar (Dark), Foe1=Garchomp (grounded Dragon/Ground)
+    o_pk = b3_dark.encode_rich(0)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_pk)
+    mu_pk = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    # Whimsicott (row1) Taunt (mv0) vs Foe0 Incineroar (Dark) = immune (z0=1); vs Foe1 Garchomp = works (z1=0)
+    assert float(mu_pk[0, 1, 0, 1]) == 1.0 and float(mu_pk[0, 1, 0, 4]) == 0.0
+    # Turn on Psychic Terrain -> Garchomp (grounded) now blocks Prankster Taunt too (`z1=1`)!
+    o_pk_psyc = o_pk.copy()
+    o_pk_psyc[glob_base + 51] = 1.0
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_pk_psyc)
+    mu_pk_psyc = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_pk_psyc[0, 1, 0, 4]) == 1.0
+    # Pelipper (ungrounded Flying) is NOT blocked by Psychic Terrain (`z0=0`)!
+    o_pel = b3.encode_rich(0)
+    o_pel[glob_base + 51] = 1.0
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_pel)
+    mu_pel = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_pel[0, 1, 0, 1]) == 0.0
+
+    # 4. Magic Room disables Choice Scarf 1.5x & Iron Ball 0.5x + Iron Ball grounding;
+    #    and foe `mega_used` clears `mega_ready` Post-Mega Speed!
+    from vgc.rl.rust_policy import to_id
+
+    gengarite_id = next(i + 1 for i, n in enumerate(pikapro.names("items", "championsvgc")) if to_id(n) == "gengarite")
+    b4 = pikapro.Battle("championsvgc", [t_own, t_foe], seed=[1, 2, 3, 4], log=True)
+    b4.submit(0, "team 4123")  # Own0=Gyarados (row3, ChoiceScarf)
+    b4.submit(1, "team 6123")  # Foe0=Gengar (row5+6=11, Gengarite)
+    o_mr = b4.encode_rich(0)
+    o_mr[(6 + 5) * RICH_MON_WIDTH + 1] = float(gengarite_id)  # reveal Gengar's Gengarite
+    mons, glob, it, ab, act, sp, _ = _split(o_mr)
+    sp_no_mr = v4._compute_speed_features(mons, glob, it, ab, act, sp=sp)
+    # Without Magic Room: Gyarados Choice Scarf = 1.5x, Gengar pre-Mega vs Post-Mega (m_norm > spe_norm)
+    assert float(sp_no_mr[0, 11, 4]) > float(sp_no_mr[0, 11, 0])
+    o_mr_on = o_mr.copy()
+    o_mr_on[glob_base + 57] = 1.0  # field.magic_room
+    o_mr_on[glob_base + 22] = 1.0  # foe.mega_used
+    mons2, glob2, it2, ab2, act2, sp2, _ = _split(o_mr_on)
+    sp_mr_on = v4._compute_speed_features(mons2, glob2, it2, ab2, act2, sp=sp2)
+    assert float(sp_mr_on[0, 3, 0]) == pytest.approx(float(sp_no_mr[0, 3, 0]) / 1.5, rel=1e-4)
+    assert float(sp_mr_on[0, 11, 4]) == pytest.approx(float(sp_mr_on[0, 11, 0]), rel=1e-5)
+
+    # Iron Ball grounds Rotom-Wash unless Magic Room is active!
+    o_ib = o_base.copy()
+    o_ib[(6 + 1) * RICH_MON_WIDTH + 1] = float(v4._ironball_id)
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_ib)
+    mu_ib = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_ib[0, 0, 0, 4]) == 0.0  # Rotom-W is grounded -> Earthquake hits!
+    o_ib_mr = o_ib.copy()
+    o_ib_mr[glob_base + 57] = 1.0
+    mons, glob, it, ab, act, sp, own_mvs = _split(o_ib_mr)
+    mu_ib_mr = v4._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
+    assert float(mu_ib_mr[0, 0, 0, 4]) == 1.0  # Magic Room -> Iron Ball ignored -> Levitate immune again!
+
+    # 5. Neutralizing Gas disables Burn+Guts override (halves Ursaluna's atk_eff)
+    o_gut = o_base.copy()
+    o_gut[4 * RICH_MON_WIDTH + 3] = 2.0  # make Ursaluna active slot 2
+    o_gut[4 * RICH_MON_WIDTH + 16] = 1.0  # burned
+    mons, glob, it, ab, act, sp, _ = _split(o_gut)
+    cp_guts = v4._compute_combat_physics(mons, glob, it, ab, act)
+    o_gut_ng = o_gut.copy()
+    o_gut_ng[5 * RICH_MON_WIDTH + 3] = 2.0  # put Weezing-Galar active
+    mons, glob, it, ab, act, sp, _ = _split(o_gut_ng)
+    cp_ng = v4._compute_combat_physics(mons, glob, it, ab, act)
+    assert float(cp_guts[0, 4, 0]) == pytest.approx(0.25)  # Burn + Guts -> 1.0 / 4.0 = 0.25
+    assert float(cp_ng[0, 4, 0]) == pytest.approx(0.125)  # Neutralizing Gas -> halved to 0.125!
+
+
+def test_rust_mcts_fog_safety_legality_depth_and_determinism() -> None:
+    """SM-MCTS must only emit legal choices, satisfy sum(probs)==1.0 and value in [-1,1],
+    be deterministic for identical seeds, pop `_vgc_direct_root` cleanly (fog safety),
+    reach depth >= 2, and handle forced switches & 1-action roots cleanly.
+    """
+    from vgc.rl.rust_mcts import MctsConfig, search_public_mcts
+
+    t1 = TEAM_PATH.read_text().strip()
+    t2 = (TEAM_PATH.parent / "mc_ladder_02.packed.txt").read_text().strip()
+    policy = RustFactoredPolicy(width=48, layers=1, policy_version=4).eval()
+
+    with ReplicaRustWorker() as worker:
+        live = DirectBattle.start(worker, "mcts-unit-test", t1, t2, seed=[1, 2, 3, 4])
+        try:
+            live.step({"p1": "team 1564", "p2": "team 1234"})
+            b_p1 = live.battles["p1"]
+            rust_b = worker._games["mcts-unit-test"].battle
+            legal_p1 = {str(c) for c in rust_b.legal_choices(0)}
+            mirror = RustExactMirror(t1)
+            cfg = MctsConfig(worlds=3, root_actions=4, inner_actions=3, simulations=24, batch_size=4, max_depth=6)
+
+            # Verify fog safety: private _vgc_direct_root must be hidden during mirror reconstruction and restored in finally.
+            sentinel = object()
+            saw_hidden = False
+            orig_build = mirror.build
+
+            def _spy_build(b_arg, hyp_arg, *, memory=None):
+                nonlocal saw_hidden
+                saw_hidden = getattr(b_arg, "_vgc_direct_root", None) is None
+                return orig_build(b_arg, hyp_arg, memory=memory)
+
+            mirror.build = _spy_build  # type: ignore[method-assign]
+            setattr(b_p1, "_vgc_direct_root", sentinel)
+            try:
+                res1, audit1 = search_public_mcts(b_p1, t1, policy, seed=42, mirror=mirror, config=cfg)
+                assert saw_hidden, "_vgc_direct_root must be popped before world reconstruction"
+                assert getattr(b_p1, "_vgc_direct_root", None) is sentinel, "private root must be restored after search"
+            finally:
+                vars(b_p1).pop("_vgc_direct_root", None)
+                mirror.build = orig_build  # type: ignore[method-assign]
+
+            res2, audit2 = search_public_mcts(b_p1, t1, policy, seed=42, mirror=mirror, config=cfg)
+
+            assert audit1["search_mode"] == "mcts"
+            assert audit1["mcts"]["simulations_run"] > 0
+            assert audit1["mcts"]["max_depth_reached"] >= 2
+            assert set(res1.actions).issubset(legal_p1)
+            assert sum(res1.probabilities) == pytest.approx(1.0, abs=1e-5)
+            assert -1.0 <= res1.value <= 1.0
+            assert res1.actions == res2.actions
+            assert res1.probabilities == pytest.approx(res2.probabilities, abs=1e-6)
+            assert res1.value == pytest.approx(res2.value, abs=1e-6)
+
+            # Edge case: advance until either battle ends or force_switch happens, then run MCTS safely.
+            for step_i in range(6):
+                if rust_b.over or live.ended:
+                    break
+                c_map = {}
+                for s_i, s_n in enumerate(("p1", "p2")):
+                    if rust_b.request_kind(s_i) != "wait":
+                        r_s, _ = search_public_mcts(
+                            live.battles[s_n],
+                            t1 if s_i == 0 else t2,
+                            policy,
+                            seed=100 + step_i * 2 + s_i,
+                            config=MctsConfig(worlds=2, root_actions=3, inner_actions=2, simulations=8, batch_size=2, max_depth=4),
+                        )
+                        leg = {str(c) for c in rust_b.legal_choices(s_i)}
+                        assert set(r_s.actions).issubset(leg)
+                        assert sum(r_s.probabilities) == pytest.approx(1.0, abs=1e-5)
+                        c_map[s_n] = r_s.actions[0]
+                if not c_map:
+                    break
+                live.step(c_map)
+        finally:
+            live.close()
+
+
+def test_rust_hybrid_search_legality_refinement_and_determinism() -> None:
+    """Verify Hybrid search legality, fog isolation, selective refinement depth, and determinism."""
+    from vgc.rl.rust_mcts import HybridConfig, search_public_hybrid
+
+    torch.manual_seed(11)
+    policy = RustFactoredPolicy(width=32, layers=1).eval()
+    t1 = TEAM_PATH.read_text().strip()
+    t2 = (TEAM_PATH.parent / "mc_ladder_02.packed.txt").read_text().strip()
+
+    with ReplicaRustWorker() as worker:
+        live = DirectBattle.start(worker, "hybrid-unit-test", t1, t2, seed=[2, 3, 4, 5])
+        try:
+            live.step({"p1": "team 1234", "p2": "team 1234"})
+            b1 = live.battles["p1"]
+            rust_b = worker._games["hybrid-unit-test"].battle
+
+            cfg_forced = HybridConfig(
+                top_our=2,
+                top_opp=2,
+                simulations_per_cell=16,
+                batch_size=4,
+                inner_actions=3,
+                max_depth=4,
+                always_refine=True,
+            )
+            r1, a1 = search_public_hybrid(
+                b1,
+                t1,
+                policy,
+                worlds=2,
+                actions=4,
+                seeds=2,
+                iterations=400,
+                seed=42,
+                hybrid_config=cfg_forced,
+            )
+            r2, a2 = search_public_hybrid(
+                b1,
+                t1,
+                policy,
+                worlds=2,
+                actions=4,
+                seeds=2,
+                iterations=400,
+                seed=42,
+                hybrid_config=cfg_forced,
+            )
+            assert a1["search_mode"] == "hybrid"
+            assert a1["hybrid"]["triggered"] is True
+            assert a1["hybrid"]["cells_refined"] > 0
+            assert a1["hybrid"]["max_depth_reached"] >= 2
+            assert r1.actions == r2.actions
+            assert r1.probabilities == pytest.approx(r2.probabilities, abs=1e-6)
+            assert a1["hybrid"] == a2["hybrid"]
+            leg1 = {str(c) for c in rust_b.legal_choices(0)}
+            assert set(r1.actions).issubset(leg1)
+            assert sum(r1.probabilities) == pytest.approx(1.0, abs=1e-5)
+
+            # Verify fog safety: private _vgc_direct_root is popped during search and restored in finally.
+            from vgc.rl.rust_search import RustExactMirror
+
+            mirror_fog = RustExactMirror(t1)
+            orig_hyps = mirror_fog.hypotheses
+            saw_hidden = False
+
+            def _checked_hyps(b_arg, **kw):
+                nonlocal saw_hidden
+                saw_hidden = getattr(b_arg, "_vgc_direct_root", None) is None
+                return orig_hyps(b_arg, **kw)
+
+            mirror_fog.hypotheses = _checked_hyps  # type: ignore[method-assign]
+            sentinel = object()
+            setattr(b1, "_vgc_direct_root", sentinel)
+            try:
+                r_priv, a_priv = search_public_hybrid(
+                    b1,
+                    t1,
+                    policy,
+                    worlds=2,
+                    actions=4,
+                    seeds=2,
+                    iterations=400,
+                    seed=42,
+                    mirror=mirror_fog,
+                    hybrid_config=cfg_forced,
+                )
+                assert saw_hidden, "_vgc_direct_root must be popped before world reconstruction"
+                assert getattr(b1, "_vgc_direct_root", None) is sentinel
+            finally:
+                vars(b1).pop("_vgc_direct_root", None)
+            assert r_priv.actions == r1.actions
+            assert r_priv.probabilities == pytest.approx(r1.probabilities, abs=1e-6)
+            assert a_priv["hybrid"] == a1["hybrid"]
+
+            # Step 3 active turns across both seats using default selective trigger.
+            cfg_default = HybridConfig(
+                top_our=2,
+                top_opp=2,
+                simulations_per_cell=12,
+                batch_size=4,
+                inner_actions=3,
+                max_depth=4,
+            )
+            for step_i in range(3):
+                if rust_b.over:
+                    break
+                c_map: dict[str, str] = {}
+                for s_i, s_n in enumerate(("p1", "p2")):
+                    if rust_b.request_kind(s_i) != "wait":
+                        r_s, a_s = search_public_hybrid(
+                            live.battles[s_n],
+                            t1 if s_i == 0 else t2,
+                            policy,
+                            worlds=2,
+                            actions=4,
+                            seeds=2,
+                            iterations=400,
+                            seed=200 + step_i * 2 + s_i,
+                            hybrid_config=cfg_default,
+                        )
+                        assert a_s["search_mode"] == "hybrid"
+                        leg = {str(c) for c in rust_b.legal_choices(s_i)}
+                        assert set(r_s.actions).issubset(leg)
+                        assert sum(r_s.probabilities) == pytest.approx(1.0, abs=1e-5)
+                        assert not np.isnan(r_s.value)
+                        c_map[s_n] = r_s.actions[0]
+                if not c_map:
+                    break
+                live.step(c_map)
+        finally:
+            live.close()
+
+
+def test_reviving_fallback_produces_exact_legal_revival_blessing_choice() -> None:
+    """Verify Matrix, MCTS, and Hybrid all handle Revival Blessing `reviving=True` legally."""
+    from types import SimpleNamespace
+
+    from vgc.rl.rust_mcts import search_public_hybrid, search_public_mcts
+
+    policy = RustFactoredPolicy(width=32, layers=1).eval()
+    t1 = TEAM_PATH.read_text().strip()
+    battle = SimpleNamespace(
+        reviving=True,
+        force_switch=[False, True],
+        last_request={
+            "forceSwitch": [False, True],
+            "side": {
+                "pokemon": [
+                    {"details": "Charizard-Mega-Y, L50, M", "active": True, "condition": "155/155", "reviving": False},
+                    {"details": "Pawmot, L50, M", "active": True, "condition": "147/147", "reviving": True},
+                    {"details": "Incineroar, L50, M", "active": False, "condition": "64/202", "reviving": False},
+                    {"details": "Gholdengo, L50", "active": False, "condition": "0 fnt", "reviving": False},
+                ]
+            },
+        },
+    )
+    r_mat, a_mat = search_public_rust(battle, t1, policy, worlds=2, actions=4, seeds=1, iterations=100)
+    r_mcts, a_mcts = search_public_mcts(battle, t1, policy, worlds=2, actions=4, simulations=8)
+    r_hyb, a_hyb = search_public_hybrid(battle, t1, policy, worlds=2, actions=4, seeds=1, iterations=100)
+
+    for res, audit in ((r_mat, a_mat), (r_mcts, a_mcts), (r_hyb, a_hyb)):
+        assert res.actions == ("pass, switch 4",)
+        assert res.probabilities == pytest.approx((1.0,))
+        assert audit["reviving_fallback"] is True
+    assert a_mcts["search_mode"] == "mcts"
+    assert a_hyb["search_mode"] == "hybrid"

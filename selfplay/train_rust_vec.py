@@ -50,6 +50,7 @@ from vgc.rl.rust_policy import (
     masked_log_prob_and_entropy,
     save_rust_policy,
     upgrade_v2_to_v3,
+    upgrade_v3_to_v4,
 )
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -809,14 +810,22 @@ def train(args: argparse.Namespace) -> None:
                 f"--init-from width/layers ({init_model.width}x{init_model.layers}) "
                 f"does not match ({args.width}x{args.layers})"
             )
-        if args.upgrade_to_v3 and init_model.policy_version == 2:
+        if args.upgrade_to_v4 and init_model.policy_version == 3:
+            resolved_ver = 4
+            resolved_ffn = init_model.ffn_mult
+        elif args.upgrade_to_v3 and init_model.policy_version == 2:
             resolved_ver = 3
             resolved_ffn = init_model.ffn_mult
         else:
             resolved_ver = init_model.policy_version
             resolved_ffn = init_model.ffn_mult
 
-    if init_model is not None and args.upgrade_to_v3 and init_model.policy_version == 2:
+    if init_model is not None and args.upgrade_to_v4 and init_model.policy_version == 3:
+        model = upgrade_v3_to_v4(init_model).to(device).eval()
+        print(json.dumps({"event": "upgrade_v3_to_v4", "width": model.width, "layers": model.layers}), flush=True)
+        del init_model
+        init_model = None
+    elif init_model is not None and args.upgrade_to_v3 and init_model.policy_version == 2:
         model = upgrade_v2_to_v3(init_model).to(device).eval()
         if args.upgrade_preview_boards > 0:
             upgraded_preview_stats = fit_v3_preview_head_from_teacher(
@@ -1358,6 +1367,11 @@ def main() -> None:
         help="function-preserving warm-start upgrade from a v2 --init-from checkpoint to policy_version=3",
     )
     parser.add_argument(
+        "--upgrade-to-v4",
+        action="store_true",
+        help="function-preserving warm-start upgrade from a v3 --init-from checkpoint to policy_version=4",
+    )
+    parser.add_argument(
         "--upgrade-preview-boards",
         type=int,
         default=8192,
@@ -1402,8 +1416,8 @@ def main() -> None:
         "--policy-version",
         type=int,
         default=3,
-        choices=(2, 3),
-        help="RustFactoredPolicy version (3 = static move meta + GPU speed cues + symmetric preview)",
+        choices=(2, 3, 4),
+        help="RustFactoredPolicy version (4 = full deterministic Champions VGC physics dashboard)",
     )
     parser.add_argument(
         "--ffn-mult",
