@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_from": {
-    "format_id": "gen9championsvgc2026regmc",
+    "format_id": "gen9championsvgc2026regmd",
     "mod": "champions",
     "showdown_repo": "/Users/edmundyu/code/projects/pokemon-showdown",
     "showdown_commit": "1164705e041c5ee8dc1954ae140e2888f288f101"
@@ -14,43 +14,7 @@
       "Open Team Sheets"
     ],
     "active_rule_table": [
-      "-basepokemon:heatran",
-      "-basepokemon:latias",
-      "-basepokemon:latios",
-      "-basepokemon:tatsugiri",
-      "-item:adrenalineorb",
-      "-item:assaultvest",
-      "-item:choiceband",
-      "-item:choicespecs",
-      "-item:flameorb",
-      "-item:heatranite",
-      "-item:latiasite",
-      "-item:latiosite",
-      "-item:mirrorherb",
-      "-item:tatsugirinite",
-      "-item:toxicorb",
-      "-item:weaknesspolicy",
       "-nonexistent",
-      "-pokemon:cobalion",
-      "-pokemon:cryogonal",
-      "-pokemon:dondozo",
-      "-pokemon:flamigo",
-      "-pokemon:flygon",
-      "-pokemon:grafaiai",
-      "-pokemon:greninjabond",
-      "-pokemon:grumpig",
-      "-pokemon:kecleon",
-      "-pokemon:porygonz",
-      "-pokemon:regice",
-      "-pokemon:regidrago",
-      "-pokemon:regieleki",
-      "-pokemon:regigigas",
-      "-pokemon:regirock",
-      "-pokemon:registeel",
-      "-pokemon:seviper",
-      "-pokemon:terrakion",
-      "-pokemon:virizion",
-      "-pokemon:zangoose",
       "-tag:mythical",
       "-tag:restrictedlegendary",
       "-tag:unobtainable",
@@ -88,11 +52,11 @@
     "level": 50
   },
   "counts": {
-    "legal_species_and_formes": 390,
-    "legal_base_species": 293,
-    "legal_moves": 510,
-    "legal_abilities": 223,
-    "legal_items": 166,
+    "legal_species_and_formes": 422,
+    "legal_base_species": 319,
+    "legal_moves": 520,
+    "legal_abilities": 234,
+    "legal_items": 178,
     "merged_conditions": 35
   },
   "legal_entities": {
@@ -176,6 +140,7 @@
       "clawitzer",
       "clefable",
       "clefablemega",
+      "cobalion",
       "cofagrigus",
       "conkeldurr",
       "corviknight",
@@ -183,6 +148,7 @@
       "crabominablemega",
       "cramorantgorging",
       "cramorantgulping",
+      "cryogonal",
       "decidueye",
       "decidueyehisui",
       "dedenne",
@@ -190,6 +156,7 @@
       "delphoxmega",
       "diggersby",
       "ditto",
+      "dondozo",
       "dragalge",
       "dragalgemega",
       "dragapult",
@@ -214,11 +181,13 @@
       "farigiraf",
       "feraligatr",
       "feraligatrmega",
+      "flamigo",
       "flapple",
       "flareon",
       "floetteeternal",
       "floettemega",
       "florges",
+      "flygon",
       "forretress",
       "froslass",
       "froslassmega",
@@ -252,15 +221,20 @@
       "gourgeistlarge",
       "gourgeistsmall",
       "gourgeistsuper",
+      "grafaiai",
       "grapploct",
       "greninja",
+      "greninjabond",
       "greninjamega",
       "grimmsnarl",
+      "grumpig",
       "gyarados",
       "gyaradosmega",
       "hatterene",
       "hawlucha",
       "hawluchamega",
+      "heatran",
+      "heatranmega",
       "heliolisk",
       "heracross",
       "heracrossmega",
@@ -278,11 +252,16 @@
       "jolteon",
       "kangaskhan",
       "kangaskhanmega",
+      "kecleon",
       "kingambit",
       "kleavor",
       "klefki",
       "kommoo",
       "krookodile",
+      "latias",
+      "latiasmega",
+      "latios",
+      "latiosmega",
       "leafeon",
       "liepard",
       "lopunny",
@@ -354,6 +333,7 @@
       "politoed",
       "polteageist",
       "polteageistantique",
+      "porygonz",
       "primarina",
       "pyroar",
       "pyroarmega",
@@ -364,6 +344,12 @@
       "raichumegax",
       "raichumegay",
       "rampardos",
+      "regice",
+      "regidrago",
+      "regieleki",
+      "regigigas",
+      "regirock",
+      "registeel",
       "reuniclus",
       "rhyperior",
       "rillaboom",
@@ -394,6 +380,7 @@
       "scrafty",
       "scraftymega",
       "serperior",
+      "seviper",
       "sharpedo",
       "sharpedomega",
       "simipour",
@@ -431,10 +418,17 @@
       "swampertmega",
       "sylveon",
       "talonflame",
+      "tatsugiri",
+      "tatsugiricurlymega",
+      "tatsugiridroopy",
+      "tatsugiridroopymega",
+      "tatsugiristretchy",
+      "tatsugiristretchymega",
       "tauros",
       "taurospaldeaaqua",
       "taurospaldeablaze",
       "taurospaldeacombat",
+      "terrakion",
       "thievul",
       "tinkaton",
       "torkoal",
@@ -459,6 +453,7 @@
       "victreebel",
       "victreebelmega",
       "vileplume",
+      "virizion",
       "vivillon",
       "vivillonarchipelago",
       "vivilloncontinental",
@@ -485,6 +480,7 @@
       "whimsicott",
       "wigglytuff",
       "wyrdeer",
+      "zangoose",
       "zoroark",
       "zoroarkhisui"
     ],
@@ -567,6 +563,8 @@
       "coil",
       "comeuppance",
       "confuseray",
+      "conversion",
+      "conversion2",
       "copycat",
       "corrosivegas",
       "cosmicpower",
@@ -580,6 +578,7 @@
       "crosspoison",
       "crunch",
       "crushclaw",
+      "crushgrip",
       "curse",
       "darkestlariat",
       "darkpulse",
@@ -593,6 +592,7 @@
       "disable",
       "discharge",
       "dive",
+      "doodle",
       "doubleedge",
       "doublehit",
       "doubleshock",
@@ -602,6 +602,7 @@
       "dragonclaw",
       "dragondance",
       "dragondarts",
+      "dragonenergy",
       "dragonpulse",
       "dragonrush",
       "dragontail",
@@ -750,9 +751,11 @@
       "lowsweep",
       "luminacrash",
       "lunge",
+      "lusterpurge",
       "machpunch",
       "magicpowder",
       "magicroom",
+      "magmastorm",
       "magneticflux",
       "magnetrise",
       "makeitrain",
@@ -769,6 +772,7 @@
       "milkdrink",
       "minimize",
       "mirrorcoat",
+      "mistball",
       "mistyexplosion",
       "mistyterrain",
       "moonblast",
@@ -788,6 +792,7 @@
       "noretreat",
       "nuzzle",
       "octolock",
+      "orderup",
       "outrage",
       "overdrive",
       "overheat",
@@ -950,6 +955,7 @@
       "throatchop",
       "thunder",
       "thunderbolt",
+      "thundercage",
       "thunderfang",
       "thunderpunch",
       "thunderwave",
@@ -1020,10 +1026,13 @@
       "chlorophyll",
       "clearbody",
       "cloudnine",
+      "colorchange",
+      "commander",
       "competitive",
       "compoundeyes",
       "contrary",
       "corrosion",
+      "costar",
       "cudchew",
       "curiousmedicine",
       "cursedbody",
@@ -1031,7 +1040,9 @@
       "damp",
       "defiant",
       "disguise",
+      "download",
       "dragonize",
+      "dragonsmaw",
       "drizzle",
       "drought",
       "dryskin",
@@ -1172,6 +1183,7 @@
       "shielddust",
       "shieldsdown",
       "skilllink",
+      "slowstart",
       "slushrush",
       "sniper",
       "snowcloak",
@@ -1191,6 +1203,7 @@
       "steelyspirit",
       "stench",
       "stickyhold",
+      "stormdrain",
       "strongjaw",
       "sturdy",
       "suctioncups",
@@ -1210,8 +1223,10 @@
       "thickfat",
       "torrent",
       "toughclaws",
+      "toxicboost",
       "toxicdebris",
       "trace",
+      "transistor",
       "unaware",
       "unburden",
       "unnerve",
@@ -1221,6 +1236,8 @@
       "wanderingspirit",
       "waterabsorb",
       "waterbubble",
+      "watercompaction",
+      "waterveil",
       "weakarmor",
       "whitesmoke",
       "zerotohero"
@@ -1229,6 +1246,7 @@
       "abomasite",
       "absolite",
       "absolitez",
+      "adrenalineorb",
       "aerodactylite",
       "aggronite",
       "airballoon",
@@ -1236,6 +1254,7 @@
       "altarianite",
       "ampharosite",
       "aspearberry",
+      "assaultvest",
       "audinite",
       "babiriberry",
       "banettite",
@@ -1260,7 +1279,9 @@
       "chestoberry",
       "chilanberry",
       "chimechite",
+      "choiceband",
       "choicescarf",
+      "choicespecs",
       "chopleberry",
       "clefablite",
       "cobaberry",
@@ -1281,6 +1302,7 @@
       "fairyfeather",
       "falinksite",
       "feraligite",
+      "flameorb",
       "floettite",
       "focusband",
       "focussash",
@@ -1300,6 +1322,7 @@
       "habanberry",
       "hardstone",
       "hawluchanite",
+      "heatranite",
       "heatrock",
       "heracronite",
       "houndoominite",
@@ -1309,6 +1332,8 @@
       "kasibberry",
       "kebiaberry",
       "kingsrock",
+      "latiasite",
+      "latiosite",
       "leek",
       "leftovers",
       "leppaberry",
@@ -1331,6 +1356,7 @@
       "metalcoat",
       "metronome",
       "miracleseed",
+      "mirrorherb",
       "mistyseed",
       "muscleband",
       "mysticwater",
@@ -1381,12 +1407,15 @@
       "steelixite",
       "swampertite",
       "tangaberry",
+      "tatsugirinite",
       "terrainextender",
+      "toxicorb",
       "twistedspoon",
       "tyranitarite",
       "venusaurite",
       "victreebelite",
       "wacanberry",
+      "weaknesspolicy",
       "whiteherb",
       "widelens",
       "wiseglasses",
@@ -1465,6 +1494,8 @@
           "assurance",
           "avalanche",
           "beatup",
+          "crushgrip",
+          "dragonenergy",
           "electroball",
           "eruption",
           "flail",
@@ -1502,11 +1533,14 @@
           "bugbite",
           "clangoroussoul",
           "clearsmog",
+          "conversion",
+          "conversion2",
           "copycat",
           "corrosivegas",
           "curse",
           "defog",
           "detect",
+          "doodle",
           "endure",
           "entrainment",
           "forestscurse",
@@ -2028,7 +2062,8 @@
           "lastresort"
         ],
         "onAfterMoveSecondarySelf": [
-          "fellstinger"
+          "fellstinger",
+          "orderup"
         ],
         "onEffectiveness": [
           "flyingpress",
@@ -2133,7 +2168,8 @@
           "strongjaw",
           "supremeoverlord",
           "technician",
-          "toughclaws"
+          "toughclaws",
+          "toxicboost"
         ],
         "onModifyType": [
           "aerilate",
@@ -2166,6 +2202,7 @@
           "thermalexchange",
           "toxicdebris",
           "wanderingspirit",
+          "watercompaction",
           "weakarmor"
         ],
         "onHit": [
@@ -2175,7 +2212,10 @@
         "onStart": [
           "anticipation",
           "cloudnine",
+          "commander",
+          "costar",
           "curiousmedicine",
+          "download",
           "drizzle",
           "drought",
           "electricsurge",
@@ -2200,6 +2240,7 @@
           "sandstream",
           "screencleaner",
           "shieldsdown",
+          "slowstart",
           "snowwarning",
           "supersweetsyrup",
           "supremeoverlord",
@@ -2245,6 +2286,7 @@
         ],
         "onAfterMoveSecondary": [
           "berserk",
+          "colorchange",
           "pickpocket"
         ],
         "onDamage": [
@@ -2278,19 +2320,23 @@
         ],
         "onModifyAtk": [
           "blaze",
+          "dragonsmaw",
           "firemane",
           "guts",
           "hugepower",
           "hustle",
           "overgrow",
           "purepower",
+          "slowstart",
           "stakeout",
           "swarm",
           "torrent",
+          "transistor",
           "waterbubble"
         ],
         "onModifySpA": [
           "blaze",
+          "dragonsmaw",
           "firemane",
           "minus",
           "overgrow",
@@ -2299,6 +2345,7 @@
           "stakeout",
           "swarm",
           "torrent",
+          "transistor",
           "waterbubble"
         ],
         "onTryHit": [
@@ -2314,6 +2361,7 @@
           "overcoat",
           "sapsipper",
           "soundproof",
+          "stormdrain",
           "sturdy",
           "telepathy",
           "voltabsorb",
@@ -2328,6 +2376,7 @@
           "chlorophyll",
           "quickfeet",
           "sandrush",
+          "slowstart",
           "slushrush",
           "surgesurfer",
           "swiftswim"
@@ -2336,6 +2385,7 @@
           "cloudnine",
           "illusion",
           "opportunist",
+          "slowstart",
           "supremeoverlord",
           "unburden",
           "unnerve"
@@ -2344,6 +2394,26 @@
           "cloudnine",
           "imposter",
           "zerotohero"
+        ],
+        "onAnySwitchIn": [
+          "commander",
+          "opportunist"
+        ],
+        "onUpdate": [
+          "commander",
+          "disguise",
+          "iceface",
+          "immunity",
+          "insomnia",
+          "limber",
+          "magmaarmor",
+          "oblivious",
+          "owntempo",
+          "thermalexchange",
+          "trace",
+          "vitalspirit",
+          "waterbubble",
+          "waterveil"
         ],
         "onAfterEachBoost": [
           "competitive",
@@ -2368,6 +2438,7 @@
           "pickup",
           "shedskin",
           "shieldsdown",
+          "slowstart",
           "speedboost"
         ],
         "onAnyDamage": [
@@ -2383,20 +2454,6 @@
         "onEffectiveness": [
           "disguise",
           "iceface"
-        ],
-        "onUpdate": [
-          "disguise",
-          "iceface",
-          "immunity",
-          "insomnia",
-          "limber",
-          "magmaarmor",
-          "oblivious",
-          "owntempo",
-          "thermalexchange",
-          "trace",
-          "vitalspirit",
-          "waterbubble"
         ],
         "onSourceBasePower": [
           "dryskin"
@@ -2496,7 +2553,8 @@
           "shieldsdown",
           "thermalexchange",
           "vitalspirit",
-          "waterbubble"
+          "waterbubble",
+          "waterveil"
         ],
         "onTryAddVolatile": [
           "innerfocus",
@@ -2513,7 +2571,8 @@
           "protean"
         ],
         "onAnyRedirectTarget": [
-          "lightningrod"
+          "lightningrod",
+          "stormdrain"
         ],
         "onSourceTryHeal": [
           "liquidooze"
@@ -2554,9 +2613,6 @@
           "opportunist"
         ],
         "onAnyAfterTerastallization": [
-          "opportunist"
-        ],
-        "onAnySwitchIn": [
           "opportunist"
         ],
         "onFoeAfterBoost": [
@@ -2687,9 +2743,12 @@
           "greninjite",
           "gyaradosite",
           "hawluchanite",
+          "heatranite",
           "heracronite",
           "houndoominite",
           "kangaskhanite",
+          "latiasite",
+          "latiosite",
           "lopunnite",
           "lucarionite",
           "lucarionitez",
@@ -2719,20 +2778,27 @@
           "starminite",
           "steelixite",
           "swampertite",
+          "tatsugirinite",
           "tyranitarite",
           "venusaurite",
           "victreebelite"
+        ],
+        "onAfterBoost": [
+          "adrenalineorb"
         ],
         "onAfterSubDamage": [
           "airballoon"
         ],
         "onDamagingHit": [
           "airballoon",
-          "rockyhelmet"
+          "rockyhelmet",
+          "weaknesspolicy"
         ],
         "onStart": [
           "airballoon",
+          "choiceband",
           "choicescarf",
+          "choicespecs",
           "electricseed",
           "grassyseed",
           "metronome",
@@ -2783,6 +2849,12 @@
           "rawstberry",
           "sitrusberry"
         ],
+        "onDisableMove": [
+          "assaultvest"
+        ],
+        "onModifySpD": [
+          "assaultvest"
+        ],
         "onSourceModifyDamage": [
           "babiriberry",
           "chartiberry",
@@ -2831,13 +2903,23 @@
         "onModifyAccuracy": [
           "brightpowder"
         ],
+        "onModifyAtk": [
+          "choiceband",
+          "lightball"
+        ],
         "onModifyMove": [
+          "choiceband",
           "choicescarf",
+          "choicespecs",
           "kingsrock"
         ],
         "onModifySpe": [
           "choicescarf",
           "ironball"
+        ],
+        "onModifySpA": [
+          "choicespecs",
+          "lightball"
         ],
         "onAfterMoveSecondary": [
           "ejectbutton",
@@ -2853,6 +2935,13 @@
           "expertbelt",
           "lifeorb"
         ],
+        "onResidual": [
+          "flameorb",
+          "leftovers",
+          "mirrorherb",
+          "toxicorb",
+          "whiteherb"
+        ],
         "onDamage": [
           "focusband",
           "focussash"
@@ -2864,19 +2953,9 @@
           "leek",
           "scopelens"
         ],
-        "onResidual": [
-          "leftovers",
-          "whiteherb"
-        ],
         "onAfterMoveSecondarySelf": [
           "lifeorb",
           "shellbell"
-        ],
-        "onModifyAtk": [
-          "lightball"
-        ],
-        "onModifySpA": [
-          "lightball"
         ],
         "onAfterSetStatus": [
           "lumberry"
@@ -2894,6 +2973,31 @@
         "condition.onTryMove": [
           "metronome"
         ],
+        "onAnyAfterMega": [
+          "mirrorherb",
+          "whiteherb"
+        ],
+        "onAnyAfterMove": [
+          "mirrorherb",
+          "whiteherb"
+        ],
+        "onAnyAfterTerastallization": [
+          "mirrorherb"
+        ],
+        "onAnySwitchIn": [
+          "mirrorherb",
+          "whiteherb"
+        ],
+        "onEnd": [
+          "mirrorherb"
+        ],
+        "onFoeAfterBoost": [
+          "mirrorherb"
+        ],
+        "onUse": [
+          "mirrorherb",
+          "whiteherb"
+        ],
         "onSourceTryPrimaryHit": [
           "normalgem"
         ],
@@ -2909,18 +3013,6 @@
         ],
         "onTrapPokemon": [
           "shedshell"
-        ],
-        "onAnyAfterMega": [
-          "whiteherb"
-        ],
-        "onAnyAfterMove": [
-          "whiteherb"
-        ],
-        "onAnySwitchIn": [
-          "whiteherb"
-        ],
-        "onUse": [
-          "whiteherb"
         ],
         "onSourceModifyAccuracy": [
           "widelens",
@@ -3256,6 +3348,8 @@
         "coaching",
         "coil",
         "confuseray",
+        "conversion",
+        "conversion2",
         "copycat",
         "corrosivegas",
         "cosmicpower",
@@ -3268,6 +3362,7 @@
         "destinybond",
         "detect",
         "disable",
+        "doodle",
         "doubleteam",
         "dragoncheer",
         "dragondance",
@@ -3476,8 +3571,10 @@
         "lowsweep",
         "luminacrash",
         "lunge",
+        "lusterpurge",
         "matchagotcha",
         "meteormash",
+        "mistball",
         "moonblast",
         "mortalspin",
         "mountaingale",
@@ -3592,6 +3689,7 @@
         "leafstorm",
         "leechseed",
         "lightofruin",
+        "magmastorm",
         "makeitrain",
         "matchagotcha",
         "megahorn",
@@ -3636,6 +3734,7 @@
         "syrupbomb",
         "tailslap",
         "thunder",
+        "thundercage",
         "thunderfang",
         "thunderwave",
         "toxic",
@@ -3689,6 +3788,7 @@
         "ingrain",
         "kingsshield",
         "leechseed",
+        "magmastorm",
         "magnetrise",
         "minimize",
         "noretreat",
@@ -3707,6 +3807,7 @@
         "sweetkiss",
         "taunt",
         "teeterdance",
+        "thundercage",
         "torment",
         "whirlpool",
         "wrap",
@@ -3930,6 +4031,7 @@
         "crosspoison",
         "crunch",
         "crushclaw",
+        "crushgrip",
         "darkestlariat",
         "dig",
         "direclaw",
@@ -4135,6 +4237,7 @@
         "crosspoison",
         "crunch",
         "crushclaw",
+        "crushgrip",
         "darkestlariat",
         "darkpulse",
         "dazzlinggleam",
@@ -4150,6 +4253,7 @@
         "dracometeor",
         "dragonclaw",
         "dragondarts",
+        "dragonenergy",
         "dragonpulse",
         "dragonrush",
         "dragontail",
@@ -4277,8 +4381,10 @@
         "lowsweep",
         "luminacrash",
         "lunge",
+        "lusterpurge",
         "machpunch",
         "magicpowder",
+        "magmastorm",
         "makeitrain",
         "matchagotcha",
         "megahorn",
@@ -4290,6 +4396,7 @@
         "meteorbeam",
         "meteormash",
         "mirrorcoat",
+        "mistball",
         "mistyexplosion",
         "moonblast",
         "mortalspin",
@@ -4304,6 +4411,7 @@
         "nobleroar",
         "nuzzle",
         "octolock",
+        "orderup",
         "outrage",
         "overdrive",
         "overheat",
@@ -4424,6 +4532,7 @@
         "throatchop",
         "thunder",
         "thunderbolt",
+        "thundercage",
         "thunderfang",
         "thunderpunch",
         "thunderwave",
@@ -4533,6 +4642,7 @@
         "crosspoison",
         "crunch",
         "crushclaw",
+        "crushgrip",
         "darkestlariat",
         "darkpulse",
         "dazzlinggleam",
@@ -4548,6 +4658,7 @@
         "dracometeor",
         "dragonclaw",
         "dragondarts",
+        "dragonenergy",
         "dragonpulse",
         "dragonrush",
         "dragontail",
@@ -4672,9 +4783,11 @@
         "lowsweep",
         "luminacrash",
         "lunge",
+        "lusterpurge",
         "machpunch",
         "magicpowder",
         "magicroom",
+        "magmastorm",
         "makeitrain",
         "matchagotcha",
         "meanlook",
@@ -4686,6 +4799,7 @@
         "meteorassault",
         "meteorbeam",
         "meteormash",
+        "mistball",
         "mistyexplosion",
         "moonblast",
         "mortalspin",
@@ -4820,6 +4934,7 @@
         "throatchop",
         "thunder",
         "thunderbolt",
+        "thundercage",
         "thunderfang",
         "thunderpunch",
         "thunderwave",
@@ -4931,6 +5046,8 @@
         "coaching",
         "coil",
         "confuseray",
+        "conversion",
+        "conversion2",
         "corrosivegas",
         "cosmicpower",
         "cottonguard",
@@ -4941,6 +5058,7 @@
         "crosspoison",
         "crunch",
         "crushclaw",
+        "crushgrip",
         "curse",
         "darkestlariat",
         "darkpulse",
@@ -5095,9 +5213,11 @@
         "lowsweep",
         "luminacrash",
         "lunge",
+        "lusterpurge",
         "machpunch",
         "magicpowder",
         "magicroom",
+        "magmastorm",
         "magneticflux",
         "magnetrise",
         "matchagotcha",
@@ -5111,6 +5231,7 @@
         "meteormash",
         "milkdrink",
         "minimize",
+        "mistball",
         "mistyexplosion",
         "mistyterrain",
         "moonblast",
@@ -5323,6 +5444,7 @@
         "charge",
         "clangoroussoul",
         "coil",
+        "conversion",
         "cosmicpower",
         "cottonguard",
         "doubleteam",
@@ -5378,6 +5500,7 @@
         "energyball",
         "focusblast",
         "gyroball",
+        "mistball",
         "pollenpuff",
         "pyroball",
         "rockblast",
@@ -5443,6 +5566,7 @@
         "bugbuzz",
         "clangingscales",
         "coaching",
+        "conversion2",
         "curse",
         "defog",
         "destinybond",
@@ -5982,12 +6106,14 @@
         "clearsmog",
         "closecombat",
         "confuseray",
+        "conversion2",
         "covet",
         "crabhammer",
         "crosschop",
         "crosspoison",
         "crunch",
         "crushclaw",
+        "crushgrip",
         "curse",
         "darkestlariat",
         "decorate",
@@ -6117,8 +6243,10 @@
         "lowsweep",
         "luminacrash",
         "lunge",
+        "lusterpurge",
         "machpunch",
         "magicpowder",
+        "magmastorm",
         "meanlook",
         "megahorn",
         "megakick",
@@ -6127,6 +6255,7 @@
         "meteorassault",
         "meteorbeam",
         "meteormash",
+        "mistball",
         "moonblast",
         "mountaingale",
         "mudshot",
@@ -6138,6 +6267,7 @@
         "nobleroar",
         "nuzzle",
         "octolock",
+        "orderup",
         "overheat",
         "painsplit",
         "partingshot",
@@ -6244,6 +6374,7 @@
         "throatchop",
         "thunder",
         "thunderbolt",
+        "thundercage",
         "thunderfang",
         "thunderpunch",
         "thunderwave",
@@ -6299,6 +6430,7 @@
         "charge",
         "clangoroussoul",
         "coil",
+        "conversion",
         "copycat",
         "cosmicpower",
         "cottonguard",
@@ -6377,6 +6509,7 @@
         "clangingscales",
         "cottonspore",
         "dazzlinggleam",
+        "dragonenergy",
         "electroweb",
         "eruption",
         "heatwave",
@@ -6453,6 +6586,9 @@
         "counter",
         "metalburst",
         "mirrorcoat"
+      ],
+      "adjacentFoe": [
+        "doodle"
       ],
       "allyTeam": [
         "healbell"
@@ -6533,6 +6669,7 @@
         "solidrock",
         "soundproof",
         "stickyhold",
+        "stormdrain",
         "sturdy",
         "suctioncups",
         "sweetveil",
@@ -6545,10 +6682,12 @@
         "voltabsorb",
         "waterabsorb",
         "waterbubble",
+        "waterveil",
         "whitesmoke"
       ],
       "failroleplay": [
         "battlebond",
+        "commander",
         "disguise",
         "embodyaspectcornerstone",
         "embodyaspecthearthflame",
@@ -6567,6 +6706,7 @@
       ],
       "noreceiver": [
         "battlebond",
+        "commander",
         "disguise",
         "embodyaspectcornerstone",
         "embodyaspecthearthflame",
@@ -6585,6 +6725,7 @@
       ],
       "noentrain": [
         "battlebond",
+        "commander",
         "disguise",
         "embodyaspectcornerstone",
         "embodyaspecthearthflame",
@@ -6603,6 +6744,7 @@
       ],
       "notrace": [
         "battlebond",
+        "commander",
         "disguise",
         "embodyaspectcornerstone",
         "embodyaspecthearthflame",
@@ -6621,6 +6763,7 @@
       ],
       "failskillswap": [
         "battlebond",
+        "commander",
         "disguise",
         "embodyaspectcornerstone",
         "embodyaspecthearthflame",
@@ -6659,6 +6802,7 @@
         "abomasite",
         "absolite",
         "absolitez",
+        "adrenalineorb",
         "aerodactylite",
         "aggronite",
         "airballoon",
@@ -6666,6 +6810,7 @@
         "altarianite",
         "ampharosite",
         "aspearberry",
+        "assaultvest",
         "audinite",
         "babiriberry",
         "banettite",
@@ -6690,7 +6835,9 @@
         "chestoberry",
         "chilanberry",
         "chimechite",
+        "choiceband",
         "choicescarf",
+        "choicespecs",
         "chopleberry",
         "clefablite",
         "cobaberry",
@@ -6711,6 +6858,7 @@
         "fairyfeather",
         "falinksite",
         "feraligite",
+        "flameorb",
         "floettite",
         "focusband",
         "focussash",
@@ -6730,6 +6878,7 @@
         "habanberry",
         "hardstone",
         "hawluchanite",
+        "heatranite",
         "heatrock",
         "heracronite",
         "houndoominite",
@@ -6739,6 +6888,8 @@
         "kasibberry",
         "kebiaberry",
         "kingsrock",
+        "latiasite",
+        "latiosite",
         "leek",
         "leftovers",
         "leppaberry",
@@ -6761,6 +6912,7 @@
         "metalcoat",
         "metronome",
         "miracleseed",
+        "mirrorherb",
         "mistyseed",
         "muscleband",
         "mysticwater",
@@ -6810,12 +6962,15 @@
         "steelixite",
         "swampertite",
         "tangaberry",
+        "tatsugirinite",
         "terrainextender",
+        "toxicorb",
         "twistedspoon",
         "tyranitarite",
         "venusaurite",
         "victreebelite",
         "wacanberry",
+        "weaknesspolicy",
         "whiteherb",
         "widelens",
         "wiseglasses",
@@ -6869,9 +7024,12 @@
         "greninjite",
         "gyaradosite",
         "hawluchanite",
+        "heatranite",
         "heracronite",
         "houndoominite",
         "kangaskhanite",
+        "latiasite",
+        "latiosite",
         "lopunnite",
         "lucarionite",
         "lucarionitez",
@@ -6901,6 +7059,7 @@
         "starminite",
         "steelixite",
         "swampertite",
+        "tatsugirinite",
         "tyranitarite",
         "venusaurite",
         "victreebelite"

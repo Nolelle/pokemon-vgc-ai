@@ -45,6 +45,7 @@ from vgc.battle_state_replay import (  # noqa: E402
     _feed_messages,
     _replay_player,
 )
+from vgc.config import FORMAT_ID  # noqa: E402
 from vgc.evaluation import clustered_mean  # noqa: E402
 from vgc.models import PolicyConfig  # noqa: E402
 from vgc.rl.exact_search import (  # noqa: E402
@@ -55,7 +56,7 @@ from vgc.rl.live_mirror import LiveExactMirror  # noqa: E402
 from vgc.search import _select_search_candidates, search_joint_orders  # noqa: E402
 
 MAIN_CHECKOUT = Path("/Users/edmundyu/code/projects/pokemon-vgc-ai")
-FORMAT = "gen9championsvgc2026regmc"
+FORMAT = FORMAT_ID
 THRESHOLDS = (10.0, 50.0, 100.0)
 
 CAVEAT = (

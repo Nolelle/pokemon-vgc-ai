@@ -125,3 +125,81 @@ def test_train_rust_vec_lr_scaling_decay_groups_and_ema_pfsp() -> None:
     for _ in range(200):
         snap.record_game(1.0)
     assert snap.priority < 0.25
+
+
+def test_expand_dex_embeddings_preserves_outputs_and_combat_physics_cues() -> None:
+    """Expanding appended dex IDs is bit-exact for old boards; Reg M-D physics cues match."""
+    torch = pytest.importorskip("torch")
+    from vgc.rl.rust_policy import (
+        RICH_GLOBAL_DIM,
+        RICH_OBS_SIZE,
+        RustFactoredPolicy,
+        champions_dex_sizes,
+        expand_dex_embeddings,
+    )
+
+    base_dex = champions_dex_sizes()
+    smaller_dex = {**base_dex, "abilities": base_dex["abilities"] - 1}
+    torch.manual_seed(7)
+    src = RustFactoredPolicy(width=64, layers=1, dex_sizes=smaller_dex, policy_version=4).eval()
+    dst = expand_dex_embeddings(src, target_dex_sizes=base_dex)
+    assert dst.dex_sizes == base_dex
+
+    obs = torch.zeros((2, RICH_OBS_SIZE), dtype=torch.float32)
+    # Populate valid non-new IDs across slots.
+    for s in range(12):
+        off = s * 95
+        obs[:, off + 0] = float((s % 10) + 1)  # species
+        obs[:, off + 1] = float(src._choiceband_id)
+        obs[:, off + 2] = float(src._guts_id)
+        obs[:, off + 3] = float((s % 2) + 1) if s in (0, 1, 6, 7) else 0.0
+        obs[:, off + 4] = 1.0  # move0
+        obs[:, off + 8] = 1.0  # present
+        obs[:, off + 23:off + 27] = 0.0
+
+    with torch.no_grad():
+        s_enc = src.encode_board(obs)
+        d_enc = dst.encode_board(obs)
+        s_a0 = src.slot0_logits(s_enc)
+        d_a0 = dst.slot0_logits(d_enc)
+        a0 = torch.zeros((2,), dtype=torch.long)
+        s_a1 = src.slot1_logits(s_enc, a0)
+        d_a1 = dst.slot1_logits(d_enc, a0)
+        s_p = src.preview_logits(s_enc)
+        d_p = dst.preview_logits(d_enc)
+        s_v, _ = src.value_from_context(s_enc.context)
+        d_v, _ = dst.value_from_context(d_enc.context)
+    assert torch.allclose(s_a0, d_a0, atol=1e-6)
+    assert torch.allclose(s_a1, d_a1, atol=1e-6)
+    assert torch.allclose(s_p, d_p, atol=1e-6)
+    assert torch.allclose(s_v, d_v, atol=1e-6)
+
+    # Check Reg M-D combat physics multipliers (Choice Band, Choice Specs, Assault Vest, Toxic Boost).
+    mons = torch.zeros((1, 12, 95), dtype=torch.float32)
+    mons[:, :, 8] = 1.0
+    glob = torch.zeros((1, RICH_GLOBAL_DIM), dtype=torch.float32)
+    it = torch.zeros((1, 12), dtype=torch.long)
+    ab = torch.zeros((1, 12), dtype=torch.long)
+    act = torch.zeros((1, 12), dtype=torch.long)
+    act[:, 0] = 1
+    it[:, 0] = dst._choiceband_id
+    it[:, 1] = dst._choicespecs_id
+    it[:, 2] = dst._assaultvest_id
+    ab[:, 3] = dst._toxicboost_id
+    mons[:, 3, 19] = 1.0  # psn
+
+    phys = dst._compute_combat_physics(mons, glob, it, ab, act)
+    assert phys[0, 0, 0].item() == pytest.approx(1.5 / 4.0)
+    assert phys[0, 1, 1].item() == pytest.approx(1.5 / 4.0)
+    assert phys[0, 2, 3].item() == pytest.approx(1.5 / 4.0)
+    assert phys[0, 3, 0].item() == pytest.approx(2.0 / 4.0)
+
+    # Magic Room suppresses Choice Band / Specs / Assault Vest; Neutralizing Gas suppresses Toxic Boost.
+    glob[:, 57] = 1.0
+    ab[:, 6] = dst._neutralizinggas_id
+    act[:, 6] = 1
+    phys_suppressed = dst._compute_combat_physics(mons, glob, it, ab, act)
+    assert phys_suppressed[0, 0, 0].item() == pytest.approx(1.0 / 4.0)
+    assert phys_suppressed[0, 1, 1].item() == pytest.approx(1.0 / 4.0)
+    assert phys_suppressed[0, 2, 3].item() == pytest.approx(1.0 / 4.0)
+    assert phys_suppressed[0, 3, 0].item() == pytest.approx(1.0 / 4.0)

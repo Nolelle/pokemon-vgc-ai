@@ -79,6 +79,7 @@ _EFFECT_ALIASES = {
     },
     **{f"stockpile{n}": "stockpile" for n in (1, 2, 3)},
     **{f"perish{n}": "perishsong" for n in (0, 1, 2, 3)},
+    "commander": "commanding",
 }  # fmt: skip
 # Not volatiles in Showdown: a type change is recorded in the Pokemon's `types`, which the
 # snapshot already carries.
@@ -458,6 +459,7 @@ def snapshot_pokemon(
     recharge_pending: bool | None = None,
     mega_forme_hint: str | None = None,
     selected_in_preview: bool | None = None,
+    commanded: bool = False,
 ) -> PokemonMechanicsState:
     moves = getattr(pokemon, "moves", None) or {}
     move_entries = (
@@ -510,6 +512,20 @@ def snapshot_pokemon(
     )
     if not preparing:
         preparing_target = None
+    effects = _effect_snapshots(
+        getattr(pokemon, "effects", None),
+        counter_kind="elapsed_actions",
+        canonical_volatiles=True,
+    )
+    if (
+        fix_enabled("commander_volatiles")
+        and commanded
+        and not any(effect.id == "commanded" for effect in effects)
+    ):
+        effects = (
+            *effects,
+            EffectSnapshot(id="commanded", turns=0, raw_value=0, counter_kind="elapsed_actions"),
+        )
     return PokemonMechanicsState(
         species_id=species_id,
         base_species_id=base_species_id,
@@ -545,11 +561,7 @@ def snapshot_pokemon(
         boosts=tuple((boost, int(raw_boosts.get(boost, 0))) for boost in BOOST_IDS),
         status=normalize_status(getattr(pokemon, "status", None)),
         status_counter=int(getattr(pokemon, "status_counter", 0) or 0),
-        effects=_effect_snapshots(
-            getattr(pokemon, "effects", None),
-            counter_kind="elapsed_actions",
-            canonical_volatiles=True,
-        ),
+        effects=effects,
         item_id=item,
         item_state=item_state,
         item_known=item_state != "unknown",
@@ -716,6 +728,9 @@ def _side_snapshot(
             mon,
             opponent=opponent,
             selected_in_preview=selected_by_id.get(id(mon)),
+            commanded=any(
+                dozo is mon for _, dozo in (getattr(battle, "_vgc_commander_pairs", None) or ())
+            ),
             revealed_items=revealed_items,
             item_lost_this_stint=(
                 memory.item_lost_this_stint(memory_role, getattr(mon, "species", None))

@@ -146,6 +146,7 @@ class PokemonState:
     # Unburden holder has its Speed doubled (data/abilities.ts unburden). Set only by the
     # state builders when `PolicyConfig.model_unburden` is on; inert for every other ability.
     item_lost: bool = False
+    flash_fire: bool = False
 
     def __post_init__(self) -> None:
         self.item = to_id(self.item) or None
@@ -382,6 +383,7 @@ ITEM_NO_DAMAGE_EFFECT_LISTED = frozenset(
         "redcard", "rockyhelmet", "scopelens", "shedshell", "shellbell", "sitrusberry",
         "smoothrock", "terrainextender", "whiteherb", "widelens", "zoomlens", "aspearberry",
         "cheriberry", "chestoberry", "pechaberry", "rawstberry", "choicescarf", "ironball",
+        "flameorb", "toxicorb", "weaknesspolicy", "adrenalineorb", "mirrorherb",
     }
 )
 
@@ -397,14 +399,15 @@ ABILITY_WHITELIST: frozenset[str] = frozenset(
         "waterbubble", "furcoat", "marvelscale", "grasspelt", "fluffy", "hustle", "blaze",
         "overgrow", "torrent", "swarm", "solarpower", "firemane", "steelworker", "transistor",
         "dragonsmaw", "protean", "libero", "unaware", "friendguard", "steelyspirit", "longreach",
-        "megasol", "scrappy", "infiltrator", "ripen", "levitate",
+        "megasol", "scrappy", "infiltrator", "ripen", "levitate", "toxicboost", "stalwart",
+        "specialorder", "watercompaction", "commander",
     }
 )
 ITEM_WHITELIST: frozenset[str] = frozenset(
     {
         *ITEM_TYPE_BOOST, *ITEM_CATEGORY_BOOST, *ITEM_RESIST_BERRY, "lifeorb", "expertbelt",
-        "lightball", "choicescarf", "normalgem", "airballoon", "ironball",
-        *ITEM_NO_DAMAGE_EFFECT_LISTED,
+        "lightball", "choicescarf", "choiceband", "choicespecs", "assaultvest", "normalgem",
+        "airballoon", "ironball", *ITEM_NO_DAMAGE_EFFECT_LISTED,
     }
 )
 
@@ -759,12 +762,19 @@ def _variable_base_power(
             return base * 2, _TERRAIN_PULSE_TYPE[field.terrain]
         return None
 
-    if move_id in ("waterspout", "eruption"):
+    if move_id in ("waterspout", "eruption", "dragonenergy"):
         # Showdown HP is an integer; the fast search may carry fractional HP after predicted
         # damage, so floor it before the integer-only fixed-point chain.
         hp = int(attacker.hp_or_max())
         max_hp = attacker.max_hp()
         return max(1, (base * hp) // max_hp), None
+    if move_id == "crushgrip":
+        # Showdown crushgrip: Math.floor(Math.floor((120 * (100 * Math.floor(hp * 4096 / maxHP)) + 2048 - 1) / 4096) / 100) || 1
+        hp = int(defender.hp_or_max())
+        max_hp = defender.max_hp()
+        ratio = (hp * 4096) // max_hp
+        bp = ((120 * (100 * ratio) + 2048 - 1) // 4096) // 100
+        return bp or 1, None
 
     if move_id == "electroball":
         user_speed = _effective_speed_for_ratio(attacker)
@@ -1115,6 +1125,12 @@ def damage_range(
         atk_chain.add(5, 8192)
     if attacker.item == "lightball" and attacker.species_data().get("baseSpecies") == "Pikachu":
         atk_chain.add(1, 8192)
+    if is_physical and _has_item(attacker) and attacker.item == "choiceband":
+        atk_chain.add(1, 6144)
+    if not is_physical and _has_item(attacker) and attacker.item == "choicespecs":
+        atk_chain.add(1, 6144)
+    if attacker.flash_fire and move_type == "Fire":
+        atk_chain.add(5, 6144)
     da = defender_ability
     if da == "thickfat" and move_type in ("Fire", "Ice"):
         atk_chain.add(6, 2048)
@@ -1133,6 +1149,8 @@ def damage_range(
         def_chain.add(6, 6144)
     if da == "grasspelt" and field.terrain == "grassy" and defense_stat_id == "def":
         def_chain.add(6, 6144)
+    if defense_stat_id == "spd" and _has_item(defender) and defender.item == "assaultvest":
+        def_chain.add(1, 6144)
     defense_value = def_chain.apply(defense_value)
 
     # --- base power chain ------------------------------------------------------------------------------
@@ -1159,6 +1177,8 @@ def damage_range(
         bp_chain.add(19, 6144)
     if ab == "strongjaw" and flags.get("bite"):
         bp_chain.add(19, 6144)
+    if ab == "toxicboost" and attacker.status in ("psn", "tox") and is_physical:
+        bp_chain.add(19, 8192)
     if ab == "punkrock" and flags.get("sound"):
         bp_chain.add(7, 5325)
     if ab == "steelyspirit" and move_type == "Steel":

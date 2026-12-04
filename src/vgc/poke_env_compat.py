@@ -88,6 +88,7 @@ ALL_FIXES = (
     "gastro_blocks_regenerator",  # a Gastro Acid'd Regenerator holder was healed on switch-out
     "illusion_slot_from_request",  # a request after an Illusion switch-in left our active slot on the disguise
     "illusion_restore_disguise",  # a broken Illusion left the disguise's HP/moves/item on the wrong mon
+    "commander_volatiles",  # Commander dropped Dondozo's commanded state and cleared Tatsugiri at turn end
 )
 _DISABLED: set[str] = {
     name.strip()
@@ -681,8 +682,18 @@ def _on_activate(battle: AbstractBattle, split: list[str]) -> Any:
                 _swapped(battle).add(id(other))
             if hidden_swap and other is not None:
                 _swap_hidden_abilities(battle, mon, other, known_before)
+        if split[3] == "ability: Commander" and other is not None and fix_enabled("commander_volatiles"):
+            pairs = vars(battle).get("_vgc_commander_pairs")
+            if pairs is None:
+                pairs = []
+                battle._vgc_commander_pairs = pairs  # type: ignore[attr-defined]
+            if (mon, other) not in pairs:
+                pairs.append((mon, other))
         if fix_enabled("momentary_activate_effects"):
-            for effect in set(mon.effects) - before - _PERSISTENT_ACTIVATE_EFFECTS:
+            persistent = _PERSISTENT_ACTIVATE_EFFECTS
+            if fix_enabled("commander_volatiles") and hasattr(Effect, "COMMANDER"):
+                persistent = persistent | frozenset({Effect.COMMANDER})
+            for effect in set(mon.effects) - before - persistent:
                 _ephemeral(battle)["turn"].append((mon, effect))
             if fix_enabled("lock_on_two_turns"):
                 # Lock-On / Mind Reader last through the NEXT turn's moves (Showdown duration 2)
@@ -1011,6 +1022,32 @@ def _on_transform(battle: AbstractBattle, split: list[str]) -> Any:
     return after
 
 
+def _reconcile_commander(battle: AbstractBattle) -> None:
+    if not fix_enabled("commander_volatiles"):
+        return
+    pairs = vars(battle).get("_vgc_commander_pairs")
+    if not pairs:
+        return
+    kept: list[tuple[Pokemon, Pokemon]] = []
+    commander_effect = getattr(Effect, "COMMANDER", None)
+    for tatsu, dozo in pairs:
+        if dozo.fainted or not dozo.active:
+            if commander_effect is not None:
+                tatsu._effects.pop(commander_effect, None)
+            continue
+        if tatsu.fainted or not tatsu.active:
+            if commander_effect is not None:
+                tatsu._effects.pop(commander_effect, None)
+        kept.append((tatsu, dozo))
+    battle._vgc_commander_pairs = kept  # type: ignore[attr-defined]
+
+
+def _on_faint(battle: AbstractBattle, split: list[str]) -> Any:
+    if not fix_enabled("commander_volatiles"):
+        return None
+    return lambda: _reconcile_commander(battle)
+
+
 _HANDLERS = {
     "-fieldactivate": _on_fieldactivate,
     "-transform": _on_any_transform,
@@ -1018,6 +1055,7 @@ _HANDLERS = {
     "-item": _on_item,
     "move": _on_move_or_cant,
     "cant": _on_move_or_cant,
+    "faint": _on_faint,
     "switch": lambda battle, split: _prepare_switch(battle, split),
     "drag": lambda battle, split: _prepare_switch(battle, split),
     "detailschange": lambda battle, split: _prepare_forme_change(battle, split),
@@ -1142,8 +1180,19 @@ def _prepare_switch(battle: AbstractBattle, split: list[str]) -> Any:
                 inner_hook()
 
         late_hook = keep_protocol_hp
+    def _with_commander(hook: Any) -> Any:
+        if not fix_enabled("commander_volatiles"):
+            return hook
+
+        def run() -> None:
+            if hook is not None:
+                hook()
+            _reconcile_commander(battle)
+
+        return run
+
     if out_mon is None:
-        return late_hook
+        return _with_commander(late_hook)
     boosts = dict(out_mon._boosts)
     passed = {e: v for e, v in out_mon._effects.items() if e in _BATON_PASS_EFFECTS}
 
@@ -1156,7 +1205,7 @@ def _prepare_switch(battle: AbstractBattle, split: list[str]) -> Any:
         if late_hook is not None:
             late_hook()
 
-    return hand_over
+    return _with_commander(hand_over)
 
 
 # `detailschange` is a permanent forme change (Palafin-Hero, Mimikyu-Busted, Megas);

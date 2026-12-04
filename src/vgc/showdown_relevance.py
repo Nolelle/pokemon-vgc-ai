@@ -3,7 +3,7 @@
 `vgc.showdown_parity` lists every upstream commit that touches a watched path. Public
 Showdown changes those shared files almost daily (`config/formats.ts` for every format
 rotation, `data/aliases.ts` for format nicknames), so a whole-file rule blocks on changes
-that cannot reach a Reg M-C battle. This module clears a commit only when every watched
+that cannot reach a Reg M-D battle. This module clears a commit only when every watched
 file it touches is PROVABLY irrelevant, and fails closed on anything else.
 
 `config/formats.ts` and `data/aliases.ts` are read with the TypeScript parser from the
@@ -21,7 +21,7 @@ template strings and string escapes cannot disguise a change:
   only complete list of what it rejects.
 - `data/aliases.ts`: cleared when the file outside the `Aliases` object is identical and
   every alias whose effective value changed has a string target, and neither key nor old
-  or new target is a Reg M-C species/move/item/ability, our format, or any rule
+  or new target is a Reg M-D species/move/item/ability, our format, or any rule
   (rule and format names resolve through aliases).
 - Every other watched path blocks. For the dex tables (`data/moves.ts` etc.) the reason
   names the changed entries and which of them are in our exported data, so a block says
@@ -359,7 +359,7 @@ def _classify_aliases(
             return True, f"{ALIASES_FILE}: alias {key!r} has a non-string target"
         hit = {to_id(key), to_id(before or ""), to_id(after or "")} & protected
         if hit:
-            return True, f"{ALIASES_FILE}: alias touches Reg M-C or rule id(s) {sorted(hit)}"
+            return True, f"{ALIASES_FILE}: alias touches Reg M-D or rule id(s) {sorted(hit)}"
         touched.append(to_id(key))
     return False, f"{ALIASES_FILE}: unrelated aliases only ({', '.join(touched) or 'none'})"
 
@@ -379,8 +379,8 @@ def _describe_dex_change(
     old_map, new_map = dict(old_entries), dict(new_entries)
     changed = sorted(k for k in old_map.keys() | new_map.keys() if old_map.get(k) != new_map.get(k))
     legal = context.legal[_DEX_TABLES[path]]
-    named = [f"{key} (in Reg M-C)" if key in legal else key for key in changed]
-    named.sort(key=lambda text: "(in Reg M-C)" not in text)
+    named = [f"{key} (in Reg M-D)" if key in legal else key for key in changed]
+    named.sort(key=lambda text: "(in Reg M-D)" not in text)
     shown = ", ".join(named[:_MAX_NAMED_ENTRIES])
     if len(named) > _MAX_NAMED_ENTRIES:
         shown += f", +{len(named) - _MAX_NAMED_ENTRIES} more"

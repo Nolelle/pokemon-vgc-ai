@@ -814,3 +814,43 @@ def test_protect_chain_kept_only_for_an_immediate_instruct_marker() -> None:
         "|turn|2",
     ]
     assert foe(play(broken), "Alcremie").protect_counter == 0
+
+
+def test_commander_tracks_both_volatiles_and_clears_on_faint() -> None:
+    dondozo_tatsugiri = [
+        "|gametype|doubles",
+        "|switch|p1a: Dondozo|Dondozo, L50, M|225/225",
+        "|switch|p1b: Tatsugiri|Tatsugiri, L50, M|143/143",
+        "|switch|p2a: Garchomp|Garchomp, L50, M|183/183",
+        "|switch|p2b: Klefki|Klefki, L50, M|164/164",
+        "|turn|1",
+        "|-activate|p1b: Tatsugiri|ability: Commander|[of] p1a: Dondozo",
+        "|turn|2",
+    ]
+
+    def mon_effects(battle: DoubleBattle, name: str) -> set[str]:
+        snap = snapshot_battle(battle)
+        for mon in snap.our_side.pokemon:
+            if name.lower() in (mon.species_id or ""):
+                return {e.id for e in mon.effects}
+        raise AssertionError(f"missing {name}")
+
+    active = play(dondozo_tatsugiri)
+    assert "commanding" in mon_effects(active, "Tatsugiri")
+    assert "commanded" in mon_effects(active, "Dondozo")
+
+    with without("commander_volatiles"):
+        broken = play(dondozo_tatsugiri)
+        assert "commanded" not in mon_effects(broken, "Dondozo")
+        assert "commander" not in mon_effects(broken, "Tatsugiri")
+        assert "commanding" not in mon_effects(broken, "Tatsugiri")
+
+    # Dondozo fainting ends Commander for both.
+    dozo_faints = play(dondozo_tatsugiri + ["|faint|p1a: Dondozo"])
+    assert "commanded" not in mon_effects(dozo_faints, "Dondozo")
+    assert "commanding" not in mon_effects(dozo_faints, "Tatsugiri")
+
+    # Tatsugiri fainting clears commanding on Tatsugiri while Dondozo stays commanded.
+    tatsu_faints = play(dondozo_tatsugiri + ["|faint|p1b: Tatsugiri"])
+    assert "commanding" not in mon_effects(tatsu_faints, "Tatsugiri")
+    assert "commanded" in mon_effects(tatsu_faints, "Dondozo")

@@ -1,5 +1,5 @@
 diff --git a/crates/pikapro-py/python/pikapro/rl/__init__.py b/crates/pikapro-py/python/pikapro/rl/__init__.py
-index 1428220..70822e1 100644
+index 348006c..f8a6680 100644
 --- a/crates/pikapro-py/python/pikapro/rl/__init__.py
 +++ b/crates/pikapro-py/python/pikapro/rl/__init__.py
 @@ -96,8 +96,8 @@ BUILTIN_POLICIES = ("random", "max_base_power", "simple_heuristics")
@@ -14,10 +14,10 @@ index 1428220..70822e1 100644
  
  #: The columns of :func:`action_table`, by offset.
 diff --git a/crates/pikapro-py/src/python.rs b/crates/pikapro-py/src/python.rs
-index d9ba739..c5057b9 100644
+index 7e75729..2388dea 100644
 --- a/crates/pikapro-py/src/python.rs
 +++ b/crates/pikapro-py/src/python.rs
-@@ -1365,6 +1365,407 @@ impl PyBattle {
+@@ -1375,6 +1375,413 @@ impl PyBattle {
          )
      }
  
@@ -335,6 +335,12 @@ index d9ba739..c5057b9 100644
 +                        if let Some(x) = md.get_item("imprison")? {
 +                            mp.imprison = x.extract().unwrap_or(false);
 +                        }
++                        if let Some(x) = md.get_item("commanded")? {
++                            mp.commanded = x.extract().unwrap_or(false);
++                        }
++                        if let Some(x) = md.get_item("commanding")? {
++                            mp.commanding = x.extract().unwrap_or(false);
++                        }
 +                        if let Some(x) = md.get_item("last_move")?
 +                            && !x.is_none()
 +                        {
@@ -426,7 +432,7 @@ index d9ba739..c5057b9 100644
          let b = &self.game.battle;
          let state = match b.result() {
 diff --git a/crates/pikapro-py/src/rl.rs b/crates/pikapro-py/src/rl.rs
-index eb8254f..1222e1b 100644
+index 1df32ca..cdac196 100644
 --- a/crates/pikapro-py/src/rl.rs
 +++ b/crates/pikapro-py/src/rl.rs
 @@ -16,7 +16,7 @@ use pyo3::types::{PyDict, PyList, PyString};
@@ -1303,7 +1309,7 @@ index 0000000..5b4570d
 +    o[27] = active_count as f32 / 2.0;
 +}
 diff --git a/crates/pikapro-view/src/apply.rs b/crates/pikapro-view/src/apply.rs
-index 1db5ae2..fcb8c50 100644
+index 4695f12..3f40122 100644
 --- a/crates/pikapro-view/src/apply.rs
 +++ b/crates/pikapro-view/src/apply.rs
 @@ -78,6 +78,7 @@ const NO_BATON_PASS: u64 = V::ENCORE
@@ -1324,7 +1330,7 @@ index 1db5ae2..fcb8c50 100644
                  // Only an item used up can be announced as received after
                  // it (`item_show`); a transfer's `-enditem` is not that. The
                  // victim's `-enditem` of Thief comes between the thief's
-@@ -3425,6 +3429,7 @@ impl PublicTracker {
+@@ -3429,6 +3433,7 @@ impl PublicTracker {
          }
          if let Some(av) = self.active_mut(holder) {
              av.ability_changed = true;
@@ -1332,7 +1338,7 @@ index 1db5ae2..fcb8c50 100644
          }
      }
  
-@@ -3635,6 +3640,9 @@ impl PublicTracker {
+@@ -3639,6 +3644,9 @@ impl PublicTracker {
          // `-item`: it holds `item` now, whatever it held before.
          if !used && let Some(mon) = self.mon_mut(actor) {
              mon.item = ItemState::Known(item);
@@ -1342,7 +1348,7 @@ index 1db5ae2..fcb8c50 100644
          }
          let Some(cause) = cause else { return };
          match cause.effect {
-@@ -3646,6 +3654,9 @@ impl PublicTracker {
+@@ -3650,6 +3658,9 @@ impl PublicTracker {
                      && let Some(mon) = self.mon_mut(of)
                  {
                      mon.item = ItemState::Gone { item: Some(item), how: ItemLoss::Stolen };
@@ -1352,7 +1358,7 @@ index 1db5ae2..fcb8c50 100644
                  }
              }
              EffectName::Move(moves::THIEF | moves::COVET) => {
-@@ -3653,6 +3664,9 @@ impl PublicTracker {
+@@ -3657,6 +3668,9 @@ impl PublicTracker {
                      && let Some(mon) = self.mon_mut(of)
                  {
                      mon.item = ItemState::Gone { item: Some(item), how: ItemLoss::Stolen };
@@ -1362,7 +1368,7 @@ index 1db5ae2..fcb8c50 100644
                  }
              }
              EffectName::Move(_) | EffectName::Item(_) => {}
-@@ -3682,6 +3696,9 @@ impl PublicTracker {
+@@ -3691,6 +3705,9 @@ impl PublicTracker {
                          && !matches!(mon.item, ItemState::Gone { .. })
                      {
                          mon.item = ItemState::Gone { item: Some(item), how: ItemLoss::Eaten };
@@ -1373,7 +1379,7 @@ index 1db5ae2..fcb8c50 100644
                  } else {
                      self.reveal_item(actor, item);
 diff --git a/crates/pikapro-view/src/side.rs b/crates/pikapro-view/src/side.rs
-index b6454ec..0ca511e 100644
+index 74dabba..11fae03 100644
 --- a/crates/pikapro-view/src/side.rs
 +++ b/crates/pikapro-view/src/side.rs
 @@ -120,8 +120,10 @@ impl PublicVolatiles {
@@ -1402,7 +1408,7 @@ index ee52c2c..70958a4 100644
          // each side's would be copied out of `legal_actions` and again into
          // place).
 diff --git a/crates/pikapro/src/lib.rs b/crates/pikapro/src/lib.rs
-index c03b119..f95433f 100644
+index 36e3a45..0d79d67 100644
 --- a/crates/pikapro/src/lib.rs
 +++ b/crates/pikapro/src/lib.rs
 @@ -95,6 +95,7 @@ pub mod choice;
@@ -1415,10 +1421,10 @@ index c03b119..f95433f 100644
  pub mod result;
 diff --git a/crates/pikapro/src/patch.rs b/crates/pikapro/src/patch.rs
 new file mode 100644
-index 0000000..050ffe1
+index 0000000..802ec3f
 --- /dev/null
 +++ b/crates/pikapro/src/patch.rs
-@@ -0,0 +1,570 @@
+@@ -0,0 +1,602 @@
 +//! Direct public-state patching for fast search roots (`Battle::patch_public`).
 +//!
 +//! Lets a search mirror start a `Battle` with our known team and a hypothesized
@@ -1486,6 +1492,10 @@ index 0000000..050ffe1
 +    pub flash_fire: bool,
 +    /// Imprison active.
 +    pub imprison: bool,
++    /// Commander `commanded` active (Dondozo with a Tatsugiri inside).
++    pub commanded: bool,
++    /// Commander `commanding` active (Tatsugiri inside a Dondozo).
++    pub commanding: bool,
 +    /// Last move used by this Pokémon (for Encore/Disable/Torment).
 +    pub last_move: Option<MoveId>,
 +    /// Perish Song remaining turns (`3..=1`, `0` = none).
@@ -1757,6 +1767,12 @@ index 0000000..050ffe1
 +                    if mp.imprison {
 +                        mon.volatiles.set(Volatiles::IMPRISON);
 +                    }
++                    if mp.commanded {
++                        mon.volatiles.set(Volatiles::COMMANDED);
++                    }
++                    if mp.commanding {
++                        mon.volatiles.set(Volatiles::COMMANDING);
++                    }
 +                    if mp.perish_turns > 0 {
 +                        mon.volatiles.set(Volatiles::PERISH_SONG);
 +                        mon.volatile_counters.perish_song = mp.perish_turns;
@@ -1880,6 +1896,28 @@ index 0000000..050ffe1
 +            }
 +            side.active = active_slots;
 +
++            // Link `commanded` Dondozo to its active `commanding` Tatsugiri partner.
++            let mut commanding_id: Option<u8> = None;
++            for slot in 0..MAX_ACTIVE {
++                if let Some(pos) = side.active[slot] {
++                    let m = &side.team[pos as usize];
++                    if m.volatiles.has(Volatiles::COMMANDING) && !m.is_fainted() {
++                        commanding_id = Some(m.id);
++                        break;
++                    }
++                }
++            }
++            if let Some(tid) = commanding_id {
++                for slot in 0..MAX_ACTIVE {
++                    if let Some(pos) = side.active[slot] {
++                        let m = &mut side.team[pos as usize];
++                        if m.volatiles.has(Volatiles::COMMANDED) {
++                            m.volatile_counters.commanded_by = Some(tid);
++                        }
++                    }
++                }
++            }
++
 +            // Reset counters for benched Pokémon; set switch_flag for force_switch slots.
 +            for (idx, mon) in side.team.iter_mut().enumerate() {
 +                let is_active = side.active.contains(&Some(idx as u8));
@@ -1989,8 +2027,103 @@ index 0000000..050ffe1
 +        self.refresh_legal();
 +    }
 +}
+diff --git a/crates/pikapro/src/resolve/abilities/reactive.rs b/crates/pikapro/src/resolve/abilities/reactive.rs
+index 9d5a9f7..45db2d4 100644
+--- a/crates/pikapro/src/resolve/abilities/reactive.rs
++++ b/crates/pikapro/src/resolve/abilities/reactive.rs
+@@ -197,15 +197,17 @@ pub(crate) const fn volatile_events(flag: u128) -> u128 {
+ 
+ /// `flashfire`: the holder's Fire moves get 1.5x, while it still has
+ /// Flash Fire (`attacker.hasAbility('flashfire')`). The Champions mod's
+-/// also while it is a Mega (`|| attacker.species.isMega`), which keeps the
+-/// volatile when it Mega Evolves.
++/// `condition` drops the ability check so the boost persists across Mega
++/// Evolution and ability changes.
+ fn flash_fire_modify(battle: &mut Battle, ev: &mut EventCtx<'_>, h: &Handler) -> Option<Relay> {
+     let Holder::Pokemon(pos) = h.holder else { return None };
+     let fire = ev.move_data().is_some_and(|d| d.ty == pikapro_data::Type::Fire);
+     if !fire {
+         return None;
+     }
+-    let champions_mega = battle.format.mechanics == Mechanics::Champions
+-        && battle.state.at(pos).is_some_and(|m| crate::resolve::mega::is_mega(battle, m));
+-    if super::has_ability(battle, pos, a::FLASH_FIRE) || champions_mega { ev.chain_modify(3, 2) } else { None }
++    if battle.format.mechanics == Mechanics::Champions || super::has_ability(battle, pos, a::FLASH_FIRE) {
++        ev.chain_modify(3, 2)
++    } else {
++        None
++    }
+ }
+diff --git a/crates/pikapro/src/resolve/abilities/reactive/immunity.rs b/crates/pikapro/src/resolve/abilities/reactive/immunity.rs
+index b11cd8b..f6d702f 100644
+--- a/crates/pikapro/src/resolve/abilities/reactive/immunity.rs
++++ b/crates/pikapro/src/resolve/abilities/reactive/immunity.rs
+@@ -63,13 +63,10 @@ pub(super) fn try_hit(
+             // `move.accuracy = true`.
+             battle.move_state.accuracy_true = true;
+             // `addVolatile('flashfire')`: `-start|<holder>|ability: Flash
+-            // Fire` (the Champions mod's condition has no `onStart`: no
+-            // line); already up, `-immune`.
++            // Fire` (Champions inherits `condition.onStart`); already up,
++            // `-immune`.
+             let effect = Effect::Ability(ability);
+             if events::add_volatile_flag(battle, holder, Volatiles::FLASH_FIRE, "flashfire", Some(source), effect) {
+-                if battle.format.mechanics == Mechanics::Champions {
+-                    return Some(Relay::Null);
+-                }
+                 let actor = actor(battle, holder);
+                 battle.emit(BattleEvent::EffectStartEnd {
+                     actor,
+@@ -368,20 +365,14 @@ pub(super) fn redirect_target(
+ }
+ 
+ /// Flash Fire's `onEnd`: `removeVolatile('flashfire')` (`-end|<holder>|ability:
+-/// Flash Fire|[silent]`). The Champions mod's keeps it on a Mega (`if
+-/// (!pokemon.species.isMega)`): Mega Evolution, which changes the species
+-/// before the ability, doesn't end the boost.
++/// Flash Fire|[silent]`). The Champions mod sets `onEnd: undefined`, so the
++/// boost stays even if the holder loses Flash Fire.
+ pub(super) fn flash_fire_end(battle: &mut Battle, holder: Position) -> Option<Relay> {
+-    if battle.format.mechanics == Mechanics::Champions
+-        && battle.state.at(holder).is_some_and(|m| crate::resolve::mega::is_mega(battle, m))
+-    {
++    if battle.format.mechanics == Mechanics::Champions {
+         return None;
+     }
+-    // `removeVolatile` does nothing without HP. The Champions mod's
+-    // condition has no `onEnd`: no line.
+-    if events::remove_volatile_flag(battle, holder, Volatiles::FLASH_FIRE)
+-        && battle.format.mechanics != Mechanics::Champions
+-    {
++    // `removeVolatile` does nothing without HP.
++    if events::remove_volatile_flag(battle, holder, Volatiles::FLASH_FIRE) {
+         let actor = actor(battle, holder);
+         battle.emit(BattleEvent::EffectStartEnd {
+             actor,
+diff --git a/crates/pikapro/src/resolve/abilities/switchin.rs b/crates/pikapro/src/resolve/abilities/switchin.rs
+index 534335a..6eac654 100644
+--- a/crates/pikapro/src/resolve/abilities/switchin.rs
++++ b/crates/pikapro/src/resolve/abilities/switchin.rs
+@@ -405,9 +405,16 @@ pub(crate) fn order_up(battle: &mut Battle, user: Position) {
+         return;
+     }
+     let side = battle.state.side(user.side);
+-    let Some(tatsugiri) = m.volatile_counters.commanded_by.and_then(|id| side.team.iter().find(|t| t.id == id)) else {
++    let Some((t_idx, tatsugiri)) = m
++        .volatile_counters
++        .commanded_by
++        .and_then(|id| side.team.iter().enumerate().find(|(_, t)| t.id == id))
++    else {
+         return;
+     };
++    if battle.format.mechanics == Mechanics::Champions && (!side.is_active(t_idx as u8) || tatsugiri.is_fainted()) {
++        return;
++    }
+     let base = tatsugiri.base_species;
+     if battle.format.dex.species(base).base_species != species::TATSUGIRI {
+         return;
 diff --git a/crates/pikapro/src/resolve/mod.rs b/crates/pikapro/src/resolve/mod.rs
-index fa181f5..1dfd03b 100644
+index 5b821c7..1664135 100644
 --- a/crates/pikapro/src/resolve/mod.rs
 +++ b/crates/pikapro/src/resolve/mod.rs
 @@ -37,7 +37,7 @@ mod secondaries;
@@ -2011,3 +2144,31 @@ index fa181f5..1dfd03b 100644
  pub(crate) use volatiles::{request_shows_usable, request_shows_usable_moves};
  // `LegalActions::check` takes what `chooseMove` does.
  pub(crate) use targeting::valid_target_loc_in;
+diff --git a/crates/pikapro/src/resolve/order.rs b/crates/pikapro/src/resolve/order.rs
+index 7c72550..48b9763 100644
+--- a/crates/pikapro/src/resolve/order.rs
++++ b/crates/pikapro/src/resolve/order.rs
+@@ -1414,19 +1414,14 @@ pub(crate) struct Passed {
+ 
+ /// The outgoing Pokémon's stat stages and copyable volatiles, if it leaves
+ /// through Baton Pass (`from` is the move that switched it out).
+-/// The Champions mod's `flashfire` condition replaces Scarlet/Violet's
+-/// whole (`condition: {onModifyAtk, onModifySpA}`), so it isn't `noCopy`:
+-/// a Mega keeps it through Baton Pass.
+-pub(crate) fn passed_volatiles(mon: &PokemonState, from: Option<MoveId>, mechanics: Mechanics) -> Option<Passed> {
++/// The Champions mod's `flashfire` condition uses `inherit: true`, so it
++/// keeps `noCopy: true` and is not passed by Baton Pass.
++pub(crate) fn passed_volatiles(mon: &PokemonState, from: Option<MoveId>, _mechanics: Mechanics) -> Option<Passed> {
+     if from != Some(ids::BATON_PASS) {
+         return None;
+     }
+     let mut volatiles = mon.volatiles;
+-    let no_copy = match mechanics {
+-        Mechanics::Champions => NO_COPY & !Volatiles::FLASH_FIRE,
+-        _ => NO_COPY,
+-    };
+-    volatiles.clear(no_copy);
++    volatiles.clear(NO_COPY);
+     Some(Passed {
+         boosts: mon.boosts,
+         volatiles,
