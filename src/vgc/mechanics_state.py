@@ -534,6 +534,7 @@ def snapshot_pokemon(
             *effects,
             EffectSnapshot(id="commanded", turns=0, raw_value=0, counter_kind="elapsed_actions"),
         )
+    is_commanding = any(effect.id in ("commanding", "commander") for effect in effects)
     return PokemonMechanicsState(
         species_id=species_id,
         base_species_id=base_species_id,
@@ -588,8 +589,12 @@ def snapshot_pokemon(
                         key,
                         move,
                         unavailable=(
-                            available_move_ids is not None
-                            and to_id(key) not in set(available_move_ids)
+                            False
+                            if is_commanding
+                            else (
+                                available_move_ids is not None
+                                and to_id(key) not in set(available_move_ids)
+                            )
                         ),
                         champions_pp=champions_pp,
                         request_pp=request_pp,

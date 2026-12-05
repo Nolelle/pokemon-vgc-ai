@@ -915,3 +915,72 @@ def test_costar_reveals_receiver_and_slowstart_not_in_volatiles() -> None:
     assert foe_flamigo.ability_id == "costar"
     assert foe_snorlax.ability_id != "costar"
     assert dict(foe_flamigo.boosts)["atk"] == 2
+
+
+def test_commanding_tatsugiri_moves_are_not_marked_disabled() -> None:
+    battle = play(
+        [
+            "|gametype|doubles",
+            "|switch|p1a: Dondozo|Dondozo, L50, M|225/225",
+            "|switch|p1b: Tatsugiri|Tatsugiri, L50, F|143/143",
+            "|switch|p2a: Garchomp|Garchomp, L50, M|183/183",
+            "|switch|p2b: Klefki|Klefki, L50, M|164/164",
+            "|turn|1",
+            "|-activate|p1b: Tatsugiri|ability: Commander|[of] p1a: Dondozo",
+        ]
+    )
+    battle.parse_request(
+        {
+            "active": [
+                {
+                    "moves": [
+                        {"move": "Order Up", "id": "orderup", "pp": 16, "maxpp": 16, "target": "normal", "disabled": False}
+                    ]
+                },
+                {
+                    "moves": [
+                        {"move": "Draco Meteor", "id": "dracometeor", "pp": 8, "maxpp": 8, "target": "normal", "disabled": False},
+                        {"move": "Muddy Water", "id": "muddywater", "pp": 16, "maxpp": 16, "target": "allAdjacentFoes", "disabled": False},
+                    ]
+                },
+            ],
+            "side": {
+                "name": "p1",
+                "id": "p1",
+                "pokemon": [
+                    {
+                        "ident": "p1: Dondozo",
+                        "details": "Dondozo, L50, M",
+                        "condition": "225/225",
+                        "active": True,
+                        "stats": {"atk": 140, "def": 150, "spa": 70, "spd": 90, "spe": 55},
+                        "moves": ["orderup"],
+                        "baseAbility": "unaware",
+                        "item": "leftovers",
+                        "pokeball": "pokeball",
+                        "ability": "unaware",
+                        "commanding": False,
+                        "reviving": False,
+                    },
+                    {
+                        "ident": "p1: Tatsugiri",
+                        "details": "Tatsugiri, L50, F",
+                        "condition": "143/143",
+                        "active": True,
+                        "stats": {"atk": 60, "def": 90, "spa": 165, "spd": 120, "spe": 145},
+                        "moves": ["dracometeor", "muddywater"],
+                        "baseAbility": "commander",
+                        "item": "tatsugirinite",
+                        "pokeball": "pokeball",
+                        "ability": "commander",
+                        "commanding": True,
+                        "reviving": False,
+                    },
+                ],
+            },
+        }
+    )
+    snap = snapshot_battle(battle)
+    own_tatsu = next(m for m in snap.our_side.pokemon if "tatsugiri" in m.species_id)
+    assert own_tatsu.moves
+    assert all(not mv.disabled for mv in own_tatsu.moves)
