@@ -35,10 +35,11 @@ import numpy as np
 import pikapro
 
 from vgc.battle_memory import BattleMemory
-from vgc.config import REPO_ROOT
+from vgc.config import FORMAT_ID, REPO_ROOT
 from vgc.damage import to_id
 from vgc.mechanics_state import snapshot_battle
 from vgc.models import PolicyConfig
+from vgc.node import find_node
 from vgc.rl.env import DirectBattle
 from vgc.rl.live_mirror import _team_preview_order, mirror_side
 from vgc.rl.replica_engine import ReplicaRustWorker
@@ -305,13 +306,20 @@ def _compare_public_obs(
 
 
 def _random_teams(count: int, seed: int) -> list[str]:
-    """Random Reg M-C-legal teams from `tools/fuzz_random_teams.mjs` (Showdown-validated)."""
+    """Random Reg M-D-legal teams from `tools/fuzz_random_teams.mjs` (Showdown-validated)."""
     import subprocess
 
     from vgc.config import SHOWDOWN_REPO
 
     out = subprocess.run(
-        ["node", str(REPO_ROOT / "tools" / "fuzz_random_teams.mjs"), str(SHOWDOWN_REPO), str(count), str(seed)],
+        [
+            find_node(),
+            str(REPO_ROOT / "tools" / "fuzz_random_teams.mjs"),
+            str(SHOWDOWN_REPO),
+            str(count),
+            str(seed),
+            FORMAT_ID,
+        ],
         check=True,
         capture_output=True,
         text=True,
