@@ -39,11 +39,12 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vgc.actions import describe_order  # noqa: E402
 from vgc.battle_state_replay import _feed_messages, _replay_player  # noqa: E402
+from vgc.config import FORMAT_ID  # noqa: E402
 from vgc.exact_judge import ExactJudge  # noqa: E402
 from vgc.principles import SELF_PROTECT_MOVES, WIDE_DEFENSE_MOVES  # noqa: E402
 
 MAIN_CHECKOUT = Path("/Users/edmundyu/code/projects/pokemon-vgc-ai")
-FORMAT = "gen9championsvgc2026regmc"
+FORMAT = FORMAT_ID
 PROTECT_FAMILY = SELF_PROTECT_MOVES | WIDE_DEFENSE_MOVES
 
 ARMS: dict[str, dict] = {

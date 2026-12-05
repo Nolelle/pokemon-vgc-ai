@@ -192,7 +192,9 @@ class TeamBuilder:
                 options = [i for i in self.good_items if i not in used_items]
                 item = rng.choice(options)
             used_items.add(to_id(item))
-            abilities = [to_id(a) for a in spec["abilities"].values()]
+            abilities = [
+                to_id(a) for slot, a in spec["abilities"].items() if slot != "S"
+            ] or [to_id(a) for a in spec["abilities"].values()]
             ability = rng.choice(abilities)
             name = spec["name"]
             evs = ["", "", "", "", "", ""]
@@ -1624,8 +1626,8 @@ CLASSIFICATION: list[tuple[str, str, str]] = [
      "Disable target / Heal Block turns / Stockpile defence tracking"),
     (r"bookkeeping:maybe_trapped|request:request\.active\.maybeTrapped", "hidden",
      "hidden-trap flags only exist for a foe that might have a trapping ability"),
-    (r"^oracle_state/public:(species|types|stored_stats|move_slots\.ids)", "gap",
-     "Transform copies / Forecast & Flower Gift formes are not carried"),
+    (r"^oracle_state/public:(species|base_species|types|stored_stats|move_slots\.ids)", "gap",
+     "Transform copies / Forecast & Flower Gift / unrevealed Battle Bond formes are not carried"),
     (r"legality:mirror_invalid:struggle", "gap",
      "PP drifts by one in either direction (Pressure, Spite, Sleep Talk), so Struggle differs"),
     (r"legality:mirror_invalid:(no_such_move|needs_target)", "gap",
@@ -1634,6 +1636,8 @@ CLASSIFICATION: list[tuple[str, str, str]] = [
      "Choice lock kept after the item changed hands / weight after Transform"),
     (r"^oracle_step/protocol:-ability", "gap", "Trace copies a foe ability the rebuild guesses"),
     (r"^oracle_state/oracle_hidden:hp", "gap", "foe absolute HP after Substitute / Transform"),
+    (r"^oracle_step/protocol:drag@(whirlwind|roar|dragontail|circlethrow)$", "gap",
+     "phazing randomly samples the target's bench, whose order differs in a rebuilt mirror"),
     (r"^oracle_step_gap/", "gap", "downstream of a documented gap in the root state"),
 ]
 

@@ -1694,6 +1694,7 @@ def test_rust_search_player_falls_back_to_policy_when_no_search_wire_is_legal(tm
     import sys
 
     from vgc.actions import enumerate_joint_orders
+    from vgc.config import FORMAT_ID
     from vgc.models import PolicyConfig
     from vgc.rl.replica_search import ReplicaSearchResult
 
@@ -1721,7 +1722,7 @@ def test_rust_search_player_falls_back_to_policy_when_no_search_wire_is_legal(tm
         session_id="unit",
         config=PolicyConfig(),
         team=team,
-        battle_format="gen9championsvgc2026regmc",
+        battle_format=FORMAT_ID,
         start_listening=False,
     )
     tag = "fallback-unit"

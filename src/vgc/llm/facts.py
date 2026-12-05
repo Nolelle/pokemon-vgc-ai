@@ -45,7 +45,7 @@ PLANS_DIR = REPO_ROOT / "teams" / "owner" / "plans"
 _FIXED_ATTR = "_vgc_llm_fixed_text"
 
 RULES_DIGEST = """\
-You advise a Pokemon Showdown bot playing gen9championsvgc2026regmc (Champions VGC, Reg M-C): \
+You advise a Pokemon Showdown bot playing gen9championsvgc2026regmd (Champions VGC, Reg M-D): \
 doubles, bring 6 pick 4, level 50, best of one.
 - Stats use Stat Points (max 32 per stat, 66 total), not EVs. Items and moves differ from \
 normal VGC: only the items and moves shown in this packet are real here.

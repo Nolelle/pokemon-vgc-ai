@@ -1,7 +1,7 @@
 # pokemon-vgc-ai
 
-Pokemon Showdown VGC bot for `gen9championsvgc2026regmc` -- "[Gen 9 Champions] VGC 2026
-Reg M-C": doubles, bring-6-pick-4, level 50, Megas allowed. The format offers mutual-
+Pokemon Showdown VGC bot for `gen9championsvgc2026regmd` -- "[Gen 9 Champions] VGC 2026
+Reg M-D": doubles, bring-6-pick-4, level 50, Megas allowed. The format offers mutual-
 consent Open Team Sheets, but the bot rejects them and assumes no opponent sheet on the
 Bo1 ladder. Backed by the local Showdown checkout's `champions` mod, not vanilla gen9.
 
@@ -9,11 +9,12 @@ Bo1 ladder. Backed by the local Showdown checkout's `champions` mod, not vanilla
 mechanics, closed experiments, commands). When this file and CLAUDE.md disagree,
 CLAUDE.md wins. Human overview: [README.md](README.md).
 
-The live format id is `vgc.config.FORMAT_ID`. Champions data was re-exported for M-C on
-2026-09-09 (390 species/formes, 166 items, 509 moves, 222 abilities). Public M-C replays
-are still scarce; keep the M-B replay tree and fold new rated M-C games in incrementally.
-Do not rebuild usage priors from the small M-C snapshot. Goal: 1700+ Elo on the public
-M-C ladder; offline checks do not establish that.
+The live format id is `vgc.config.FORMAT_ID`. Champions v1.3.0 data was exported for M-D
+from Showdown `1164705e041c5ee8dc1954ae140e2888f288f101` (422 legal species/formes,
+178 items, 520 moves, 234 abilities). Public M-D replays and chaos stats are still scarce;
+keep the M-B/M-C replay trees (`gen9championsvgc2026regmc-1760.json` fallback) and fold new
+rated M-D games in incrementally. Goal: 1700+ Elo on the public M-D ladder; offline
+checks do not establish that.
 
 ## Testing and iteration preference (2026-09-07)
 
@@ -37,7 +38,7 @@ This preference does not require deleting existing tests or relaxing release cri
   `python`. Training code needs `uv sync --extra train` (installs `torch`).
 - `src/vgc/` is a proper src-layout package, importable as `vgc` -- not `src.vgc`.
 - **ALL game data must come from `data/champions/*.json`.** Stat Points, not EVs.
-  Validate teams with `validate-team gen9championsvgc2026regmc`.
+  Validate teams with `validate-team gen9championsvgc2026regmd`.
 - `PolicyConfig` (`vgc/models.py`) is the single frozen-dataclass gate for behavior
   changes. Heuristic weights are frozen as of 2026-08-12.
 - `VgcPlayer.decide()` / `decide_teampreview()` are the only methods subclasses should

@@ -239,6 +239,8 @@ def _side_patch_from_snapshot(
             "unburden": bool(m.get("item_lost_this_stint")) or "unburden" in effects,
             "flash_fire": "flashfire" in effects,
             "imprison": "imprison" in effects,
+            "commanded": "commanded" in effects,
+            "commanding": "commanding" in effects or "commander" in effects,
         }
         if last_move:
             entry["last_move"] = last_move

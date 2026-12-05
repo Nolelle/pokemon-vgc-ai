@@ -176,7 +176,12 @@ def usage_weights() -> dict[str, dict[str, float]]:
             for key, kind in (("moves", "move"), ("abilities", "ability"), ("items", "item")):
                 for entry, count in (data.get(key) or {}).items():
                     out[kind][entry] = out[kind].get(entry, 0.0) + float(count)
-    chaos_path = DATA_DIR.parent / "usage" / "gen9championsvgc2026regmc-1760.json"
+    from vgc.config import FORMAT_ID
+
+    usage_dir = DATA_DIR.parent / "usage"
+    chaos_path = usage_dir / f"{FORMAT_ID}-1760.json"
+    if not chaos_path.exists():
+        chaos_path = usage_dir / "gen9championsvgc2026regmc-1760.json"
     if chaos_path.exists():
         with chaos_path.open() as file:
             chaos = json.load(file)["data"]

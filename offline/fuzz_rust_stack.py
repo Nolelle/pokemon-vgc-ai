@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Fuzz the live `rust-search` ladder stack against the real Showdown engine.
 
-Each battle pairs two teams (random Reg M-C-legal teams from
+Each battle pairs two teams (random Reg M-D-legal teams from
 `tools/fuzz_random_teams.mjs`, mixed with `teams/mc_ladder_*`) inside a Showdown
 `SimWorker` (ground truth, exactly the protocol a ladder client receives). Each seat is
 the REAL `RustLadderPlayer` built by `ladder/run_ladder.py::_make_session_player`
@@ -38,7 +38,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from vgc.config import REPO_ROOT, SHOWDOWN_REPO
+from vgc.config import FORMAT_ID, REPO_ROOT, SHOWDOWN_REPO
+from vgc.node import find_node
 
 LADDER_TEAMS = sorted((REPO_ROOT / "teams").glob("mc_ladder_*.packed.txt"))
 USERNAMES = ("p1", "p2", "Fuzz Bot A", "laplaceTheorems", "x y-z.", "Ally Two")
@@ -46,7 +47,14 @@ USERNAMES = ("p1", "p2", "Fuzz Bot A", "laplaceTheorems", "x y-z.", "Ally Two")
 
 def random_teams(count: int, seed: int) -> list[str]:
     out = subprocess.run(
-        ["node", str(REPO_ROOT / "tools" / "fuzz_random_teams.mjs"), str(SHOWDOWN_REPO), str(count), str(seed)],
+        [
+            find_node(),
+            str(REPO_ROOT / "tools" / "fuzz_random_teams.mjs"),
+            str(SHOWDOWN_REPO),
+            str(count),
+            str(seed),
+            FORMAT_ID,
+        ],
         check=True,
         capture_output=True,
         text=True,

@@ -1,4 +1,4 @@
-// Generate random Reg M-C-legal teams for fuzzing, validated by Showdown's own validator.
+// Generate random Reg M-D-legal teams for fuzzing, validated by Showdown's own validator.
 //
 //   node tools/fuzz_random_teams.mjs <showdown_repo> <count> <seed> [format]
 //
@@ -15,7 +15,7 @@ const [, , repo, countArg, seedArg, formatArg] = process.argv;
 const require = createRequire(import.meta.url);
 const sim = require(path.join(path.resolve(repo), 'dist', 'sim'));
 const { Dex, TeamValidator, Teams } = sim;
-const format = formatArg || 'gen9championsvgc2026regmc';
+const format = formatArg || 'gen9championsvgc2026regmd';
 const validator = TeamValidator.get(format);
 const dex = Dex.forFormat(Dex.formats.get(format));
 
@@ -71,7 +71,9 @@ function randomSpread() {
 function randomSet(usedItems) {
   for (let attempt = 0; attempt < 60; attempt++) {
     const species = pick(allSpecies);
-    const abilities = Object.values(species.abilities).filter(Boolean);
+    const abilities = Object.entries(species.abilities)
+      .filter(([slot, ab]) => slot !== 'S' && Boolean(ab))
+      .map(([, ab]) => ab);
     const moves = learnable(species);
     if (!moves.length) continue;
     const chosen = shuffle(moves).slice(0, 4);

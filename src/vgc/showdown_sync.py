@@ -38,7 +38,7 @@ from pathlib import Path
 
 from vgc.action_gate import action_readiness
 from vgc.battle_state_gate import battle_state_readiness
-from vgc.config import DATA_DIR, REPO_ROOT, SHOWDOWN_REPO
+from vgc.config import DATA_DIR, FORMAT_ID, REPO_ROOT, SHOWDOWN_REPO
 from vgc.mechanics_gate import mechanics_readiness
 from vgc.node import find_node
 from vgc.showdown_parity import (
@@ -206,12 +206,12 @@ def _refresh_data(
     log("data: re-exporting data/champions")
     _run(
         [node, str(repo_root / "tools/export_champions_data.mjs"), str(showdown_repo),
-         str(data_dir)],
+         str(data_dir), FORMAT_ID],
         repo_root,
     )
     _run(
         [node, str(repo_root / "tools/export_mechanics_catalog.mjs"), str(showdown_repo),
-         str(catalog_path)],
+         str(catalog_path), FORMAT_ID],
         repo_root,
     )
     changes = catalog_changes(old_catalog, json.loads(catalog_path.read_text()))

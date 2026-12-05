@@ -79,12 +79,21 @@ _EFFECT_ALIASES = {
     },
     **{f"stockpile{n}": "stockpile" for n in (1, 2, 3)},
     **{f"perish{n}": "perishsong" for n in (0, 1, 2, 3)},
+    "commander": "commanding",
 }  # fmt: skip
 # Not volatiles in Showdown: a type change is recorded in the Pokemon's `types`, which the
 # snapshot already carries.
 # (Future Sight lives in a slot condition; Supreme Overlord's count lives in the ability state.)
 _NON_VOLATILE_EFFECTS = frozenset(
-    {"typechange", "typeadd", "futuresight", "doomdesire", "fallen", *(f"fallen{n}" for n in range(1, 6))}
+    {
+        "typechange",
+        "typeadd",
+        "futuresight",
+        "doomdesire",
+        "slowstart",
+        "fallen",
+        *(f"fallen{n}" for n in range(1, 6)),
+    }
 )
 
 
@@ -458,6 +467,7 @@ def snapshot_pokemon(
     recharge_pending: bool | None = None,
     mega_forme_hint: str | None = None,
     selected_in_preview: bool | None = None,
+    commanded: bool = False,
 ) -> PokemonMechanicsState:
     moves = getattr(pokemon, "moves", None) or {}
     move_entries = (
@@ -510,6 +520,21 @@ def snapshot_pokemon(
     )
     if not preparing:
         preparing_target = None
+    effects = _effect_snapshots(
+        getattr(pokemon, "effects", None),
+        counter_kind="elapsed_actions",
+        canonical_volatiles=True,
+    )
+    if (
+        fix_enabled("commander_volatiles")
+        and commanded
+        and not any(effect.id == "commanded" for effect in effects)
+    ):
+        effects = (
+            *effects,
+            EffectSnapshot(id="commanded", turns=0, raw_value=0, counter_kind="elapsed_actions"),
+        )
+    is_commanding = any(effect.id in ("commanding", "commander") for effect in effects)
     return PokemonMechanicsState(
         species_id=species_id,
         base_species_id=base_species_id,
@@ -545,11 +570,7 @@ def snapshot_pokemon(
         boosts=tuple((boost, int(raw_boosts.get(boost, 0))) for boost in BOOST_IDS),
         status=normalize_status(getattr(pokemon, "status", None)),
         status_counter=int(getattr(pokemon, "status_counter", 0) or 0),
-        effects=_effect_snapshots(
-            getattr(pokemon, "effects", None),
-            counter_kind="elapsed_actions",
-            canonical_volatiles=True,
-        ),
+        effects=effects,
         item_id=item,
         item_state=item_state,
         item_known=item_state != "unknown",
@@ -568,8 +589,12 @@ def snapshot_pokemon(
                         key,
                         move,
                         unavailable=(
-                            available_move_ids is not None
-                            and to_id(key) not in set(available_move_ids)
+                            False
+                            if is_commanding
+                            else (
+                                available_move_ids is not None
+                                and to_id(key) not in set(available_move_ids)
+                            )
                         ),
                         champions_pp=champions_pp,
                         request_pp=request_pp,
@@ -716,6 +741,9 @@ def _side_snapshot(
             mon,
             opponent=opponent,
             selected_in_preview=selected_by_id.get(id(mon)),
+            commanded=any(
+                dozo is mon for _, dozo in (getattr(battle, "_vgc_commander_pairs", None) or ())
+            ),
             revealed_items=revealed_items,
             item_lost_this_stint=(
                 memory.item_lost_this_stint(memory_role, getattr(mon, "species", None))

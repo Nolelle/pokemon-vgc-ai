@@ -1,7 +1,7 @@
 # pokemon-vgc-ai
 
-Pokemon Showdown VGC bot for `gen9championsvgc2026regmc` -- "[Gen 9 Champions] VGC 2026
-Reg M-C": doubles, bring-6-pick-4, level 50, Megas allowed. The format offers mutual-
+Pokemon Showdown VGC bot for `gen9championsvgc2026regmd` -- "[Gen 9 Champions] VGC 2026
+Reg M-D": doubles, bring-6-pick-4, level 50, Megas allowed. The format offers mutual-
 consent Open Team Sheets, but this bot rejects them and assumes no opponent sheet on the
 best-of-one ladder. Backed by the local Showdown checkout's `champions` mod (see
 `config/formats.ts` in that repo), not vanilla gen9.
@@ -12,14 +12,15 @@ See [`docs/rust_rl_and_search.md`](docs/rust_rl_and_search.md) and [`README.md`]
 for the current playing/training stack (historical audits and pre-Rust plans now live in
 [`docs/archive/`](docs/archive/README.md)):
 
-- **Active playing stack (`--policy-mode rust-search`):** Rust `pikapro 0.2.0` vectorized
+- **Active playing stack (`--policy-mode rust-search`):** Rust `pikapro 0.3.0` vectorized
   self-play RL (`selfplay/train_rust_vec.py`, `src/vgc/rl/rust_policy.py` `policy_version=4`
   equivariant Transformer over the **95-col / 1,208-float** rich observation) paired with
   Team Preview Rust lookahead (`search_teampreview_rust`) and 2-turn regularized live
   lookahead search (`src/vgc/rl/rust_search.py`, root noise pruning, uncapped `3×3×3`
-  world axes, cross-world MPS GPU batching). Mirror fidelity verified **3,034/3,034 (100%
-  across 150 battles)** and 300-battle / **6,663-decision** fuzzing verified **0** `v4`
-  sensor mismatches, **0** leaks, and CPU vs MPS parity `< 1e-6`.
+  world axes, cross-world MPS GPU batching). Includes `expand_dex_embeddings` to warm-start
+  `0.2.0` `v4c` checkpoints (`abilities: 318 -> 319` for `Special Order`), Reg M-D physics/
+  damage support (`Choice Band`/`Choice Specs`/`Assault Vest`/`Toxic Boost`/`Dragon Energy`/
+  `Crush Grip`/`Flash Fire`), and Commander `commanded`/`commanding` volatile tracking.
 - **Current promoted main checkpoint (`v4c`, 5M warm-started PPO after 15M `v4b`):**
   `runs/rust_v4c_m256_l6_5m/policy_5000000.pt` (`256×6`, `policy_version=4`, `ffn_mult=3`,
   **6.42M params**, lossless `upgrade_v3_to_v4` warm-start from `v4b` `policy_15000009.pt`,
@@ -38,17 +39,29 @@ for the current playing/training stack (historical audits and pre-Rust plans now
   with `tools/build_set_priors.py --since 2026-10-15` from **61,184** rated (`>=1200`)
   Reg M-C replays through `2026-12-03` (plus 696 validated November OTS teams &
   `2026-11` `1760` chaos stats; `data/usage/spreads.json` also rebuilt from `2026-11`).
-- **Next milestone (`Phase C & Phase D`):** benchmark `1..6` turn lookahead + Simultaneous-Move
-  MCTS on `v4c` (`policy_5000000.pt`) inside Showdown's turn timer (**Phase C**), then
-  distill MCTS policy/value targets back into the neural net via an AlphaZero-style loop
-  (**Phase D**) before pushing live ladder Elo toward 1700+.
-- **Note on `.venv` and `pikapro-engine`:** patched `pikapro 0.2.0` is built from permanent
-  sibling checkout `/Users/edmundyu/code/projects/pikapro-engine` (`0bfff72` +
-  [`patches/pikapro/0001-rich-encoder-and-patch-public.patch`](patches/pikapro/0001-rich-encoder-and-patch-public.patch) +
+- **Next milestone (`Reg M-D Warm-Start & Phase C/D`):** Collect Reg M-D replays/teams and
+  chaos stats once available (tools fall back to `gen9championsvgc2026regmc-1760.json`
+  until Jan 2027), run Phase 2C warm-start training on `expand_dex_embeddings(v4c)`,
+  benchmark `1..6` turn lookahead + Simultaneous-Move MCTS (Phase C), and distill into an
+  AlphaZero-style loop (Phase D) before pushing live M-D ladder Elo toward 1700+.
+- **Note on `.venv` and `pikapro-engine`:** patched `pikapro 0.3.0` is built from permanent
+  sibling checkout `/Users/edmundyu/code/projects/pikapro-engine` (`v0.3.0-vgc-patched` @
+  `eacb6751` + [`patches/pikapro/0001-rich-encoder-and-patch-public.patch`](patches/pikapro/0001-rich-encoder-and-patch-public.patch) +
   [`0002-transform-last-resort-transient-formes.patch`](patches/pikapro/0002-transform-last-resort-transient-formes.patch))
   and installed in `.venv` (`95`-col rich encoder, `ITEM_LOST_THIS_STINT`, `flash_fire`/
-  `imprison` in `patch_public`). Avoid overwriting `.venv` with `uv sync` without
+  `imprison`/`commanded`/`commanding`/`used_moves`/`forme_transient`/`transform_into` in
+  `patch_public`, Showdown `412331b93` Flash Fire & `239efba02` Order Up Commander fixes).
+  Avoid overwriting `.venv` with `uv sync` without
   reinstalling `/Users/edmundyu/code/projects/pikapro-engine/crates/pikapro-py`.
+
+## Regulation M-D (2026-12-03)
+
+Live format id is `vgc.config.FORMAT_ID` (`gen9championsvgc2026regmd`). Champions v1.3.0
+data was exported from Showdown `1164705e041c5ee8dc1954ae140e2888f288f101`: **422** legal
+species/formes (**319** base species), **178** items, **520** moves, **234** abilities.
+Smogon `2026-12` Reg M-D `1760` chaos stats are not available until Jan 2027; usage/prior
+tools prefer `gen9championsvgc2026regmd-1760.json` when present and fall back cleanly to
+`gen9championsvgc2026regmc-1760.json`.
 
 ## Regulation M-C (2026-09-09)
 
