@@ -54,7 +54,7 @@ STRESS_TEAMS: tuple[str, ...] = (
         "Whimsicott||FocusSash|Prankster|Tailwind,Encore,Moonblast,Protect|Timid|2,,,32,,32||||50|]"
         "Garganacl||Leftovers|PurifyingSalt|SaltCure,Recover,WideGuard,Protect|Careful|32,,16,,18,||||50|]"
         "Pelipper||DampRock|Drizzle|Hurricane,WeatherBall,WideGuard,Protect|Modest|2,,,32,,32||||50|]"
-        "Archaludon||RockyHelmet|Stamina|ElectroShot,DragonPulse,BodyPress,Protect|Modest|20,,12,32,,2||||50|"
+        "Archaludon||RockyHelmet|Stamina|ElectroShot,DragonPulse,AuraSphere,Protect|Modest|20,,12,32,,2||||50|"
     ),
     # Yawn + Leech Seed + Light Clay Screens + Choice Scarf + Trick Room + Toxic + Substitute
     (
@@ -73,6 +73,42 @@ STRESS_TEAMS: tuple[str, ...] = (
         "Indeedee||FocusSash|PsychicSurge|ExpandingForce,FakeOut,TrickRoom,Protect|Timid|2,,,32,,32||||50|]"
         "Salamence||Salamencite|Intimidate|HyperVoice,DracoMeteor,Tailwind,Protect|Timid|2,,,32,,32||||50|]"
         "Milotic||SitrusBerry|Competitive|Scald,IceBeam,IcyWind,Protect|Bold|32,,32,,2,||||50|"
+    ),
+    # Reg M-D Showcase 1: Commander + Special Order + Suffix Megas + Heatran-Mega + Assault Vest + Choice Band
+    (
+        "Dondozo||Leftovers|Unaware|OrderUp,WaveCrash,Earthquake,Protect|Brave|28,,20,,,18||||50|]"
+        "Tatsugiri||Tatsugirinite|Commander|DracoMeteor,MuddyWater,IcyWind,Protect|Timid|,,20,26,20,||||50|]"
+        "Meowstic-F||Meowsticite|Infiltrator|Psychic,AlluringVoice,FakeOut,Protect|Timid|,20,,26,,20||||50|]"
+        "Heatran||Heatranite|FlashFire|MagmaStorm,EarthPower,FlashCannon,Protect|Modest|28,,,26,,12||||50|]"
+        "Archaludon||AssaultVest|Stalwart|ElectroShot,DracoMeteor,FlashCannon,AuraSphere|Modest|28,,12,26,,||||50|]"
+        "Garchomp||ChoiceBand|RoughSkin|Earthquake,DragonClaw,RockSlide,StompingTantrum|Jolly|2,32,,,,32||||50|"
+    ),
+    # Reg M-D Showcase 2: Regis + Choice Specs + Dragon Energy + Crush Grip + Latios-Mega + Toxic Boost
+    (
+        "Regidrago||ChoiceSpecs|DragonsMaw|DragonEnergy,DracoMeteor,EarthPower,Protect|Modest|,,12,32,,22||||50|]"
+        "Regieleki||FocusSash|Transistor|ThunderCage,Thunderbolt,Electroweb,Protect|Timid|,,,32,,32||||50|]"
+        "Regigigas||Leftovers|SlowStart|CrushGrip,KnockOff,DrainPunch,Protect|Adamant|32,32,,,,2||||50|]"
+        "Tatsugiri-Stretchy||SitrusBerry|Commander|DracoMeteor,MuddyWater,HelpingHand,Protect|Timid|,,,32,,32||||50|]"
+        "Latios||Latiosite|Levitate|LusterPurge,DracoMeteor,AuraSphere,Protect|Timid|,,,32,,32||||50|]"
+        "Zangoose||ToxicOrb|ToxicBoost|Facade,CloseCombat,KnockOff,Protect|Jolly|2,32,,,,32||||50|"
+    ),
+    # Reg M-D Showcase 3: Flame Orb Guts + Doodle + Costar + Download/Conversion + Color Change + Latias-Mega
+    (
+        "Conkeldurr||FlameOrb|Guts|DrainPunch,MachPunch,KnockOff,Protect|Adamant|32,32,,,,2||||50|]"
+        "Grafaiai||MentalHerb|Prankster|Doodle,PartingShot,FoulPlay,Protect|Calm|32,,,,32,2||||50|]"
+        "Flamigo||MirrorHerb|Costar|CloseCombat,BraveBird,Tailwind,Protect|Jolly|2,32,,,,32||||50|]"
+        "Porygon-Z||LifeOrb|Download|Conversion,Conversion2,TriAttack,Protect|Timid|,,,32,,32||||50|]"
+        "Kecleon||AdrenalineOrb|ColorChange|FakeOut,KnockOff,ShadowSneak,Protect|Adamant|32,32,,,,2||||50|]"
+        "Latias||Latiasite|Levitate|MistBall,DragonPulse,Tailwind,Protect|Timid|32,,,,2,32||||50|"
+    ),
+    # Reg M-D Showcase 4: Tatsugiri-Droopy Toxic Orb + Weakness Policy + Adrenaline Orb + Flash Fire + Meowstic
+    (
+        "Dondozo||SitrusBerry|Unaware|OrderUp,Liquidation,BodyPress,Protect|Impish|32,,32,,,2||||50|]"
+        "Tatsugiri-Droopy||ToxicOrb|Commander|DracoMeteor,Surf,HelpingHand,Protect|Timid|,,,32,,32||||50|]"
+        "Dragonite||WeaknessPolicy|Multiscale|ExtremeSpeed,DragonClaw,Earthquake,Protect|Adamant|2,32,,,,32||||50|]"
+        "Gyarados||AdrenalineOrb|Intimidate|Waterfall,Crunch,Taunt,Protect|Jolly|2,32,,,,32||||50|]"
+        "Ceruledge||FocusSash|FlashFire|BitterBlade,ShadowClaw,ShadowSneak,Protect|Jolly|2,32,,,,32||||50|]"
+        "Meowstic||Meowsticite|Prankster|Psychic,ThunderWave,FakeOut,Protect|Bold|32,,32,,,2||||50|"
     ),
 )
 

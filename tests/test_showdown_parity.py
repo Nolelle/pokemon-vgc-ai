@@ -201,7 +201,7 @@ def test_ready_requires_clean_pin_fetch_and_no_missing() -> None:
 # These parse with the real Showdown checkout's TypeScript, so they run with the engine.
 
 _OUR_ENTRY = (
-    "\t{\n\t\tname: \"[Gen 9 Champions] VGC 2026 Reg M-C\",\n\t\tmod: 'champions',\n"
+    "\t{\n\t\tname: \"[Gen 9 Champions] VGC 2026 Reg M-D\",\n\t\tmod: 'champions',\n"
     "\t\truleset: ['Flat Rules', 'VGC Timer'],\n\t},\n"
 )
 _RULESETS = (
@@ -336,7 +336,7 @@ _BLOCKING_CHANGES = {
     "our entry": {"config/formats.ts": _formats().replace("'VGC Timer'", "'X'")},
     "new format named like a rule": {"config/formats.ts": _formats(other_name="Species Clause")},
     "duplicate of our format": {
-        "config/formats.ts": _formats(other_name="Gen 9 Champions VGC 2026 Reg MC")
+        "config/formats.ts": _formats(other_name="Gen 9 Champions VGC 2026 Reg MD")
     },
     "code outside the format list": {"config/formats.ts": _FAKE_BOUNDARY},
     "unparseable formats": {"config/formats.ts": _formats().replace("];", "")},

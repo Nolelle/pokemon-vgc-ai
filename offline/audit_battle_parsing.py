@@ -176,7 +176,11 @@ class TeamBuilder:
             if stone_name and stoned < 2 and rng.random() < 0.6:
                 item = stone_name
                 stoned += 1
-            abilities = [to_id(a) for a in spec["abilities"].values()]
+            # Special-forme abilities (`S`, e.g. Battle Bond) belong to their own entry
+            # (`greninjabond` in `base_species`), not an unvalidated base `greninja`.
+            abilities = [
+                to_id(a) for slot, a in spec["abilities"].items() if slot != "S"
+            ] or [to_id(a) for a in spec["abilities"].values()]
             ability = rng.choice(abilities)
             name = spec["name"]
             evs = ["", "", "", "", "", ""]

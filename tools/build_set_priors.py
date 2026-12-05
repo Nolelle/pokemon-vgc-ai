@@ -62,7 +62,9 @@ from vgc.replay_parse import (  # noqa: E402
 DEFAULT_REPLAYS_DIR = REPO_ROOT / "data" / "replays" / FORMAT_ID
 DEFAULT_OUT_PATH = DATA_DIR.parent / "usage" / "set_priors.json"
 DEFAULT_OTS_POOL_DIR = REPO_ROOT / "data" / "selfplay" / "v3b_nov_meta_pool"
-DEFAULT_CHAOS_JSON = DATA_DIR.parent / "usage" / "gen9championsvgc2026regmc-1760.json"
+_MD_CHAOS_JSON = DATA_DIR.parent / "usage" / f"{FORMAT_ID}-1760.json"
+_MC_CHAOS_JSON = DATA_DIR.parent / "usage" / "gen9championsvgc2026regmc-1760.json"
+DEFAULT_CHAOS_JSON = _MD_CHAOS_JSON if _MD_CHAOS_JSON.exists() else _MC_CHAOS_JSON
 # Ladder norms matter more than elite-only play here (we FACE the whole ladder, not
 # just its top), so the default keeps essentially every rated game rather than
 # restricting to a high-rating slice the way a "best play" usage stat might.

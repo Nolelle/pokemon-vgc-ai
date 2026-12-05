@@ -1,1 +1,1 @@
-"""Pokemon Showdown VGC (Champions mod, gen9championsvgc2026regmc) bot."""
+"""Pokemon Showdown VGC (Champions mod, gen9championsvgc2026regmd) bot."""

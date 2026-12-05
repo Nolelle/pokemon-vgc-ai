@@ -36,7 +36,7 @@ class ReplicaRustWorker:
         rejections = {}
         if command == "start":
             if payload["format"] != FORMAT_ID or key in self._games:
-                raise ValueError("Expected a new Champions Reg M-C battle")
+                raise ValueError(f"Expected a new Champions battle in {FORMAT_ID}")
             players = [payload[side]["name"] for side in SIDES]
             teams = [payload[side]["team"] for side in SIDES]
             self._games[key] = _Game(

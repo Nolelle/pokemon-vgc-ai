@@ -814,3 +814,173 @@ def test_protect_chain_kept_only_for_an_immediate_instruct_marker() -> None:
         "|turn|2",
     ]
     assert foe(play(broken), "Alcremie").protect_counter == 0
+
+
+def test_commander_tracks_both_volatiles_and_clears_on_faint() -> None:
+    dondozo_tatsugiri = [
+        "|gametype|doubles",
+        "|switch|p1a: Dondozo|Dondozo, L50, M|225/225",
+        "|switch|p1b: Tatsugiri|Tatsugiri, L50, M|143/143",
+        "|switch|p2a: Garchomp|Garchomp, L50, M|183/183",
+        "|switch|p2b: Klefki|Klefki, L50, M|164/164",
+        "|turn|1",
+        "|-activate|p1b: Tatsugiri|ability: Commander|[of] p1a: Dondozo",
+        "|turn|2",
+    ]
+
+    def mon_effects(battle: DoubleBattle, name: str) -> set[str]:
+        snap = snapshot_battle(battle)
+        for mon in snap.our_side.pokemon:
+            if name.lower() in (mon.species_id or ""):
+                return {e.id for e in mon.effects}
+        raise AssertionError(f"missing {name}")
+
+    active = play(dondozo_tatsugiri)
+    assert "commanding" in mon_effects(active, "Tatsugiri")
+    assert "commanded" in mon_effects(active, "Dondozo")
+
+    with without("commander_volatiles"):
+        broken = play(dondozo_tatsugiri)
+        assert "commanded" not in mon_effects(broken, "Dondozo")
+        assert "commander" not in mon_effects(broken, "Tatsugiri")
+        assert "commanding" not in mon_effects(broken, "Tatsugiri")
+
+    # Dondozo fainting ends Commander for both.
+    dozo_faints = play(dondozo_tatsugiri + ["|faint|p1a: Dondozo"])
+    assert "commanded" not in mon_effects(dozo_faints, "Dondozo")
+    assert "commanding" not in mon_effects(dozo_faints, "Tatsugiri")
+
+    # Tatsugiri fainting clears commanding on Tatsugiri while Dondozo stays commanded.
+    tatsu_faints = play(dondozo_tatsugiri + ["|faint|p1b: Tatsugiri"])
+    assert "commanding" not in mon_effects(tatsu_faints, "Tatsugiri")
+    assert "commanded" in mon_effects(tatsu_faints, "Dondozo")
+
+
+def test_suffix_mega_formes_keep_species_mega_ability_and_base_ability() -> None:
+    battle = play(
+        [
+            "|gametype|doubles",
+            "|switch|p2a: Tatsugiri|Tatsugiri, L50, F|143/143",
+            "|switch|p2b: Meowstic|Meowstic-F, L50, F|150/150",
+            "|detailschange|p2a: Tatsugiri|Tatsugiri-Curly-Mega, L50, F",
+            "|-mega|p2a: Tatsugiri|Tatsugiri|Tatsugirinite",
+            "|detailschange|p2b: Meowstic|Meowstic-F-Mega, L50, F",
+            "|-mega|p2b: Meowstic|Meowstic-F|Meowsticite",
+        ]
+    )
+    # Give Tatsugiri its known base ability before Mega Evolution on a separate replay.
+    with_base = play(
+        [
+            "|gametype|doubles",
+            "|switch|p2a: Tatsugiri|Tatsugiri, L50, F|143/143",
+            "|switch|p2b: Meowstic|Meowstic-F, L50, F|150/150",
+            "|-ability|p2a: Tatsugiri|Commander",
+            "|detailschange|p2a: Tatsugiri|Tatsugiri-Curly-Mega, L50, F",
+            "|-mega|p2a: Tatsugiri|Tatsugiri|Tatsugirinite",
+        ]
+    )
+    snap = snapshot_battle(battle)
+    foe_tatsu = next(m for m in snap.opponent_side.pokemon if m.name == "Tatsugiri")
+    foe_meow = next(m for m in snap.opponent_side.pokemon if m.name == "Meowstic")
+    assert foe_tatsu.species_id == "tatsugiricurlymega"
+    assert foe_tatsu.ability_id == "specialorder"
+    assert foe_meow.species_id == "meowsticfmega"
+    assert foe_meow.ability_id == "trace"
+
+    base_snap = snapshot_battle(with_base)
+    base_tatsu = next(m for m in base_snap.opponent_side.pokemon if m.name == "Tatsugiri")
+    assert base_tatsu.species_id == "tatsugiricurlymega"
+    assert base_tatsu.ability_id == "specialorder"
+    assert foe(with_base, "Tatsugiri")._ability == "commander"
+
+
+def test_costar_reveals_receiver_and_slowstart_not_in_volatiles() -> None:
+    battle = play(
+        [
+            "|gametype|doubles",
+            "|switch|p1a: Regigigas|Regigigas, L50, M|200/200",
+            "|switch|p1b: Klefki|Klefki, L50, M|164/164",
+            "|switch|p2a: Snorlax|Snorlax, L50, M|267/267",
+            "|switch|p2b: Flamigo|Flamigo, L50, F|157/157",
+            "|-start|p1a: Regigigas|ability: Slow Start",
+            "|-boost|p2a: Snorlax|atk|2",
+            "|-copyboost|p2b: Flamigo|p2a: Snorlax|[from] ability: Costar",
+        ]
+    )
+    snap = snapshot_battle(battle)
+    own_regi = next(m for m in snap.our_side.pokemon if m.name == "Regigigas")
+    foe_snorlax = next(m for m in snap.opponent_side.pokemon if m.name == "Snorlax")
+    foe_flamigo = next(m for m in snap.opponent_side.pokemon if m.name == "Flamigo")
+    assert all(e.id != "slowstart" for e in own_regi.effects)
+    assert foe_flamigo.ability_id == "costar"
+    assert foe_snorlax.ability_id != "costar"
+    assert dict(foe_flamigo.boosts)["atk"] == 2
+
+
+def test_commanding_tatsugiri_moves_are_not_marked_disabled() -> None:
+    battle = play(
+        [
+            "|gametype|doubles",
+            "|switch|p1a: Dondozo|Dondozo, L50, M|225/225",
+            "|switch|p1b: Tatsugiri|Tatsugiri, L50, F|143/143",
+            "|switch|p2a: Garchomp|Garchomp, L50, M|183/183",
+            "|switch|p2b: Klefki|Klefki, L50, M|164/164",
+            "|turn|1",
+            "|-activate|p1b: Tatsugiri|ability: Commander|[of] p1a: Dondozo",
+        ]
+    )
+    battle.parse_request(
+        {
+            "active": [
+                {
+                    "moves": [
+                        {"move": "Order Up", "id": "orderup", "pp": 16, "maxpp": 16, "target": "normal", "disabled": False}
+                    ]
+                },
+                {
+                    "moves": [
+                        {"move": "Draco Meteor", "id": "dracometeor", "pp": 8, "maxpp": 8, "target": "normal", "disabled": False},
+                        {"move": "Muddy Water", "id": "muddywater", "pp": 16, "maxpp": 16, "target": "allAdjacentFoes", "disabled": False},
+                    ]
+                },
+            ],
+            "side": {
+                "name": "p1",
+                "id": "p1",
+                "pokemon": [
+                    {
+                        "ident": "p1: Dondozo",
+                        "details": "Dondozo, L50, M",
+                        "condition": "225/225",
+                        "active": True,
+                        "stats": {"atk": 140, "def": 150, "spa": 70, "spd": 90, "spe": 55},
+                        "moves": ["orderup"],
+                        "baseAbility": "unaware",
+                        "item": "leftovers",
+                        "pokeball": "pokeball",
+                        "ability": "unaware",
+                        "commanding": False,
+                        "reviving": False,
+                    },
+                    {
+                        "ident": "p1: Tatsugiri",
+                        "details": "Tatsugiri, L50, F",
+                        "condition": "143/143",
+                        "active": True,
+                        "stats": {"atk": 60, "def": 90, "spa": 165, "spd": 120, "spe": 145},
+                        "moves": ["dracometeor", "muddywater"],
+                        "baseAbility": "commander",
+                        "item": "tatsugirinite",
+                        "pokeball": "pokeball",
+                        "ability": "commander",
+                        "commanding": True,
+                        "reviving": False,
+                    },
+                ],
+            },
+        }
+    )
+    snap = snapshot_battle(battle)
+    own_tatsu = next(m for m in snap.our_side.pokemon if "tatsugiri" in m.species_id)
+    assert own_tatsu.moves
+    assert all(not mv.disabled for mv in own_tatsu.moves)
