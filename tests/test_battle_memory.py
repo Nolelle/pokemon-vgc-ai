@@ -348,3 +348,26 @@ def test_observe_public_source_tags_attributes_absorb_and_hospitality_heals() ->
     assert "toxtricity" not in memory.opponent_abilities
     assert memory.opponent_abilities["sinistcha"] == "hospitality"
     assert "excadrill" not in memory.opponent_abilities
+
+
+def test_disable_record_is_forgotten_when_its_holder_switches_or_disable_ends() -> None:
+    """Fuzz regression: a Disable from an earlier stint (keyed by the base forme) shadowed
+    the current one (keyed by the Mega forme), so the Rust mirror disabled Shadow Ball
+    while Showdown had disabled Disable."""
+
+    memory = BattleMemory("disable-stints", our_role="p1", current_turn=1)
+    memory.observe_protocol(
+        [
+            ["", "switch", "p1a: Gengar", "Gengar, L50, F", "137/137"],
+            ["", "-start", "p1a: Gengar", "Disable", "Shadow Ball"],
+            ["", "switch", "p1a: Incineroar", "Incineroar, L50, F", "202/202"],
+            ["", "switch", "p1a: Gengar", "Gengar-Mega, L50, F", "137/137"],
+        ]
+    )
+    assert memory.disabled_moves == {}
+
+    memory.observe_protocol([["", "-start", "p1a: Gengar", "Disable", "Disable"]])
+    assert memory.disabled_moves == {("p1", "gengarmega"): "disable"}
+
+    memory.observe_protocol([["", "-end", "p1a: Gengar", "Disable"]])
+    assert memory.disabled_moves == {}

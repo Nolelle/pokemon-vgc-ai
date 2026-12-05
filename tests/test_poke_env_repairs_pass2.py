@@ -92,6 +92,48 @@ def test_illusion_break_gives_the_disguise_back_its_own_state() -> None:
         assert "nastyplot" in foe(play(lines), "Alcremie").moves
 
 
+def test_illusion_break_keeps_the_real_disguise_pokemon_active_in_the_other_slot() -> None:
+    """Fuzz regression: Zoroark kept Vivillon's name in p2b while the real Vivillon switched
+    into p2a. The two share one poke-env entry, so the break benched it: the foe had NO
+    active Pokemon for the rest of the game and the Rust search returned no legal order."""
+
+    lines = LEADS[:1] + [
+        "|switch|p2a: Torkoal|Torkoal, L50, F|100/100",
+        "|switch|p2b: Zoroark|Zoroark, L50, F|100/100",
+        "|switch|p2b: Vivillon|Vivillon, L50, F|46/100",  # a Zoroark disguised as Vivillon
+        "|faint|p2a: Torkoal",
+        "|switch|p2a: Vivillon|Vivillon, L50, F|100/100",  # the real Vivillon
+        "|turn|5",
+        "|-damage|p2b: Vivillon|16/100",
+        "|replace|p2b: Zoroark|Zoroark, L50, F",
+        "|-end|p2b: Zoroark|Illusion",
+    ]
+    battle = play(lines)
+    actives = [m.species if m else None for m in battle.opponent_active_pokemon]
+    assert actives == ["vivillon", "zoroark"]
+    assert foe(battle, "Vivillon").current_hp_fraction == pytest.approx(1.0)
+    assert foe(battle, "Zoroark").current_hp_fraction == pytest.approx(0.16)
+    with without("illusion_collision_active"):
+        assert play(lines).opponent_active_pokemon[0] is None
+
+
+def test_protect_called_by_copycat_starts_the_protect_chain() -> None:
+    """Mirror-audit regression: Copycat -> Wide Guard adds Showdown's `stall` volatile, but
+    poke-env does not reveal a called move and zeroed the chain, so the search thought a
+    second Wide Guard next turn was certain to work."""
+
+    lines = LEADS + [
+        "|move|p2a: Alcremie|Copycat|p2a: Alcremie",
+        "|move|p2a: Alcremie|Wide Guard|p2a: Alcremie|[from] move: Copycat",
+        "|-singleturn|p2a: Alcremie|Wide Guard",
+        "|upkeep",
+        "|turn|2",
+    ]
+    assert foe(play(lines), "Alcremie").protect_counter == 1
+    with without("called_protect_chain"):
+        assert foe(play(lines), "Alcremie").protect_counter == 0
+
+
 def test_meganium_is_not_mistaken_for_a_mega_forme() -> None:
     def snap(extra: list[str]):
         battle = play(LEADS[:1] + ["|switch|p2a: Meganium|Meganium, L50, M|100/100", *extra])

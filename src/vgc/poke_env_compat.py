@@ -88,6 +88,8 @@ ALL_FIXES = (
     "gastro_blocks_regenerator",  # a Gastro Acid'd Regenerator holder was healed on switch-out
     "illusion_slot_from_request",  # a request after an Illusion switch-in left our active slot on the disguise
     "illusion_restore_disguise",  # a broken Illusion left the disguise's HP/moves/item on the wrong mon
+    "illusion_collision_active",  # a broken Illusion benched the real disguise Pokemon still active in the other slot
+    "called_protect_chain",  # a Protect called by Copycat/Metronome zeroed the Protect chain
 )
 _DISABLED: set[str] = {
     name.strip()
@@ -535,7 +537,23 @@ def _protect_chain_hook(battle: AbstractBattle, mon: Pokemon, split: list[str]) 
     the same turn (Rain Dance, ...) and the chain survives into next turn (counter 1, not 0).
     poke-env resets the counter on every non-Protect move, so remember a Protect made this turn
     and put its counter back when the same Pokemon's later same-turn move is not a Protect."""
-    if len(split) < 4 or not fix_enabled("instruct_protect_chain"):
+    if len(split) < 4:
+        return None
+    if (
+        _to_id(split[3]) in _PROTECT_FAMILY
+        and fix_enabled("called_protect_chain")
+        and any(p in ("[from] move: Copycat", "[from] move: Metronome") for p in split[4:])
+        and not any(p in ("[still]", "[miss]", "[notarget]") for p in split[4:])
+    ):
+        # poke-env does not reveal a move called by Copycat/Metronome, so it zeroes the chain;
+        # Showdown's Protect adds the `stall` volatile however it was called.
+        counter = mon._protect_counter
+
+        def called_protect() -> None:
+            mon._protect_counter = counter + 1
+
+        return called_protect
+    if not fix_enabled("instruct_protect_chain"):
         return None
     record = vars(battle).setdefault("_vgc_protect_turn", {})
     turn = getattr(battle, "turn", None)
@@ -1067,6 +1085,18 @@ def _remember_bench_state(battle: AbstractBattle, split: list[str]) -> None:
         state["temporary_ability"] = None
     store[key] = state
     vars(battle).setdefault("_vgc_episode_moves", {})[key] = set()
+    if (
+        mon is not None
+        and len(split) > 4
+        and fix_enabled("illusion_collision_active")
+        and any(
+            other is mon and slot != split[2][:3]
+            for slot, other in (vars(battle).get("_opponent_active_pokemon") or {}).items()
+        )
+    ):
+        # The ident is already on the field in the other slot: one of the two is a Zoroark
+        # wearing this name. Remember the newcomer's own HP for when the Illusion breaks.
+        vars(battle).setdefault("_vgc_collision_hp", {})[key] = split[4]
 
 
 def _prepare_switch(battle: AbstractBattle, split: list[str]) -> Any:
@@ -1512,7 +1542,25 @@ def _end_illusion_on_keeping_state(
     key = None
     if illusioned is not None and fix_enabled("illusion_restore_disguise"):
         key = next((k for k, m in self._opponent_team.items() if m is illusioned), None)
+    # The disguise can be a teammate that is ALSO on the field in the other slot (it
+    # switched in while Zoroark still wore its name). Both share one poke-env entry, and
+    # the break "switches out" that entry, so the real Pokemon vanished from the field
+    # for the rest of the game: no foe active at all, and the search had no targets.
+    still_active_elsewhere = False
+    if illusioned is not None and illusionist and fix_enabled("illusion_collision_active"):
+        holder_slot = str(illusionist).split(":", 1)[0].strip()
+        for slots in (
+            vars(self).get("_opponent_active_pokemon") or {},
+            vars(self).get("_active_pokemon") or {},
+        ):
+            if any(
+                mon is illusioned and slot != holder_slot and slot[:2] == holder_slot[:2]
+                for slot, mon in slots.items()
+            ):
+                still_active_elsewhere = True
     real = _original_end_illusion_on(self, illusionist, illusioned, details)
+    if still_active_elsewhere and real is not illusioned:
+        illusioned._active = True
     if carried is not None and real is not illusioned:
         real._boosts = carried[0]
         real._effects.update(carried[1])
@@ -1521,6 +1569,15 @@ def _end_illusion_on_keeping_state(
         _migrate_expiry(self, illusioned, real)
     if key is not None and real is not illusioned:
         _restore_disguise(self, key, illusioned, real)
+    if still_active_elsewhere and real is not illusioned:
+        # The real Pokemon is on the field and was seen switching in: keep it revealed, at
+        # the HP it showed then (lines on the disguise's slot had overwritten it).
+        illusioned._revealed = True
+        hp = vars(self).get("_vgc_collision_hp", {}).pop(key, None) if key else None
+        if hp:
+            illusioned.set_hp_status(hp)
+        elif not illusioned._current_hp:
+            illusioned._current_hp, illusioned._max_hp = 100, 100
     return real
 
 

@@ -446,9 +446,16 @@ def _make_session_player(
                         )
                         if matched is not None:
                             return matched
-                    raise ValueError(
-                        f"rust-search selected an order absent from Showdown request: {chosen_wire!r}"
+                    # The public mirror cannot always rebuild our side exactly (our own
+                    # transformed Ditto keeps its pre-Transform moveset there), so none of
+                    # its wires may name a legal order. Degrade to the network's own pick
+                    # over the real request instead of the outer wrapper's random move.
+                    self.logger.warning(
+                        "rust-search returned no order in the Showdown request (%r); "
+                        "using the policy's pick",
+                        chosen_wire,
                     )
+                    self.rust_search_unmatched = getattr(self, "rust_search_unmatched", 0) + 1
                 sess = self._session_for(battle.battle_tag)
                 if not sess.needs_action:
                     raise ValueError("ChannelSession did not observe Showdown request")

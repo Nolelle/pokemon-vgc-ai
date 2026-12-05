@@ -15,7 +15,7 @@ from typing import Any, Iterable
 
 from vgc.clock import cancelled
 from vgc.damage import _SPREAD_TARGETS, to_id
-from vgc.data import load_moves
+from vgc.data import load_moves, load_species
 
 
 @dataclass(frozen=True)
@@ -372,6 +372,13 @@ class BattleMemory:
                 if role and move_id:
                     self.disabled_moves[(role, self._species_for_ident(message[2]))] = move_id
                 continue
+            if kind == "-end" and len(message) > 3 and to_id(message[3]) == "disable":
+                role = _side(message[2])
+                if role:
+                    self._forget_disable(
+                        role, self._species_for_ident(message[2]), _display_name(message[2])
+                    )
+                continue
             if kind == "-crit" and len(message) > 2:
                 target_role = _side(message[2])
                 if target_role in {self.our_role, self.opponent_role}:
@@ -393,6 +400,11 @@ class BattleMemory:
                     self._recharging.discard((stint_role, stint_species))
                     self._acted.discard((stint_role, to_id(_display_name(message[2]))))
                     self._locking_use.pop((stint_role, to_id(_display_name(message[2]))), None)
+                    # Disable ends when its holder leaves the field, so a record from an
+                    # earlier stint must never describe this one. It may be keyed by the
+                    # base forme, the Mega forme or the nickname, depending on what the
+                    # ident mapped to when the Disable started.
+                    self._forget_disable(stint_role, stint_species, _display_name(message[2]))
                     if kind in {"switch", "drag"}:
                         self._stint_start_turn[(stint_role, to_id(_display_name(message[2])))] = (
                             self.current_turn
@@ -521,6 +533,19 @@ class BattleMemory:
         if not role:
             return None
         return (role, to_id(species_id)) in self._lost_item_this_stint
+
+    def _forget_disable(self, role: str, species: str, nickname: object) -> None:
+        """Drop every Disable record of one Pokemon (any forme or nickname key)."""
+
+        data = load_species()
+
+        def base(species_id: str) -> str:
+            return to_id((data.get(species_id) or {}).get("baseSpecies")) or species_id
+
+        names = {species, base(species), to_id(nickname)}
+        for key in [k for k in self.disabled_moves if k[0] == role]:
+            if key[1] in names or base(key[1]) == base(species):
+                del self.disabled_moves[key]
 
     def _species_for_ident(self, token: object) -> str:
         raw = str(token or "")
