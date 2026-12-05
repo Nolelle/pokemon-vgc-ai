@@ -48,11 +48,13 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from vgc.config import DATA_DIR  # noqa: E402
+from vgc.config import DATA_DIR, FORMAT_ID  # noqa: E402
 from vgc.damage import to_id  # noqa: E402
 from vgc.stats import STAT_IDS  # noqa: E402
 
-DEFAULT_INPUT = REPO_ROOT / "data" / "usage" / "gen9championsvgc2026regmc-1760.json"
+_MD_INPUT = REPO_ROOT / "data" / "usage" / f"{FORMAT_ID}-1760.json"
+_MC_INPUT = REPO_ROOT / "data" / "usage" / "gen9championsvgc2026regmc-1760.json"
+DEFAULT_INPUT = _MD_INPUT if _MD_INPUT.exists() else _MC_INPUT
 DEFAULT_OUTPUT = REPO_ROOT / "data" / "usage" / "spreads.json"
 DEFAULT_TOP_N = 3
 

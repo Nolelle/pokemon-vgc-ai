@@ -47,8 +47,8 @@ LEAD_COUNT = 2
 MAX_LIVE_LEVEL = "medium"
 
 PREVIEW_RULES = """\
-You advise a Pokemon Showdown bot at team preview in gen9championsvgc2026regmc (Champions \
-VGC, Reg M-C): doubles, level 50, best of one. Each side previews six Pokemon, then secretly \
+You advise a Pokemon Showdown bot at team preview in gen9championsvgc2026regmd (Champions \
+VGC, Reg M-D): doubles, level 50, best of one. Each side previews six Pokemon, then secretly \
 brings FOUR; the first two listed lead (the left and right active slots), the other two \
 start in the back.
 - Stats use Stat Points (max 32 per stat, 66 total), not EVs. Items and moves differ from \

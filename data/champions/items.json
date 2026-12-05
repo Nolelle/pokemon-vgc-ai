@@ -702,6 +702,21 @@
       "Hawlucha"
     ]
   },
+  "heatranite": {
+    "id": "heatranite",
+    "name": "Heatranite",
+    "num": 2567,
+    "fling": {
+      "basePower": 80
+    },
+    "isBerry": false,
+    "naturalGift": null,
+    "megaStone": true,
+    "megaEvolves": null,
+    "itemUser": [
+      "Heatran"
+    ]
+  },
   "heracronite": {
     "id": "heracronite",
     "name": "Heracronite",
@@ -745,6 +760,36 @@
     "megaEvolves": null,
     "itemUser": [
       "Kangaskhan"
+    ]
+  },
+  "latiasite": {
+    "id": "latiasite",
+    "name": "Latiasite",
+    "num": 684,
+    "fling": {
+      "basePower": 80
+    },
+    "isBerry": false,
+    "naturalGift": null,
+    "megaStone": true,
+    "megaEvolves": null,
+    "itemUser": [
+      "Latias"
+    ]
+  },
+  "latiosite": {
+    "id": "latiosite",
+    "name": "Latiosite",
+    "num": 685,
+    "fling": {
+      "basePower": 80
+    },
+    "isBerry": false,
+    "naturalGift": null,
+    "megaStone": true,
+    "megaEvolves": null,
+    "itemUser": [
+      "Latios"
     ]
   },
   "leek": {
@@ -1213,6 +1258,23 @@
       "Swampert"
     ]
   },
+  "tatsugirinite": {
+    "id": "tatsugirinite",
+    "name": "Tatsugirinite",
+    "num": 2649,
+    "fling": {
+      "basePower": 80
+    },
+    "isBerry": false,
+    "naturalGift": null,
+    "megaStone": true,
+    "megaEvolves": null,
+    "itemUser": [
+      "Tatsugiri",
+      "Tatsugiri-Droopy",
+      "Tatsugiri-Stretchy"
+    ]
+  },
   "tyranitarite": {
     "id": "tyranitarite",
     "name": "Tyranitarite",
@@ -1258,6 +1320,19 @@
       "Victreebel"
     ]
   },
+  "adrenalineorb": {
+    "id": "adrenalineorb",
+    "name": "Adrenaline Orb",
+    "num": 846,
+    "fling": {
+      "basePower": 30
+    },
+    "isBerry": false,
+    "naturalGift": null,
+    "megaStone": false,
+    "megaEvolves": null,
+    "itemUser": null
+  },
   "airballoon": {
     "id": "airballoon",
     "name": "Air Balloon",
@@ -1283,6 +1358,19 @@
       "basePower": 80,
       "type": "Ice"
     },
+    "megaStone": false,
+    "megaEvolves": null,
+    "itemUser": null
+  },
+  "assaultvest": {
+    "id": "assaultvest",
+    "name": "Assault Vest",
+    "num": 640,
+    "fling": {
+      "basePower": 80
+    },
+    "isBerry": false,
+    "naturalGift": null,
     "megaStone": false,
     "megaEvolves": null,
     "itemUser": null
@@ -1445,10 +1533,36 @@
     "megaEvolves": null,
     "itemUser": null
   },
+  "choiceband": {
+    "id": "choiceband",
+    "name": "Choice Band",
+    "num": 220,
+    "fling": {
+      "basePower": 10
+    },
+    "isBerry": false,
+    "naturalGift": null,
+    "megaStone": false,
+    "megaEvolves": null,
+    "itemUser": null
+  },
   "choicescarf": {
     "id": "choicescarf",
     "name": "Choice Scarf",
     "num": 287,
+    "fling": {
+      "basePower": 10
+    },
+    "isBerry": false,
+    "naturalGift": null,
+    "megaStone": false,
+    "megaEvolves": null,
+    "itemUser": null
+  },
+  "choicespecs": {
+    "id": "choicespecs",
+    "name": "Choice Specs",
+    "num": 297,
     "fling": {
       "basePower": 10
     },
@@ -1564,6 +1678,20 @@
     "num": 2401,
     "fling": {
       "basePower": 10
+    },
+    "isBerry": false,
+    "naturalGift": null,
+    "megaStone": false,
+    "megaEvolves": null,
+    "itemUser": null
+  },
+  "flameorb": {
+    "id": "flameorb",
+    "name": "Flame Orb",
+    "num": 273,
+    "fling": {
+      "basePower": 30,
+      "status": "brn"
     },
     "isBerry": false,
     "naturalGift": null,
@@ -1882,6 +2010,19 @@
     "id": "miracleseed",
     "name": "Miracle Seed",
     "num": 239,
+    "fling": {
+      "basePower": 30
+    },
+    "isBerry": false,
+    "naturalGift": null,
+    "megaStone": false,
+    "megaEvolves": null,
+    "itemUser": null
+  },
+  "mirrorherb": {
+    "id": "mirrorherb",
+    "name": "Mirror Herb",
+    "num": 1883,
     "fling": {
       "basePower": 30
     },
@@ -2329,6 +2470,20 @@
     "megaEvolves": null,
     "itemUser": null
   },
+  "toxicorb": {
+    "id": "toxicorb",
+    "name": "Toxic Orb",
+    "num": 272,
+    "fling": {
+      "basePower": 30,
+      "status": "tox"
+    },
+    "isBerry": false,
+    "naturalGift": null,
+    "megaStone": false,
+    "megaEvolves": null,
+    "itemUser": null
+  },
   "twistedspoon": {
     "id": "twistedspoon",
     "name": "Twisted Spoon",
@@ -2354,6 +2509,19 @@
       "basePower": 80,
       "type": "Electric"
     },
+    "megaStone": false,
+    "megaEvolves": null,
+    "itemUser": null
+  },
+  "weaknesspolicy": {
+    "id": "weaknesspolicy",
+    "name": "Weakness Policy",
+    "num": 639,
+    "fling": {
+      "basePower": 80
+    },
+    "isBerry": false,
+    "naturalGift": null,
     "megaStone": false,
     "megaEvolves": null,
     "itemUser": null

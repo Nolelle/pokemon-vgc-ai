@@ -34,14 +34,14 @@ def test_species_has_megas_with_stone_mapping() -> None:
 
 def test_known_illegal_item_absent() -> None:
     items = load_items()
-    # Rocky Helmet was unbanned in Regulation M-C and is now legal.
-    assert "rockyhelmet" in items, "Rocky Helmet is legal in Regulation M-C"
-    # Spot-check staples this mod bans (see data/mods/champions/items.ts).
-    # Choice Band and Choice Specs are explicitly banned (isNonstandard: "Past"),
-    # but Choice Scarf is NOT banned in this mod.
-    for banned in ("choicespecs", "choiceband", "assaultvest", "heavydutyboots", "eviolite"):
+    # Rocky Helmet was unbanned in Regulation M-C, and Choice Band/Specs + Assault Vest
+    # were unbanned in Regulation M-D.
+    assert "rockyhelmet" in items, "Rocky Helmet is legal in Regulation M-D"
+    for legal_md in ("choicespecs", "choiceband", "assaultvest", "choicescarf"):
+        assert legal_md in items, f"{legal_md} is legal in Regulation M-D"
+    # Spot-check staples this mod still bans (see data/mods/champions/items.ts).
+    for banned in ("heavydutyboots", "eviolite"):
         assert banned not in items, f"{banned} should not be a legal item in this mod"
-    assert "choicescarf" in items, "Choice Scarf is legal in this mod (unlike Band/Specs)"
 
 
 def test_chilling_water_replaces_scald_in_learnset() -> None:

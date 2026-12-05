@@ -638,6 +638,10 @@ class RustFactoredPolicy(nn.Module):
             self._prankster_id = _lookup_1based_id(ability_names, "prankster")
             self._neutralizinggas_id = _lookup_1based_id(ability_names, "neutralizinggas")
             self._freezedry_id = _lookup_1based_id(move_names, "freezedry")
+            self._choiceband_id = _lookup_1based_id(item_names, "choiceband")
+            self._choicespecs_id = _lookup_1based_id(item_names, "choicespecs")
+            self._assaultvest_id = _lookup_1based_id(item_names, "assaultvest")
+            self._toxicboost_id = _lookup_1based_id(ability_names, "toxicboost")
         else:
             self.combat_phys_proj = None
             self.move_matchup_proj = None
@@ -671,6 +675,10 @@ class RustFactoredPolicy(nn.Module):
             self._prankster_id = -1
             self._neutralizinggas_id = -1
             self._freezedry_id = -1
+            self._choiceband_id = -1
+            self._choicespecs_id = -1
+            self._assaultvest_id = -1
+            self._toxicboost_id = -1
 
         # Remove per-slot PP/disabled from mon_scalars so the Transformer token is 100%
         # permutation-invariant to move slot order; PP/disabled feed directly into move_head
@@ -921,8 +929,34 @@ class RustFactoredPolicy(nn.Module):
         if self._purepower_id > 0:
             is_huge = is_huge | (ab_eff == self._purepower_id)
         huge_mult = torch.where(is_huge, 2.0, 1.0)
-        atk_eff = (_stage_m(23) * burn_atk_mult * huge_mult * present) / 4.0
-        spa_eff = (_stage_m(25) * present) / 4.0
+        magic_room = (glob[:, 57] > 0.5).unsqueeze(-1)
+        has_cb = (
+            (it == self._choiceband_id) & (~magic_room)
+            if self._choiceband_id > 0
+            else torch.zeros_like(it, dtype=torch.bool)
+        )
+        cb_mult = torch.where(has_cb, 1.5, 1.0)
+        has_cs = (
+            (it == self._choicespecs_id) & (~magic_room)
+            if self._choicespecs_id > 0
+            else torch.zeros_like(it, dtype=torch.bool)
+        )
+        cs_mult = torch.where(has_cs, 1.5, 1.0)
+        has_av = (
+            (it == self._assaultvest_id) & (~magic_room)
+            if self._assaultvest_id > 0
+            else torch.zeros_like(it, dtype=torch.bool)
+        )
+        av_mult = torch.where(has_av, 1.5, 1.0)
+        is_toxicboost = (
+            ab_eff == self._toxicboost_id
+            if self._toxicboost_id > 0
+            else torch.zeros_like(ab_eff, dtype=torch.bool)
+        )
+        is_poisoned = (mons[:, :, 19] > 0.5) | (mons[:, :, 20] > 0.5)
+        tb_mult = torch.where(is_toxicboost & is_poisoned, 2.0, 1.0)
+        atk_eff = (_stage_m(23) * burn_atk_mult * huge_mult * cb_mult * tb_mult * present) / 4.0
+        spa_eff = (_stage_m(25) * cs_mult * present) / 4.0
 
         sand = (glob[:, 42] > 0.5).unsqueeze(-1)
         snow = (glob[:, 43] > 0.5).unsqueeze(-1)
@@ -938,7 +972,7 @@ class RustFactoredPolicy(nn.Module):
         ref_mult = torch.where(torch.cat((own_ref, foe_ref), dim=1), 1.5, 1.0)
         ls_mult = torch.where(torch.cat((own_ls, foe_ls), dim=1), 1.5, 1.0)
         def_eff = (_stage_m(24) * snow_def * ref_mult * present) / 4.0
-        spd_eff = (_stage_m(26) * sand_spd * ls_mult * present) / 4.0
+        spd_eff = (_stage_m(26) * sand_spd * ls_mult * av_mult * present) / 4.0
 
         grounded = self._is_grounded_mask(mons, glob, it, ab_eff) & (present > 0.5)
         grounded_f = grounded.to(mons.dtype)
@@ -1546,6 +1580,57 @@ def upgrade_v3_to_v4(src: RustFactoredPolicy) -> RustFactoredPolicy:
         dst.combat_phys_proj.bias.zero_()
         dst.move_matchup_proj.weight.zero_()
         dst.move_matchup_proj.bias.zero_()
+    return dst.eval()
+
+
+def expand_dex_embeddings(
+    src: RustFactoredPolicy,
+    target_dex_sizes: dict[str, int] | None = None,
+) -> RustFactoredPolicy:
+    """Losslessly expand dex embedding tables on a policy when pikapro appends new dex entries.
+
+    Copies rows ``0..src_count`` (``0`` = padding/absent, ``1..src_count`` = existing IDs)
+    bit-exact into the larger model and zero-initializes newly added ID slots so any board
+    using only previously known IDs produces identical logits and value.
+    """
+    dst_dex = (
+        dict(target_dex_sizes)
+        if target_dex_sizes is not None
+        else champions_dex_sizes(src.format_id)
+    )
+    for key in ("species", "moves", "abilities", "items"):
+        if dst_dex[key] < src.dex_sizes[key]:
+            raise ValueError(
+                f"cannot shrink {key} dex size from {src.dex_sizes[key]} to {dst_dex[key]}"
+            )
+    dst = RustFactoredPolicy(
+        width=src.width,
+        layers=src.layers,
+        format_id=src.format_id,
+        dex_sizes=dst_dex,
+        policy_version=src.policy_version,
+        ffn_mult=src.ffn_mult,
+    ).to(src.device)
+    src_state = src.state_dict()
+    dst_state = dst.state_dict()
+    emb_limits = {
+        "species_emb.weight": src.dex_sizes["species"] + 1,
+        "item_emb.weight": src.dex_sizes["items"] + 1,
+        "ability_emb.weight": src.dex_sizes["abilities"] + 1,
+        "move_emb.weight": src.dex_sizes["moves"] + 1,
+    }
+    for key, tensor in src_state.items():
+        if key not in dst_state:
+            continue
+        dst_t = dst_state[key]
+        if dst_t.shape == tensor.shape:
+            dst_state[key] = tensor.detach().clone().to(dst.device)
+        elif key in emb_limits and tensor.shape[1] == dst_t.shape[1]:
+            keep = emb_limits[key]
+            expanded = torch.zeros_like(dst_t, device=dst.device, dtype=tensor.dtype)
+            expanded[:keep] = tensor.detach()[:keep].to(dst.device)
+            dst_state[key] = expanded
+    dst.load_state_dict(dst_state)
     return dst.eval()
 
 

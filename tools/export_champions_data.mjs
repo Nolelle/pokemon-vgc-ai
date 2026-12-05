@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
 
-const [, , showdownRepo, outDir, formatId = "gen9championsvgc2026regmc"] = process.argv;
+const [, , showdownRepo, outDir, formatId = "gen9championsvgc2026regmd"] = process.argv;
 if (!showdownRepo || !outDir) {
 	console.error("usage: node export_champions_data.mjs <showdown-repo> <output-dir> [format-id]");
 	process.exit(1);
@@ -75,7 +75,7 @@ for (const s of mod.species.all()) {
 		cosmeticFormes: s.cosmeticFormes || null,
 		tier: s.tier || null,
 		doublesTier: s.doublesTier || null,
-		isNonstandard: s.isNonstandard || null,
+		isNonstandard: s.isNonstandard || (ruleTable.isBannedSpecies(s) ? "Banned" : null),
 		eggGroups: s.eggGroups || [],
 		gender: s.gender || null,
 		genderRatio: s.genderRatio || null,
@@ -118,7 +118,7 @@ for (const m of mod.moves.all()) {
 		secondarySelfVolatileStatuses: secondarySelfVolatiles,
 		sideCondition: m.sideCondition ? m.sideCondition.toLowerCase() : null,
 		slotCondition: m.slotCondition ? m.slotCondition.toLowerCase() : null,
-		isNonstandard: m.isNonstandard || null,
+		isNonstandard: m.isNonstandard || (ruleTable.isBanned(`move:${m.id}`) ? "Banned" : null),
 	};
 }
 counts.moves = Object.keys(moves).length;

@@ -11,7 +11,7 @@ Two endpoints, verified manually:
     id/rating/uploadtime/players fields plus the battle `log` text (and `views`/
     `formatid`/`format`/`private`/`password`).
 
-As of writing, the live format is `gen9championsvgc2026regmc`. On 2026-09-30 the public
+As of writing, the live format is `gen9championsvgc2026regmd` (`vgc.config.FORMAT_ID`). On 2026-09-30 the public
 M-C listing held ~62.7k replays (~3k/day; 18.5k rated >=1200), so a full backfill needs
 `--max-pages` of roughly 1300+. The historical `gen9championsvgc2026regmb` tree has
 ~3000 replays, ~950 rated >=1200. `--min-rating` (default 1100) keeps this from

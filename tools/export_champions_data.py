@@ -17,7 +17,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from vgc.config import DATA_DIR, SHOWDOWN_REPO  # noqa: E402
+from vgc.config import DATA_DIR, FORMAT_ID, SHOWDOWN_REPO  # noqa: E402
 from vgc.node import find_node  # noqa: E402
 
 EXPORT_SCRIPT = Path(__file__).resolve().parent / "export_champions_data.mjs"
@@ -36,7 +36,7 @@ def main() -> int:
 
     node = find_node()
     result = subprocess.run(
-        [node, str(EXPORT_SCRIPT), str(SHOWDOWN_REPO), str(DATA_DIR)],
+        [node, str(EXPORT_SCRIPT), str(SHOWDOWN_REPO), str(DATA_DIR), FORMAT_ID],
         capture_output=True,
         text=True,
     )

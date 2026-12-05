@@ -1,7 +1,7 @@
 """Level-50 stat calculation under the Champions mod's **Stat Points** system.
 
 The champions mod (backing `vgc.config.FORMAT_ID`, currently
-`gen9championsvgc2026regmc`) replaces vanilla gen9's 0-252-per-stat / 510-total EV
+`gen9championsvgc2026regmd`) replaces vanilla gen9's 0-252-per-stat / 510-total EV
 system with **Stat Points**: max 32
 per stat, 66 total across all six stats (see CLAUDE.md). This is NOT the same number
 space as EVs -- a Stat Point is not "1/4 of an EV", it is a direct +1 to the post-base

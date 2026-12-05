@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Export the complete mechanics surface used by the Champions Reg M-C format.
+/** Export the complete mechanics surface used by the Champions Reg M-D format.
  *
  * This intentionally loads the fully merged Showdown Dex. Reading only
  * data/mods/champions/*.ts would miss the ordinary Gen 9 mechanics inherited by the
@@ -22,7 +22,7 @@ if (!showdownRepo) {
 }
 
 let outputPath = null;
-let formatId = "gen9championsvgc2026regmc";
+let formatId = "gen9championsvgc2026regmd";
 if (arg4) {
 	outputPath = arg3;
 	formatId = arg4;

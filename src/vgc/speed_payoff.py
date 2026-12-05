@@ -54,7 +54,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
-from vgc.config import DATA_DIR
+from vgc.config import DATA_DIR, FORMAT_ID
 from vgc.data import load_moves
 from vgc.plan_value import (
     PackedSet,
@@ -75,8 +75,11 @@ SCENARIOS = ("base", "ourtw", "foetw", "tr")
 PANEL_SIZE = 12  # most-used usage sets that serve as reference foes
 USAGE_SETS = 70  # most-used species stored as OPPONENT-side entries
 
-CACHE_PATH = DATA_DIR.parent / "usage" / "speed_payoff_cache.json"
-CHAOS_PATH = DATA_DIR.parent / "usage" / "gen9championsvgc2026regmc-1760.json"
+_USAGE_DIR = DATA_DIR.parent / "usage"
+_MD_CHAOS_PATH = _USAGE_DIR / f"{FORMAT_ID}-1760.json"
+_MC_CHAOS_PATH = _USAGE_DIR / "gen9championsvgc2026regmc-1760.json"
+CACHE_PATH = _USAGE_DIR / "speed_payoff_cache.json"
+CHAOS_PATH = _MD_CHAOS_PATH if _MD_CHAOS_PATH.exists() else _MC_CHAOS_PATH
 PROBE_SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "speed_payoff_probe.mjs"
 DEFAULT_SEEDS = (1,)
 
