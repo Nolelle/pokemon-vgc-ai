@@ -1,0 +1,181 @@
+diff --git a/crates/pikapro-py/src/python.rs b/crates/pikapro-py/src/python.rs
+index 2388dea..0ca3463 100644
+--- a/crates/pikapro-py/src/python.rs
++++ b/crates/pikapro-py/src/python.rs
+@@ -1771,6 +1771,29 @@ impl PyBattle {
+                             mp.disabled_moves =
+                                 list.into_iter().filter_map(|s| dex.move_by_name(&s)).collect();
+                         }
++                        if let Some(x) = md.get_item("used_moves")?
++                            && !x.is_none()
++                        {
++                            let list: Vec<String> = x.extract()?;
++                            mp.used_moves = list.into_iter().filter_map(|s| dex.move_by_name(&s)).collect();
++                        }
++                        if let Some(x) = md.get_item("transform_into")?
++                            && !x.is_none()
++                        {
++                            let s: String = x.extract()?;
++                            mp.transform_into = dex.species_by_name(&s);
++                        }
++                        if let Some(x) = md.get_item("transform_moves")?
++                            && !x.is_none()
++                        {
++                            let list: Vec<String> = x.extract()?;
++                            mp.transform_moves = list.into_iter().filter_map(|s| dex.move_by_name(&s)).collect();
++                        }
++                        if let Some(x) = md.get_item("forme_transient")?
++                            && !x.is_none()
++                        {
++                            mp.forme_transient = x.extract()?;
++                        }
+                         sp.mons.push(mp);
+                     }
+                 }
+diff --git a/crates/pikapro/src/patch.rs b/crates/pikapro/src/patch.rs
+index 802ec3f..99e5ea8 100644
+--- a/crates/pikapro/src/patch.rs
++++ b/crates/pikapro/src/patch.rs
+@@ -97,6 +97,17 @@ pub struct MonPatch {
+     pub move_pp: Vec<(MoveId, u8)>,
+     /// Explicitly disabled moves.
+     pub disabled_moves: Vec<MoveId>,
++    /// Moves used (PP deducted) since this Pokemon switched in: Showdown's
++    /// `moveSlot.used`, which Last Resort reads.
++    pub used_moves: Vec<MoveId>,
++    /// `forme_species` is a forme that does not survive switching out
++    /// (Stance Change, Forecast, ...): `formeChange(species, source, false)`.
++    pub forme_transient: bool,
++    /// Transformed (Transform / Imposter) into the foe Pokémon of this species.
++    pub transform_into: Option<SpeciesId>,
++    /// The transformed moves when known exactly (our own request); otherwise the
++    /// target's moves in this world are copied.
++    pub transform_moves: Vec<MoveId>,
+ }
+ 
+ /// Patch for one side.
+@@ -226,6 +237,12 @@ impl Battle {
+                 // Permanent Mega / forme change first so stats & types update before HP.
+                 if let Some(forme) = mp.forme_species
+                     && forme != mon.species
++                    && mp.forme_transient
++                {
++                    // Species, types and stats only; base species and ability stay.
++                    mon.change_species(dex, forme);
++                } else if let Some(forme) = mp.forme_species
++                    && forme != mon.species
+                 {
+                     mon.change_species(dex, forme);
+                     mon.base_species = forme;
+@@ -415,6 +432,14 @@ impl Battle {
+                         slot.disabled = true;
+                     }
+                 }
++                if !mp.used_moves.is_empty() {
++                    mon.record.used_moves = 0;
++                    for (i, slot) in mon.moves.iter().enumerate() {
++                        if mp.used_moves.contains(&slot.id) {
++                            mon.record.used_moves |= 1 << i;
++                        }
++                    }
++                }
+             }
+ 
+             // Reorder team so active slots sit at 0..MAX_ACTIVE as pikapro requires.
+@@ -534,6 +559,96 @@ impl Battle {
+             side.conditions = conds;
+         }
+ 
++        // Transform / Imposter: the active user takes the target's species, stats, types,
++        // ability and moves (5 PP), as `transformInto` does, but silently (no ability Start).
++        // Boosts stay as patched (they are the live ones); PP, disabled and used marks are
++        // re-applied to the copied moves.
++        for side_id in SideId::BOTH {
++            for mp in &patch.sides[side_id.index()].mons {
++                let (Some(own), Some(into_sp)) = (mp.match_species, mp.transform_into) else { continue };
++                let same_base = |a: SpeciesId, b: SpeciesId| a == b || dex.species(a).base_species == dex.species(b).base_species;
++                // Usually a foe; Transform can also target the user's own ally.
++                let Some(into) = self
++                    .state
++                    .side(side_id.foe())
++                    .team
++                    .iter()
++                    .find(|m| same_base(m.species, into_sp))
++                    .or_else(|| {
++                        self.state
++                            .side(side_id)
++                            .team
++                            .iter()
++                            .find(|m| same_base(m.species, into_sp) && !same_base(m.species, own))
++                    })
++                    .copied()
++                else {
++                    continue;
++                };
++                let side = self.state.side_mut(side_id);
++                let Some(idx) = side.active.iter().flatten().map(|&i| i as usize).find(|&i| {
++                    let m = &side.team[i];
++                    same_base(m.species, own) || same_base(m.base_species, own)
++                }) else {
++                    continue;
++                };
++                let mon = &mut side.team[idx];
++                if mon.volatiles.has(Volatiles::TRANSFORMED) {
++                    continue;
++                }
++                mon.volatile_counters.transform = Some(crate::state::TransformBase {
++                    species: into.species,
++                    own_species: mon.species,
++                    moves: mon.moves,
++                    stats: mon.stats,
++                    types: mon.types,
++                    base_types: mon.base_types,
++                });
++                mon.volatiles.add(Volatiles::TRANSFORMED);
++                for stat in [Stat::Atk, Stat::Def, Stat::SpA, Stat::SpD, Stat::Spe] {
++                    mon.stats[stat] = into.stats[stat];
++                }
++                let types = into.volatile_counters.types.unwrap_or(into.base_types);
++                mon.base_types = types;
++                mon.volatile_counters.types = Some(types);
++                resolve::manipulation::refresh_types(mon);
++                let base_speed = dex.species(into.species).base_stats[Stat::Spe];
++                mon.speed = crate::stats::calc_stat(
++                    Stat::Spe, base_speed, mon.ivs[Stat::Spe], mon.evs[Stat::Spe], mon.level, mon.nature,
++                ) as i32;
++                mon.ability = into.ability;
++                let mut copied = into.moves;
++                if !mp.transform_moves.is_empty() {
++                    copied = StackVec::new();
++                    for &id in mp.transform_moves.iter().take(4) {
++                        let target = into.moves.iter().find(|s| s.id == id).and_then(|s| s.target);
++                        copied.push(crate::state::MoveSlot { id, pp: 0, max_pp: 0, disabled: false, target });
++                    }
++                }
++                mon.moves = copied
++                    .iter()
++                    .map(|slot| {
++                        let pp = dex.move_(slot.id).pp.min(5);
++                        let pp_now = mp.move_pp.iter().find(|&&(id, _)| id == slot.id).map_or(pp, |&(_, p)| p.min(pp));
++                        crate::state::MoveSlot {
++                            id: slot.id,
++                            pp: pp_now,
++                            max_pp: pp,
++                            disabled: mp.disabled_moves.contains(&slot.id),
++                            target: slot.target,
++                        }
++                    })
++                    .collect();
++                mon.record.base_used_moves = mon.record.used_moves;
++                mon.record.used_moves = 0;
++                for (i, slot) in mon.moves.iter().enumerate() {
++                    if mp.used_moves.contains(&slot.id) {
++                        mon.record.used_moves |= 1 << i;
++                    }
++                }
++            }
++        }
++
+         // Refresh requests based on force_switch flags.
+         let fs_p1 = patch.sides[0].force_switch;
+         let fs_p2 = patch.sides[1].force_switch;

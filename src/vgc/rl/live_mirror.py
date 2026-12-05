@@ -225,6 +225,23 @@ def _disabled_move_payload(battle) -> dict[str, dict[str, dict[str, str]]]:
                 ),
                 None,
             )
+            if move is None:
+                # The record keeps the forme it switched in as (Floette-Eternal); it may have
+                # Mega Evolved since (Floette-Mega). Match by base species.
+                species_db = load_species()
+
+                def base(species_id: str) -> str:
+                    entry = species_db.get(species_id) or {}
+                    return to_id(entry.get("baseSpecies")) or species_id
+
+                move = next(
+                    (
+                        recorded
+                        for (role, sp), recorded in disabled.items()
+                        if role == roles[key] and sp and base(sp) == base(mon.species_id)
+                    ),
+                    None,
+                )
             if move:
                 result.setdefault(key, {})[mon.species_id] = {"disabledMove": move}
     return result

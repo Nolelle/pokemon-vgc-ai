@@ -1153,3 +1153,14 @@
     - Sweep D (`offline/audit_mirror_fidelity.py --battles 60 --seed 999 --fail-on-unexplained`): **`60` battles (`886` steps, `930` oracle pairs, `754` pass, `175` gap-explained), `0` unexplained defects, `0` errors**.
     - Sweep E (end-to-end Reg M-D Showcase games via `search_teampreview_rust` + `search_public_rust` on expanded `policy_5000000.pt`, 8 `matrix` + 8 `hybrid`): **`16/16` completed, `398` decisions, `0` fallbacks, `0` crashes**.
   - Unit & lint check: `pytest tests/test_mirror_fidelity.py tests/test_poke_env_repairs.py tests/test_mechanics_state.py -q` (**`81 passed, 3 deselected`**); `ruff check .` passed.
+
+## 2026-12-05 – Integrate PR #69 (12 Fuzz/Mirror Bug Fixes + `pikapro` Patch `0002`) onto Reg M-D `main`
+- **Merged `main` (PR #68: `pikapro 0.3.0` + Reg M-D `25a8c11`) into PR #69 (`claude/project-thread-59x072`):**
+  - Preserved both PR #68 (`pikapro 0.3.0` @ `eacb6751`, Reg M-D Showcase teams, `commander_volatiles`, Costar/Slow Start/Greninja fixes) and PR #69 (multi-patch loader in `.github/scripts/build_patched_pikapro.sh`, `patches/pikapro/0002-transform-last-resort-transient-formes.patch`, `used_moves`/`forme_transient`/`transform_into`/`transform_moves` in `rust_search`, `BattleMemory`, `poke_env_compat` repairs, `live_mirror`, `ladder/run_ladder.py`, `offline/fuzz_rust_stack.py`, `tools/fuzz_random_teams.mjs`).
+  - Updated `tools/fuzz_random_teams.mjs`, `offline/fuzz_rust_stack.py`, `offline/audit_rust_mirror_fidelity.py`, and `tests/test_rust_pipeline.py` to default to `gen9championsvgc2026regmd` / `vgc.config.FORMAT_ID`, skip `"S"`-slot abilities in random team generation, and invoke Node via `vgc.node.find_node()`.
+  - Applied `patches/pikapro/0002-transform-last-resort-transient-formes.patch` onto local `/Users/edmundyu/code/projects/pikapro-engine` (`v0.3.0-vgc-patched`) and reinstalled `pikapro==0.3.0` into `.venv`.
+- **Verification on combined Reg M-D + `pikapro 0.3.0` (`0001` + `0002`) stack:**
+  - `ruff check .`: passed (`0` errors).
+  - `.venv/bin/python -m pytest -q -rfs`: **`1,694` passed, `5` skipped** (missing local scratch checkpoints/dataset only; `0` `pikapro` skips), `267` integration deselected.
+  - `offline/audit_rust_mirror_fidelity.py --battles 100 --random-teams 60 --seed 20261205 --fail-on-unexplained`: **`2,200 / 2,200` (`100.0%`) exact passes (`0` mismatches)**.
+  - `offline/fuzz_rust_stack.py --battles 40 --workers 4 --seed 20261205`: **`40` battles, `860` steps, `66` preview + `1,280` turn decisions, `0` bugs**.

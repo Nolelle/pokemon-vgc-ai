@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check out public spedr/pikapro-engine at the pinned v0.3.0 commit, apply our local
-# patch (patches/pikapro/0001-rich-encoder-and-patch-public.patch), and build a wheel
+# patches (patches/pikapro/*.patch, in name order), and build a wheel
 # into <wheel_dir>. No-ops on cache hit when a built wheel already exists there.
 #
 #   build_patched_pikapro.sh <wheel_dir>
@@ -20,9 +20,10 @@ if compgen -G "$wheel_dir/pikapro-*.whl" > /dev/null; then
 fi
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
-patch_file="$repo_root/patches/pikapro/0001-rich-encoder-and-patch-public.patch"
-if [ ! -f "$patch_file" ]; then
-  echo "::error::missing pikapro patch at $patch_file" >&2
+shopt -s nullglob
+patch_files=("$repo_root"/patches/pikapro/*.patch)
+if [ "${#patch_files[@]}" -eq 0 ]; then
+  echo "::error::no pikapro patches under $repo_root/patches/pikapro" >&2
   exit 1
 fi
 
@@ -38,12 +39,14 @@ git -C "$src_dir" checkout --quiet FETCH_HEAD
 
 # Normalize legacy sdist-rooted a/python/pikapro/ headers (from diff -ruN) to the monorepo
 # crate path crates/pikapro-py/python/pikapro/, while leaving already-normalized patches intact.
-norm_patch="$tmp_dir/normalized.patch"
-sed -E \
-  's#(^|[[:space:]])(a|b)/python/pikapro/#\1\2/crates/pikapro-py/python/pikapro/#g' \
-  "$patch_file" > "$norm_patch"
-
-(cd "$src_dir" && patch -p1 --batch --forward < "$norm_patch")
+for patch_file in "${patch_files[@]}"; do
+  echo "applying $(basename "$patch_file")"
+  norm_patch="$tmp_dir/normalized.patch"
+  sed -E \
+    's#(^|[[:space:]])(a|b)/python/pikapro/#\1\2/crates/pikapro-py/python/pikapro/#g' \
+    "$patch_file" > "$norm_patch"
+  (cd "$src_dir" && patch -p1 --batch --forward < "$norm_patch")
+done
 
 mkdir -p "$wheel_dir"
 uv build --wheel --out-dir "$wheel_dir" "$src_dir/crates/pikapro-py"

@@ -46,10 +46,12 @@ for the current playing/training stack (historical audits and pre-Rust plans now
   AlphaZero-style loop (Phase D) before pushing live M-D ladder Elo toward 1700+.
 - **Note on `.venv` and `pikapro-engine`:** patched `pikapro 0.3.0` is built from permanent
   sibling checkout `/Users/edmundyu/code/projects/pikapro-engine` (`v0.3.0-vgc-patched` @
-  `eacb6751` + [`patches/pikapro/0001-rich-encoder-and-patch-public.patch`](patches/pikapro/0001-rich-encoder-and-patch-public.patch))
+  `eacb6751` + [`patches/pikapro/0001-rich-encoder-and-patch-public.patch`](patches/pikapro/0001-rich-encoder-and-patch-public.patch) +
+  [`0002-transform-last-resort-transient-formes.patch`](patches/pikapro/0002-transform-last-resort-transient-formes.patch))
   and installed in `.venv` (`95`-col rich encoder, `ITEM_LOST_THIS_STINT`, `flash_fire`/
-  `imprison`/`commanded`/`commanding` in `patch_public`, Showdown `412331b93` Flash Fire
-  & `239efba02` Order Up Commander fixes). Avoid overwriting `.venv` with `uv sync` without
+  `imprison`/`commanded`/`commanding`/`used_moves`/`forme_transient`/`transform_into` in
+  `patch_public`, Showdown `412331b93` Flash Fire & `239efba02` Order Up Commander fixes).
+  Avoid overwriting `.venv` with `uv sync` without
   reinstalling `/Users/edmundyu/code/projects/pikapro-engine/crates/pikapro-py`.
 
 ## Regulation M-D (2026-12-03)

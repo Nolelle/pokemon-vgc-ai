@@ -1663,3 +1663,190 @@ def test_reviving_fallback_produces_exact_legal_revival_blessing_choice() -> Non
         assert audit["reviving_fallback"] is True
     assert a_mcts["search_mode"] == "mcts"
     assert a_hyb["search_mode"] == "hybrid"
+
+
+def test_search_value_stays_a_win_expectation_with_prior_bonus() -> None:
+    """Fuzz regression: the solved matrix carries the KL prior bonus, so the reported game
+    value drifted outside [-1, 1] (seen at -1.0007 in live-stack fuzzing)."""
+
+    team = TEAM_PATH.read_text().strip()
+    policy = RustFactoredPolicy(width=32, layers=1).eval()
+    with ReplicaRustWorker() as worker:
+        live = DirectBattle.start(worker, "value-clamp", team, team, seed=[1, 2, 3, 4])
+        try:
+            live.step({"p1": "team 1234", "p2": "team 1234"})
+            # A huge bonus makes every row payoff far below -1 before the clamp.
+            res, _ = search_public_rust(
+                live.battles["p1"], team, policy, worlds=2, actions=4, seeds=1,
+                iterations=100, prior_bonus=5.0,
+            )
+            assert -1.0 <= res.value <= 1.0
+        finally:
+            live.close()
+
+
+def test_rust_search_player_falls_back_to_policy_when_no_search_wire_is_legal(tmp_path, monkeypatch) -> None:
+    """Fuzz regression: when the mirror's rebuild disagrees with the real request (our own
+    transformed Ditto keeps its pre-Transform moves there), every search wire was illegal
+    and decide() raised, so the live wrapper played a RANDOM move. It must now play the
+    policy's pick over the real request."""
+
+    import sys
+
+    from vgc.actions import enumerate_joint_orders
+    from vgc.config import FORMAT_ID
+    from vgc.models import PolicyConfig
+    from vgc.rl.replica_search import ReplicaSearchResult
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ladder"))
+    import run_ladder
+
+    import vgc.rl.rust_search as rs
+
+    def _bogus_search(*args, **kwargs):
+        # 'move 9' names no move slot in any real request.
+        return (
+            ReplicaSearchResult(("move 9, move 9",), (1.0,), 0.0, (), (), 0.0),
+            {"root_slot_moves": [["a"], ["b"]], "root_team_species": []},
+        )
+
+    monkeypatch.setattr(rs, "search_public_rust", _bogus_search)
+    team = TEAM_PATH.read_text().strip()
+    ckpt = save_rust_policy(tmp_path / "rust.pt", RustFactoredPolicy(width=32, layers=1, policy_version=4).eval())
+    player = run_ladder._make_session_player(
+        checkpoint_path=ckpt,
+        device="cpu",
+        policy_mode="rust-search",
+        artifacts_dir=tmp_path / "artifacts",
+        log_path=tmp_path / "log.jsonl",
+        session_id="unit",
+        config=PolicyConfig(),
+        team=team,
+        battle_format=FORMAT_ID,
+        start_listening=False,
+    )
+    tag = "fallback-unit"
+    with ReplicaRustWorker() as worker:
+        live = DirectBattle.start(worker, tag, team, team, seed=[1, 2, 3, 4], usernames={"p1": player.username, "p2": "foe"})
+
+        def _feed(lines):
+            for line in lines:
+                msg = line.split("|")
+                if len(msg) > 1:
+                    player._observe_raw_protocol_line(tag, msg)
+
+        try:
+            _feed(live.last_lines["p1"])
+            res = live.step({"p1": "team 1234", "p2": "team 1234"})
+            _feed(res.lines["p1"])
+            battle = live.battles["p1"]
+            battle._battle_tag = tag
+            legal = enumerate_joint_orders(battle)
+            order = player.decide(battle)
+            assert order in legal
+            assert player.rust_search_unmatched == 1
+        finally:
+            live.close()
+
+
+_IMPOSTER_TEAM = (
+    "Ditto||ChoiceScarf|Imposter|Transform|Relaxed|32,,32,,2,||||50|]"
+    "Hippowdon||RedCard|SandStream|HelpingHand,Round,IceFang,HeavySlam|Quirky|26,1,10,23,,6||||50|]"
+    "Castform||Charcoal|Forecast|Protect,CosmicPower,FutureSight,WeatherBall|Lax|13,2,14,1,29,1||||50|]"
+    "Mimikyu||WhiteHerb|Disguise|BurningJealousy,Copycat,Safeguard,SleepTalk|Serious|3,8,1,24,15,12||||50|]"
+    "Mr. Rime||Leftovers|IceBody|MagicRoom,StompingTantrum,Safeguard,Avalanche|Lonely|3,8,17,10,21,7||||50|]"
+    "Vivillon||OccaBerry|FriendGuard|StruggleBug,Tailwind,GigaDrain,IronDefense|Quiet|26,5,6,6,10,11||||50|"
+)
+_IMPOSTER_FOE = (
+    "Qwilfish||KingsRock|Intimidate|SludgeBomb,SelfDestruct,Facade,Taunt|Mild|2,,2,22,6,26||||50|]"
+    "Baxcalibur||IcyRock|IceBody|FreezeDry,DracoMeteor,Protect,StompingTantrum|Quirky|5,20,8,4,7,15||||50|]"
+    "Metagross||YacheBerry|ClearBody|IronHead,Snore,SunnyDay,AerialAce|Modest|20,7,15,6,3,3|N|||50|]"
+    "Mabosstiff||ChartiBerry|Stakeout|Protect,SunnyDay,Bite,JawLock|Careful|2,28,5,28,3,||||50|]"
+    "Pincurchin||SpellTag|LightningRod|Spikes,Recover,Thunder,Snore|Lax|30,,2,,31,3||||50|]"
+    "Vivillon|VivillonJungle|BlackBelt|CompoundEyes|Protect,StunSpore,StringShot,Pounce|Modest|12,1,18,19,7,9||||50|"
+)
+
+
+@pytest.mark.parametrize("seed", [2, 4, 6, 8])
+def test_matrix_search_survives_our_legal_options_differing_across_worlds(seed: int) -> None:
+    """Fuzz regression: our Imposter Ditto copies the HYPOTHESIZED set of the foe it faces,
+    so its moves (and which ones take a target) differ per belief world. Candidates ranked
+    in world 0 were submitted to every world unchecked and one `[Invalid choice]` aborted
+    the whole search ("can't choose a target for Protect"), i.e. a live fallback."""
+
+    policy = RustFactoredPolicy(width=32, layers=1, policy_version=4).eval()
+    with ReplicaRustWorker() as worker:
+        live = DirectBattle.start(worker, "imposter", _IMPOSTER_TEAM, _IMPOSTER_FOE, seed=[seed, 2, 3, 4])
+        try:
+            live.step({"p1": "team 1234", "p2": "team 2134"})
+            res, _ = search_public_rust(
+                live.battles["p1"], _IMPOSTER_TEAM, policy, worlds=10, actions=6, seeds=1,
+                iterations=100, seed=seed,
+            )
+            assert res.actions
+            assert sum(res.probabilities) == pytest.approx(1.0, abs=1e-5)
+        finally:
+            live.close()
+
+
+_PATCH_TEAM = (
+    "Dragapult||ChoiceScarf|ClearBody|UTurn,NightShade,LastResort,SleepTalk|Jolly|,32,,,2,32||||50|]"
+    "Aegislash||Leftovers|StanceChange|SwordsDance,ShadowBall,KingsShield,Protect|Quiet|32,,,32,2,||||50|]"
+    "Ditto||QuickClaw|Imposter|Transform|Relaxed|32,,32,,2,||||50|]"
+    "Hippowdon||RedCard|SandStream|HelpingHand,Round,IceFang,HeavySlam|Quirky|26,1,10,23,,6||||50|]"
+    "Castform||Charcoal|Forecast|Protect,CosmicPower,FutureSight,WeatherBall|Lax|13,2,14,1,29,1||||50|]"
+    "Pincurchin||SpellTag|LightningRod|Spikes,Recover,Thunder,Snore|Lax|30,,2,,31,3||||50|"
+)
+
+
+def _patched(own_mons: list[dict], active: list[str]) -> pikapro.Battle:
+    battle = pikapro.Battle("championsvgc", [_PATCH_TEAM, _IMPOSTER_FOE], seed=[1, 2, 3, 4], log=False)
+    battle.submit(0, "team 1234")
+    battle.submit(1, "team 1234")
+    battle.patch_public(
+        {
+            "turn": 3,
+            "sides": [
+                {"mons": own_mons, "active_species": active},
+                {"mons": [], "active_species": ["qwilfish", "baxcalibur"]},
+            ],
+        }
+    )
+    return battle
+
+
+def _slot_moves(battle: pikapro.Battle, slot: int) -> dict[str, bool]:
+    return {m.id: m.disabled for m in battle.request(0).kind.active[slot].moves.value}
+
+
+def test_patch_public_rebuilds_last_resort_temporary_formes_and_transform() -> None:
+    """Mirror-audit regressions (needs the patched pikapro, see patches/pikapro/):
+    Champions disables Last Resort until every other move was used this stint; Aegislash-Blade
+    is a temporary forme (the request keeps the base name, and it reverts on switching out);
+    a transformed Ditto must offer its copied moves, not Transform."""
+
+    fresh = _patched([], ["dragapult", "aegislash"])
+    assert _slot_moves(fresh, 0)["Last Resort"] is True
+    used = _patched(
+        [{"species": "dragapult", "used_moves": ["uturn", "nightshade", "sleeptalk"]}],
+        ["dragapult", "aegislash"],
+    )
+    assert _slot_moves(used, 0)["Last Resort"] is False
+
+    blade = _patched(
+        [{"species": "aegislash", "forme": "aegislashblade", "forme_transient": True}],
+        ["dragapult", "aegislash"],
+    )
+    assert [p.species for p in blade.request(0).pokemon][1] == "Aegislash"
+
+    ditto = _patched(
+        [
+            {
+                "species": "ditto",
+                "transform_into": "qwilfish",
+                "transform_moves": ["sludgebomb", "selfdestruct", "facade", "taunt"],
+            }
+        ],
+        ["ditto", "aegislash"],
+    )
+    assert set(_slot_moves(ditto, 0)) == {"Sludge Bomb", "Self-Destruct", "Facade", "Taunt"}

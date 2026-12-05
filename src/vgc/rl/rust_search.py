@@ -64,6 +64,26 @@ _STATUS_NAMES = {
 }
 
 
+# Battle-only formes that revert when the Pokemon switches out (Showdown's
+# `formeChange(species, source, false)`), unlike Megas, Palafin-Hero or Mimikyu-Busted.
+TRANSIENT_FORMES = frozenset(
+    {
+        "aegislashblade",
+        "castformsunny",
+        "castformrainy",
+        "castformsnowy",
+        "cherrimsunshine",
+        "darmanitanzen",
+        "darmanitangalarzen",
+        "meloettapirouette",
+        "wishiwashischool",
+        "miniormeteor",
+        "cramorantgulping",
+        "cramorantgorging",
+        "morpekohangry",
+    }
+)
+
 def _pack_sets(sets: list[dict[str, Any]]) -> str:
     """Serialize `_opponent_sets` dicts into Showdown packed format for `pikapro.Battle`."""
     parts: list[str] = []
@@ -226,6 +246,23 @@ def _side_patch_from_snapshot(
             entry["last_move"] = last_move
         if forme:
             entry["forme"] = forme
+            if forme in TRANSIENT_FORMES:
+                entry["forme_transient"] = True
+        if is_active and memory is not None and role is not None and hasattr(
+            memory, "used_this_stint"
+        ):
+            used = memory.used_this_stint(role, mon_name)
+            if used:
+                entry["used_moves"] = sorted(used)
+            target = memory.transform_target(role, mon_name)
+            if target and m.get("transformed", True):
+                entry["transform_into"] = target
+                if is_own:
+                    # Our request lists the copied moves exactly; the target's moves in a
+                    # belief world are only a guess.
+                    entry["transform_moves"] = [
+                        str(mv["id"]) for mv in (m.get("moves") or []) if isinstance(mv, dict) and mv.get("id")
+                    ]
         if status:
             entry["status"] = status
             entry["status_turns"] = status_turns
@@ -1757,6 +1794,35 @@ def search_public_rust(
 
         root_obs = (world_roots[0], world_roots[0].our_side_idx)
         our_ranked_list, our_prior_map = _rank_for_side(world_roots[0], world_roots[0].our_side_idx)
+        # Our candidates are ranked in world 0 but submitted in every world. Our own legal
+        # options can depend on the hidden-opponent hypothesis (an Imposter Ditto copies the
+        # guessed set of its target; a guessed trapping ability removes switches), and one
+        # illegal submit used to abort the whole search. Keep candidates legal everywhere;
+        # if none is, keep only the worlds that agree with world 0 on its top candidate.
+        world_legal = [
+            {str(c) for c in r.battle.legal_choices(r.our_side_idx)}
+            if r.battle.request_kind(r.our_side_idx) != "wait"
+            else None
+            for r in world_roots
+        ]
+        common = [
+            c for c in our_ranked_list
+            if c == "<wait>" or all(lg is None or c in lg for lg in world_legal)
+        ]
+        if common:
+            our_ranked_list = common
+        else:
+            top = our_ranked_list[0]
+            keep = [
+                wi for wi, lg in enumerate(world_legal)
+                if wi == 0 or lg is None or top in lg
+            ]
+            world_roots = [world_roots[wi] for wi in keep]
+            sampled = [sampled[wi] for wi in keep]
+            our_ranked_list = [
+                c for c in our_ranked_list
+                if all(world_legal[wi] is None or c in world_legal[wi] for wi in keep)
+            ]
         our_orders_tuple = tuple(our_ranked_list[:actions])
         scored_priors[id(root_obs)] = our_prior_map
 
@@ -2209,6 +2275,12 @@ def search_public_rust(
         if hybrid_audit is not None:
             audit["search_mode"] = "hybrid"
             audit["hybrid"] = hybrid_audit
+        # The solved matrix carries the KL prior bonus (and Hybrid's clamp allows
+        # 1 + prior_bonus), so its game value can drift just outside [-1, 1]. Callers and
+        # any future value targets treat `value` as a win/loss expectation: clamp it.
+        clamped = float(np.clip(result.value, -1.0, 1.0))
+        if clamped != result.value:
+            result = dataclasses.replace(result, value=clamped)
         return result, audit
     finally:
         vars(battle).update(private)

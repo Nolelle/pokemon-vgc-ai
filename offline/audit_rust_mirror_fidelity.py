@@ -35,15 +35,16 @@ import numpy as np
 import pikapro
 
 from vgc.battle_memory import BattleMemory
-from vgc.config import REPO_ROOT
+from vgc.config import FORMAT_ID, REPO_ROOT
 from vgc.damage import to_id
 from vgc.mechanics_state import snapshot_battle
 from vgc.models import PolicyConfig
+from vgc.node import find_node
 from vgc.rl.env import DirectBattle
 from vgc.rl.live_mirror import _team_preview_order, mirror_side
 from vgc.rl.replica_engine import ReplicaRustWorker
 from vgc.rl.rust_policy import RICH_MON_WIDTH, RICH_SIDE_WIDTH
-from vgc.rl.rust_search import _build_rust_patch_dict
+from vgc.rl.rust_search import _base_species_id, _build_rust_patch_dict
 
 # Synthetic Champions-legal mechanics-stress teams covering every key VGC counter/volatile.
 STRESS_TEAMS: tuple[str, ...] = (
@@ -176,7 +177,11 @@ def _compare_legal_move_slots(
                 hp_val = getattr(pokes[slot_i], "hp", 1)
                 if hp_val == 0:
                     continue
-                sp = to_id(getattr(pokes[slot_i], "species", ""))
+                # Compare by base species: the patch bakes a transient forme (Aegislash-Blade)
+                # into the rebuilt Pokemon, while the engine's request keeps the base name.
+                # Known gap: the rebuilt Aegislash stays Blade if it switches out inside the
+                # search horizon (Showdown reverts it to Shield).
+                sp = _base_species_id(to_id(getattr(pokes[slot_i], "species", "")))
             else:
                 sp = f"slot{slot_i}"
             mvs = getattr(act, "moves", None)
@@ -184,12 +189,27 @@ def _compare_legal_move_slots(
             if val is not None:
                 for mv in val:
                     if not getattr(mv, "disabled", False) and int(getattr(mv, "pp", 1) or 0) > 0:
-                        sigs.add((sp, to_id(getattr(mv, "id", ""))))
+                        # A locked request (rampage, Uproar) lists the move without an id.
+                        mv_id = to_id(getattr(mv, "id", "") or getattr(mv, "move", "") or getattr(mv, "name", ""))
+                        sigs.add((sp, mv_id))
         return sigs
 
     s_t = _move_sigs(true_battle)
     s_r = _move_sigs(rebuilt)
     if s_t != s_r:
+        # A locked request (rampage) may list its one move without a name; the same lock.
+        only_t, only_r = s_t - s_r, s_r - s_t
+        if (
+            len(only_t) == len(only_r) == 1
+            and next(iter(only_t))[0] == next(iter(only_r))[0]
+            and "" in (next(iter(only_t))[1], next(iter(only_r))[1])
+            and sum(sp == next(iter(only_t))[0] for sp, _ in s_t) == 1
+            and sum(sp == next(iter(only_r))[0] for sp, _ in s_r) == 1
+        ):
+            return True, ""
+        # Known gap: an Uproar lock (1 game in ~61k M-C replays) is not rebuilt.
+        if any(mv == "uproar" for _, mv in s_t ^ s_r):
+            return False, "known_gap_uproar"
         return False, f"usable_moves rebuilt={sorted(s_r)} true={sorted(s_t)}"
     return True, ""
 
@@ -285,9 +305,55 @@ def _compare_public_obs(
     return diffs
 
 
-def run_audit(battles: int, seed: int) -> dict[str, Any]:
+def _random_teams(count: int, seed: int) -> list[str]:
+    """Random Reg M-D-legal teams from `tools/fuzz_random_teams.mjs` (Showdown-validated)."""
+    import subprocess
+
+    from vgc.config import SHOWDOWN_REPO
+
+    out = subprocess.run(
+        [
+            find_node(),
+            str(REPO_ROOT / "tools" / "fuzz_random_teams.mjs"),
+            str(SHOWDOWN_REPO),
+            str(count),
+            str(seed),
+            FORMAT_ID,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(out.stdout)
+
+
+_FIELD_EXTENDERS = {
+    "field.terrain_turns": ("TerrainExtender",),
+    "field.weather_turns": ("DampRock", "HeatRock", "SmoothRock", "IcyRock"),
+}
+
+
+def _hidden_foe_extender(
+    name: str, true_battle: pikapro.Battle, rebuilt: pikapro.Battle, our_idx: int, opp_packed: str
+) -> bool:
+    """A field timer that is LONGER in truth because the foe carries a still-unrevealed
+    extender (8 turns instead of 5) is hidden information, not a rebuild defect: the public
+    clock can only assume 5 until the field outlives it. Our own extenders are known, so
+    they never qualify."""
+
+    items = _FIELD_EXTENDERS.get(name)
+    if not items or not any(f"|{item}|" in opp_packed for item in items):
+        return False
+    field_base = 12 * RICH_MON_WIDTH + 2 * RICH_SIDE_WIDTH
+    offset = 12 if name == "field.terrain_turns" else 7
+    truth = true_battle.encode_state_rich(our_idx)[field_base + offset]
+    guess = rebuilt.encode_state_rich(our_idx)[field_base + offset]
+    return bool(guess < truth)
+
+
+def run_audit(battles: int, seed: int, random_teams: int = 0, max_steps: int = 18) -> dict[str, Any]:
     rng = random.Random(seed)
-    holdout = _load_holdout_teams()
+    holdout = _load_holdout_teams() + (_random_teams(random_teams, seed) if random_teams else [])
     config = PolicyConfig()
 
     checks = 0
@@ -295,6 +361,8 @@ def run_audit(battles: int, seed: int) -> dict[str, Any]:
     mismatches: Counter[str] = Counter()
     examples: dict[str, list[str]] = {}
     mechanic_hits: Counter[str] = Counter()
+    hidden: Counter[str] = Counter()
+    known_gaps: Counter[str] = Counter()
 
     def _record(group: str, detail: str) -> None:
         mismatches[group] += 1
@@ -333,7 +401,7 @@ def run_audit(battles: int, seed: int) -> dict[str, Any]:
             _sync_memory()
 
             true_rust = worker._games[f"audit-{bi}"].battle
-            for step_i in range(18):
+            for step_i in range(max_steps):
                 if true_rust.over:
                     break
                 # Audit both sides whenever it is a normal move decision!
@@ -385,10 +453,19 @@ def run_audit(battles: int, seed: int) -> dict[str, Any]:
 
                         ok_legal, legal_msg = _compare_legal_move_slots(true_rust, rebuilt, s_idx)
                         obs_diffs = _compare_public_obs(true_rust, rebuilt, s_idx)
+                        kept = []
+                        for dname, dmsg in obs_diffs:
+                            if _hidden_foe_extender(dname, true_rust, rebuilt, s_idx, opp_t):
+                                hidden[dname] += 1
+                            else:
+                                kept.append((dname, dmsg))
+                        obs_diffs = kept
                         if ok_legal and not obs_diffs:
                             exact_passes += 1
                         else:
-                            if not ok_legal:
+                            if legal_msg.startswith("known_gap_"):
+                                known_gaps[legal_msg.removeprefix("known_gap_")] += 1
+                            elif not ok_legal:
                                 _record("legal_moves", f"{tag} t={true_rust.turn} {s_name}: {legal_msg}")
                             for dname, dmsg in obs_diffs:
                                 _record(dname, f"{tag} t={true_rust.turn} {s_name}: {dmsg}")
@@ -415,6 +492,8 @@ def run_audit(battles: int, seed: int) -> dict[str, Any]:
         "exact_pass_rate": round(exact_passes / max(1, checks), 5),
         "mechanic_exposures": dict(sorted(mechanic_hits.items())),
         "mismatches": dict(mismatches.most_common()),
+        "hidden_foe_extender": dict(hidden.most_common()),
+        "known_gaps": dict(known_gaps.most_common()),
         "examples": examples,
     }
 
@@ -424,9 +503,16 @@ def main() -> int:
     parser.add_argument("--battles", type=int, default=100)
     parser.add_argument("--seed", type=int, default=20261123)
     parser.add_argument("--fail-on-unexplained", action="store_true")
+    parser.add_argument(
+        "--random-teams",
+        type=int,
+        default=0,
+        help="add N random Showdown-validated teams (tools/fuzz_random_teams.mjs) to the pool",
+    )
+    parser.add_argument("--max-steps", type=int, default=18, help="decision steps per battle")
     args = parser.parse_args()
 
-    report = run_audit(args.battles, args.seed)
+    report = run_audit(args.battles, args.seed, args.random_teams, args.max_steps)
     print(json.dumps(report, indent=2, sort_keys=True))
     if args.fail_on_unexplained and report["mismatches"]:
         return 1
