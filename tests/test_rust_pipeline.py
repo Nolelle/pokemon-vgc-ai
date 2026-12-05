@@ -1786,3 +1786,66 @@ def test_matrix_search_survives_our_legal_options_differing_across_worlds(seed: 
             assert sum(res.probabilities) == pytest.approx(1.0, abs=1e-5)
         finally:
             live.close()
+
+
+_PATCH_TEAM = (
+    "Dragapult||ChoiceScarf|ClearBody|UTurn,NightShade,LastResort,SleepTalk|Jolly|,32,,,2,32||||50|]"
+    "Aegislash||Leftovers|StanceChange|SwordsDance,ShadowBall,KingsShield,Protect|Quiet|32,,,32,2,||||50|]"
+    "Ditto||QuickClaw|Imposter|Transform|Relaxed|32,,32,,2,||||50|]"
+    "Hippowdon||RedCard|SandStream|HelpingHand,Round,IceFang,HeavySlam|Quirky|26,1,10,23,,6||||50|]"
+    "Castform||Charcoal|Forecast|Protect,CosmicPower,FutureSight,WeatherBall|Lax|13,2,14,1,29,1||||50|]"
+    "Pincurchin||SpellTag|LightningRod|Spikes,Recover,Thunder,Snore|Lax|30,,2,,31,3||||50|"
+)
+
+
+def _patched(own_mons: list[dict], active: list[str]) -> pikapro.Battle:
+    battle = pikapro.Battle("championsvgc", [_PATCH_TEAM, _IMPOSTER_FOE], seed=[1, 2, 3, 4], log=False)
+    battle.submit(0, "team 1234")
+    battle.submit(1, "team 1234")
+    battle.patch_public(
+        {
+            "turn": 3,
+            "sides": [
+                {"mons": own_mons, "active_species": active},
+                {"mons": [], "active_species": ["qwilfish", "baxcalibur"]},
+            ],
+        }
+    )
+    return battle
+
+
+def _slot_moves(battle: pikapro.Battle, slot: int) -> dict[str, bool]:
+    return {m.id: m.disabled for m in battle.request(0).kind.active[slot].moves.value}
+
+
+def test_patch_public_rebuilds_last_resort_temporary_formes_and_transform() -> None:
+    """Mirror-audit regressions (needs the patched pikapro, see patches/pikapro/):
+    Champions disables Last Resort until every other move was used this stint; Aegislash-Blade
+    is a temporary forme (the request keeps the base name, and it reverts on switching out);
+    a transformed Ditto must offer its copied moves, not Transform."""
+
+    fresh = _patched([], ["dragapult", "aegislash"])
+    assert _slot_moves(fresh, 0)["Last Resort"] is True
+    used = _patched(
+        [{"species": "dragapult", "used_moves": ["uturn", "nightshade", "sleeptalk"]}],
+        ["dragapult", "aegislash"],
+    )
+    assert _slot_moves(used, 0)["Last Resort"] is False
+
+    blade = _patched(
+        [{"species": "aegislash", "forme": "aegislashblade", "forme_transient": True}],
+        ["dragapult", "aegislash"],
+    )
+    assert [p.species for p in blade.request(0).pokemon][1] == "Aegislash"
+
+    ditto = _patched(
+        [
+            {
+                "species": "ditto",
+                "transform_into": "qwilfish",
+                "transform_moves": ["sludgebomb", "selfdestruct", "facade", "taunt"],
+            }
+        ],
+        ["ditto", "aegislash"],
+    )
+    assert set(_slot_moves(ditto, 0)) == {"Sludge Bomb", "Self-Destruct", "Facade", "Taunt"}

@@ -198,6 +198,11 @@ class BattleMemory:
     _locking_use: dict[tuple[str, str], tuple[int, str]] = field(default_factory=dict, repr=False)
     # (role, nickname) -> turn number when the current active stint began (tracks `active_turns`).
     _stint_start_turn: dict[tuple[str, str], int] = field(default_factory=dict, repr=False)
+    # (role, nickname) -> moves it chose (PP deducted) since it switched in: Showdown's
+    # `moveSlot.used`, which Champions' Last Resort reads to enable itself.
+    _used_this_stint: dict[tuple[str, str], set[str]] = field(default_factory=dict, repr=False)
+    # (role, nickname) -> species it transformed into this stint (Transform / Imposter).
+    _transform_target: dict[tuple[str, str], str] = field(default_factory=dict, repr=False)
     _last_move_actor_key: tuple[str, str] | None = field(default=None, repr=False)
     _ident_species: dict[str, str] = field(default_factory=dict, repr=False)
     _turn_actions: list[tuple[str, str, int]] = field(default_factory=list, repr=False)
@@ -248,6 +253,12 @@ class BattleMemory:
                 self._last_move_actor_key = actor_name_key
                 if actor_name_key:
                     self._acted.add(actor_name_key)
+                    if to_id(message[3]) and not any(
+                        str(part).startswith("[from]") for part in message[4:]
+                    ):
+                        self._used_this_stint.setdefault(actor_name_key, set()).add(
+                            to_id(message[3])
+                        )
                 if to_id(message[3]):
                     self.last_move_used = to_id(message[3])
                     if actor_name_key and to_id(message[3]) in LOCKING_MOVES:
@@ -296,6 +307,11 @@ class BattleMemory:
                 continue
             if kind == "-transform" and len(message) > 3:
                 self._transformed_species.add(self._species_for_ident(message[2]))
+                user_role = _side(message[2])
+                if user_role:
+                    self._transform_target[(user_role, to_id(_display_name(message[2])))] = (
+                        self._species_for_ident(message[3])
+                    )
                 continue
             if kind in {"-ability", "ability"} and len(message) > 3:
                 ab_role = _side(message[2])
@@ -406,6 +422,12 @@ class BattleMemory:
                     # ident mapped to when the Disable started.
                     self._forget_disable(stint_role, stint_species, _display_name(message[2]))
                     if kind in {"switch", "drag"}:
+                        self._used_this_stint.pop(
+                            (stint_role, to_id(_display_name(message[2]))), None
+                        )
+                        self._transform_target.pop(
+                            (stint_role, to_id(_display_name(message[2]))), None
+                        )
                         self._stint_start_turn[(stint_role, to_id(_display_name(message[2])))] = (
                             self.current_turn
                         )
@@ -494,6 +516,18 @@ class BattleMemory:
         if start <= 0:
             return max(1, int(current_turn))
         return max(1, int(current_turn) - int(start) + 1)
+
+    def transform_target(self, role: str | None, name: str | None) -> str | None:
+        """Species ``name`` transformed into since it last switched in, if any."""
+
+        return self._transform_target.get((role, to_id(name))) if role else None
+
+    def used_this_stint(self, role: str | None, name: str | None) -> frozenset[str]:
+        """Moves ``name`` chose since it last switched in (Showdown's `moveSlot.used`)."""
+
+        if not role:
+            return frozenset()
+        return frozenset(self._used_this_stint.get((role, to_id(name)), ()))
 
     def mega_forme(self, role: str | None, name: str | None) -> str | None:
         """The Mega forme ``name`` evolved into, from the public `detailschange` line."""

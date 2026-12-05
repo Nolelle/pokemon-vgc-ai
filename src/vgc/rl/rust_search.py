@@ -64,6 +64,26 @@ _STATUS_NAMES = {
 }
 
 
+# Battle-only formes that revert when the Pokemon switches out (Showdown's
+# `formeChange(species, source, false)`), unlike Megas, Palafin-Hero or Mimikyu-Busted.
+TRANSIENT_FORMES = frozenset(
+    {
+        "aegislashblade",
+        "castformsunny",
+        "castformrainy",
+        "castformsnowy",
+        "cherrimsunshine",
+        "darmanitanzen",
+        "darmanitangalarzen",
+        "meloettapirouette",
+        "wishiwashischool",
+        "miniormeteor",
+        "cramorantgulping",
+        "cramorantgorging",
+        "morpekohangry",
+    }
+)
+
 def _pack_sets(sets: list[dict[str, Any]]) -> str:
     """Serialize `_opponent_sets` dicts into Showdown packed format for `pikapro.Battle`."""
     parts: list[str] = []
@@ -224,6 +244,23 @@ def _side_patch_from_snapshot(
             entry["last_move"] = last_move
         if forme:
             entry["forme"] = forme
+            if forme in TRANSIENT_FORMES:
+                entry["forme_transient"] = True
+        if is_active and memory is not None and role is not None and hasattr(
+            memory, "used_this_stint"
+        ):
+            used = memory.used_this_stint(role, mon_name)
+            if used:
+                entry["used_moves"] = sorted(used)
+            target = memory.transform_target(role, mon_name)
+            if target and m.get("transformed", True):
+                entry["transform_into"] = target
+                if is_own:
+                    # Our request lists the copied moves exactly; the target's moves in a
+                    # belief world are only a guess.
+                    entry["transform_moves"] = [
+                        str(mv["id"]) for mv in (m.get("moves") or []) if isinstance(mv, dict) and mv.get("id")
+                    ]
         if status:
             entry["status"] = status
             entry["status_turns"] = status_turns

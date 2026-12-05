@@ -160,11 +160,6 @@ def _compare_legal_move_slots(
     s_t = _move_sigs(true_battle)
     s_r = _move_sigs(rebuilt)
     if s_t != s_r:
-        # Known gap: Champions disables Last Resort in the request until every other move
-        # was used this stint. The patch cannot carry those "used" flags, so a rebuilt
-        # Pokemon always has it disabled.
-        if s_t - s_r and all(mv == "lastresort" for _, mv in s_t - s_r) and not s_r - s_t:
-            return False, "known_gap_last_resort"
         # A locked request (rampage) may list its one move without a name; the same lock.
         only_t, only_r = s_t - s_r, s_r - s_t
         if (
@@ -175,10 +170,6 @@ def _compare_legal_move_slots(
             and sum(sp == next(iter(only_r))[0] for sp, _ in s_r) == 1
         ):
             return True, ""
-        # Known gap: our own Transform / Imposter is not rebuilt (the search falls back to
-        # the policy; see offline/fuzz_rust_stack.py known_gap_own_transform).
-        if any(sp == "ditto" or mv == "transform" for sp, mv in s_t ^ s_r):
-            return False, "known_gap_own_transform"
         # Known gap: an Uproar lock (1 game in ~61k M-C replays) is not rebuilt.
         if any(mv == "uproar" for _, mv in s_t ^ s_r):
             return False, "known_gap_uproar"
@@ -422,10 +413,6 @@ def run_audit(battles: int, seed: int, random_teams: int = 0, max_steps: int = 1
                         for dname, dmsg in obs_diffs:
                             if _hidden_foe_extender(dname, true_rust, rebuilt, s_idx, opp_t):
                                 hidden[dname] += 1
-                            elif dname.endswith("vol_yawn") and "rebuilt=[0.0]" in dmsg:
-                                # Known gap: Showdown keeps a Yawn that can no longer act
-                                # (the target fell asleep another way); poke-env drops it.
-                                known_gaps["yawn_kept_through_sleep"] += 1
                             else:
                                 kept.append((dname, dmsg))
                         obs_diffs = kept

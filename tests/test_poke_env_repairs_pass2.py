@@ -134,6 +134,28 @@ def test_protect_called_by_copycat_starts_the_protect_chain() -> None:
         assert foe(play(lines), "Alcremie").protect_counter == 0
 
 
+def test_yawn_survives_a_sleep_from_another_move_until_its_end_line() -> None:
+    """Mirror-audit regression: Yawn, then Sleep Powder. Showdown keeps the Yawn volatile until
+    it expires with `-end ... [silent]`; poke-env dropped it as soon as the target slept."""
+
+    from poke_env.battle import Effect
+
+    lines = LEADS + [
+        "|move|p1b: Vivillon|Yawn|p2a: Alcremie",
+        "|-start|p2a: Alcremie|move: Yawn|[of] p1b: Vivillon",
+        "|move|p1a: Heracross|Spore|p2a: Alcremie",
+        "|-status|p2a: Alcremie|slp|[from] move: Spore",
+        "|-damage|p2a: Alcremie|90/100 slp",
+        "|upkeep",
+        "|turn|2",
+    ]
+    assert Effect.YAWN in foe(play(lines), "Alcremie").effects
+    ended = lines + ["|-end|p2a: Alcremie|move: Yawn|[silent]"]
+    assert Effect.YAWN not in foe(play(ended), "Alcremie").effects
+    with without("yawn_survives_sleep"):
+        assert Effect.YAWN not in foe(play(lines), "Alcremie").effects
+
+
 def test_meganium_is_not_mistaken_for_a_mega_forme() -> None:
     def snap(extra: list[str]):
         battle = play(LEADS[:1] + ["|switch|p2a: Meganium|Meganium, L50, M|100/100", *extra])
@@ -159,3 +181,48 @@ def test_fairy_lock_is_recorded_and_ends() -> None:
         for line in ("|upkeep", f"|turn|{turn}"):
             battle.parse_message(normalize_for_poke_env(line.split("|")))
     assert Field.FAIRY_LOCK not in battle.fields
+
+
+def test_magic_bounce_reflection_keeps_a_pending_recharge() -> None:
+    """Fuzz regression: Mega Absol used Giga Impact, then bounced Sweet Kiss with Magic Bounce.
+    poke-env treats the bounced move as Absol moving and cleared its recharge, so the search
+    rebuilt Absol free to act (Struggle) while Showdown only offered Recharge."""
+
+    lines = LEADS + [
+        "|switch|p2b: Absol|Absol-Mega, L50, M|100/100",
+        "|move|p2b: Absol|Giga Impact|p1a: Heracross",
+        "|-damage|p1a: Heracross|20/100",
+        "|-mustrecharge|p2b: Absol",
+        "|move|p1b: Vivillon|Sweet Kiss|p2b: Absol",
+        "|move|p2b: Absol|Sweet Kiss|p1b: Vivillon|[from] ability: Magic Bounce",
+        "|upkeep",
+        "|turn|2",
+    ]
+    assert foe(play(lines), "Absol").must_recharge
+    with without("reflected_move_keeps_recharge"):
+        assert not foe(play(lines), "Absol").must_recharge
+
+
+def test_disable_on_a_foe_that_mega_evolved_from_another_forme_reaches_the_mirror() -> None:
+    """Mirror-audit regression: Floette-Eternal Mega Evolved, then Cursed Body disabled its
+    move. The Disable record is keyed by the forme it switched in as, so the mirror's lookup
+    by the current forme missed it and the rebuilt Floette could still use the move."""
+
+    from vgc.battle_memory import BattleMemory
+    from vgc.rl.live_mirror import _disabled_move_payload
+
+    lines = LEADS + [
+        "|switch|p2a: Floette|Floette-Eternal, L50, F|100/100",
+        "|detailschange|p2a: Floette|Floette-Mega, L50, F",
+        "|-mega|p2a: Floette|Floette|Floettite",
+        "|-start|p2a: Floette|Disable|Petal Blizzard|[from] ability: Cursed Body|[of] p1a: Heracross",
+        "|upkeep",
+        "|turn|2",
+    ]
+    battle = play(lines)
+    memory = BattleMemory("t")
+    memory.our_role = "p1"
+    memory.observe_protocol([line.split("|") for line in lines])
+    battle._vgc_battle_memory = memory
+    payload = _disabled_move_payload(battle)
+    assert {"disabledMove": "petalblizzard"} in payload["opponent"].values()

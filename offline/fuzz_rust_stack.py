@@ -277,16 +277,13 @@ def _decide_checked(player, battle, legal, record, ctx, match_fn, transcript_tai
                 slot_moves=audit.get("root_slot_moves"),
                 team_species=audit.get("root_team_species"),
             )
-            if m is None and any(
-                getattr(mon, "transformed", False) for mon in battle.active_pokemon if mon is not None
-            ):
-                # Documented mirror gap: our own transformed Pokemon keeps its
-                # pre-Transform moveset in the Rust rebuild; decide() degrades to the policy.
-                record("known_gap_own_transform", f"{ctx} wire={wire!r}")
-            elif m is None:
+            if m is None:
                 legal_msgs = sorted(o.message for o in legal)[:12]
                 tail = "\n".join(transcript_tail)
-                record("unmatched_search_action", f"{ctx} wire={wire!r} legal[:12]={legal_msgs}\n{tail}")
+                record(
+                    "unmatched_search_action",
+                    f"{ctx} wire={wire!r} root_moves={audit.get('root_slot_moves')} legal[:12]={legal_msgs}\n{tail}",
+                )
     return order
 
 

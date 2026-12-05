@@ -44,7 +44,8 @@ for the current playing/training stack (historical audits and pre-Rust plans now
   (**Phase D**) before pushing live ladder Elo toward 1700+.
 - **Note on `.venv` and `pikapro-engine`:** patched `pikapro 0.2.0` is built from permanent
   sibling checkout `/Users/edmundyu/code/projects/pikapro-engine` (`0bfff72` +
-  [`patches/pikapro/0001-rich-encoder-and-patch-public.patch`](patches/pikapro/0001-rich-encoder-and-patch-public.patch))
+  [`patches/pikapro/0001-rich-encoder-and-patch-public.patch`](patches/pikapro/0001-rich-encoder-and-patch-public.patch) +
+  [`0002-transform-last-resort-transient-formes.patch`](patches/pikapro/0002-transform-last-resort-transient-formes.patch))
   and installed in `.venv` (`95`-col rich encoder, `ITEM_LOST_THIS_STINT`, `flash_fire`/
   `imprison` in `patch_public`). Avoid overwriting `.venv` with `uv sync` without
   reinstalling `/Users/edmundyu/code/projects/pikapro-engine/crates/pikapro-py`.

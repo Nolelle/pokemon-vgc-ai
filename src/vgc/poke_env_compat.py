@@ -90,6 +90,8 @@ ALL_FIXES = (
     "illusion_restore_disguise",  # a broken Illusion left the disguise's HP/moves/item on the wrong mon
     "illusion_collision_active",  # a broken Illusion benched the real disguise Pokemon still active in the other slot
     "called_protect_chain",  # a Protect called by Copycat/Metronome zeroed the Protect chain
+    "yawn_survives_sleep",  # poke-env dropped Yawn on any sleep; Showdown ends it with -end
+    "reflected_move_keeps_recharge",  # a Magic Bounce / Dancer move line cleared a pending recharge
 )
 _DISABLED: set[str] = {
     name.strip()
@@ -597,9 +599,16 @@ def _after_move_reflected(battle: AbstractBattle, mon: Pokemon, split: list[str]
         return None
     counter = mon._protect_counter
     sleep_counter = mon._status_counter
+    recharge = mon._must_recharge
+    preparing = (mon._preparing_move, mon._preparing_target)
 
     def restore() -> None:
         mon._protect_counter = counter
+        if fix_enabled("reflected_move_keeps_recharge"):
+            # poke-env's `moved()` also clears a pending recharge and charge turn: a Mega
+            # Absol bouncing Sweet Kiss after its Giga Impact still has to recharge.
+            mon._must_recharge = recharge
+            mon._preparing_move, mon._preparing_target = preparing
         if _is_sleeping(mon) and fix_enabled("reflected_move_not_a_sleep_turn"):
             # (a sleeping Pokemon's Magic Bounce reflection is no action of its own)
             mon._status_counter = sleep_counter
@@ -724,6 +733,25 @@ def _faint_remembering_ability(self: Pokemon) -> None:
 if not getattr(Pokemon.faint, "_vgc_remembers", False):
     _faint_remembering_ability._vgc_remembers = True  # type: ignore[attr-defined]
     Pokemon.faint = _faint_remembering_ability  # type: ignore[method-assign]
+
+
+_original_set_hp_status = Pokemon.set_hp_status
+
+
+def _set_hp_status_keeping_yawn(self: Pokemon, hp_status: str, store: bool = False) -> None:
+    """poke-env ends Yawn whenever an HP string reads `slp`, assuming Yawn caused it. Showdown
+    keeps a Yawn whose target fell asleep another way (Sleep Powder, Spore) until it expires,
+    and always ends it with an explicit `|-end|X|move: Yawn|[silent]` line."""
+    yawned = Effect.YAWN in self.effects
+    counter = self.effects.get(Effect.YAWN) if yawned else None
+    _original_set_hp_status(self, hp_status, store)
+    if yawned and Effect.YAWN not in self.effects and fix_enabled("yawn_survives_sleep"):
+        self._effects[Effect.YAWN] = counter
+
+
+if not getattr(Pokemon.set_hp_status, "_vgc_keeps_yawn", False):
+    _set_hp_status_keeping_yawn._vgc_keeps_yawn = True  # type: ignore[attr-defined]
+    Pokemon.set_hp_status = _set_hp_status_keeping_yawn  # type: ignore[method-assign]
 
 
 def _effective_ability(mon: Pokemon) -> str | None:
