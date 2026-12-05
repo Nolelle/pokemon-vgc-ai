@@ -45,6 +45,8 @@ from vgc.rl.rust_policy import (
     RICH_FIELD_TURN_IDX,
     RICH_OBS_SIZE,
     RustFactoredPolicy,
+    champions_dex_sizes,
+    expand_dex_embeddings,
     fit_v3_preview_head_from_teacher,
     load_rust_policy,
     masked_log_prob_and_entropy,
@@ -766,6 +768,19 @@ def save_trainer_state(
     return path
 
 
+def _align_dex_sizes(model: RustFactoredPolicy, device: str) -> RustFactoredPolicy:
+    target_dex = champions_dex_sizes(model.format_id)
+    if model.dex_sizes == target_dex:
+        return model.to(device).eval()
+    prev_dex = dict(model.dex_sizes)
+    expanded = expand_dex_embeddings(model, target_dex).to(device).eval()
+    print(
+        json.dumps({"event": "expand_dex_embeddings", "from": prev_dex, "to": dict(target_dex)}),
+        flush=True,
+    )
+    return expanded
+
+
 def train(args: argparse.Namespace) -> None:
     enforce_mechanics_gate_for_cli("model training")
     enforce_battle_state_gate_for_cli("model training")
@@ -821,7 +836,7 @@ def train(args: argparse.Namespace) -> None:
             resolved_ffn = init_model.ffn_mult
 
     if init_model is not None and args.upgrade_to_v4 and init_model.policy_version == 3:
-        model = upgrade_v3_to_v4(init_model).to(device).eval()
+        model = _align_dex_sizes(upgrade_v3_to_v4(init_model), device)
         print(json.dumps({"event": "upgrade_v3_to_v4", "width": model.width, "layers": model.layers}), flush=True)
         del init_model
         init_model = None
@@ -837,13 +852,24 @@ def train(args: argparse.Namespace) -> None:
                 threads=int(args.threads),
             )
             print(json.dumps({"event": "upgrade_v2_to_v3_preview_fit", **upgraded_preview_stats}), flush=True)
+        model = _align_dex_sizes(model, device)
+        del init_model
+        init_model = None
+    elif init_model is not None:
+        model = _align_dex_sizes(init_model, device)
         del init_model
         init_model = None
     else:
+        resume_dex = (
+            dict(resume_state["dex_sizes"])
+            if resume_state is not None and isinstance(resume_state.get("dex_sizes"), dict)
+            else None
+        )
         model = (
             RustFactoredPolicy(
                 args.width,
                 args.layers,
+                dex_sizes=resume_dex,
                 policy_version=resolved_ver,
                 ffn_mult=resolved_ffn,
             )
@@ -1437,7 +1463,7 @@ def main() -> None:
         "--min-learning-rate",
         type=float,
         default=None,
-        help="cosine floor LR (default: 15% of resolved peak LR)",
+        help="cosine floor LR (default: 15%% of resolved peak LR)",
     )
     parser.add_argument("--weight-decay", type=float, default=1e-2)
     parser.add_argument("--entropy-coef", type=float, default=0.01)

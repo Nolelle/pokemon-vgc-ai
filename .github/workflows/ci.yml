@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/pikapro-wheel
-          key: pikapro-wheel-0bfff72d3b6a15ce56a226655b8fce45a15d3016-${{ hashFiles('patches/pikapro/**', '.github/scripts/build_patched_pikapro.sh') }}-py312-linux-x86_64
+          key: pikapro-wheel-eacb6751f8cf4152b9c514e62d3d9cf97112d72b-${{ hashFiles('patches/pikapro/**', '.github/scripts/build_patched_pikapro.sh') }}-py312-linux-x86_64
       - name: Install Rust toolchain (on cache miss)
         if: steps.pikapro-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable
@@ -85,7 +85,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/pikapro-wheel
-          key: pikapro-wheel-0bfff72d3b6a15ce56a226655b8fce45a15d3016-${{ hashFiles('patches/pikapro/**', '.github/scripts/build_patched_pikapro.sh') }}-py312-linux-x86_64
+          key: pikapro-wheel-eacb6751f8cf4152b9c514e62d3d9cf97112d72b-${{ hashFiles('patches/pikapro/**', '.github/scripts/build_patched_pikapro.sh') }}-py312-linux-x86_64
       - name: Install Rust toolchain (on cache miss)
         if: steps.pikapro-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable

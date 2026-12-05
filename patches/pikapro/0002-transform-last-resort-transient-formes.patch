@@ -1,8 +1,8 @@
 diff --git a/crates/pikapro-py/src/python.rs b/crates/pikapro-py/src/python.rs
-index c5057b9..100b0a6 100644
+index 2388dea..0ca3463 100644
 --- a/crates/pikapro-py/src/python.rs
 +++ b/crates/pikapro-py/src/python.rs
-@@ -1755,6 +1755,29 @@ impl PyBattle {
+@@ -1771,6 +1771,29 @@ impl PyBattle {
                              mp.disabled_moves =
                                  list.into_iter().filter_map(|s| dex.move_by_name(&s)).collect();
                          }
@@ -33,10 +33,10 @@ index c5057b9..100b0a6 100644
                      }
                  }
 diff --git a/crates/pikapro/src/patch.rs b/crates/pikapro/src/patch.rs
-index 050ffe1..b0ed258 100644
+index 802ec3f..99e5ea8 100644
 --- a/crates/pikapro/src/patch.rs
 +++ b/crates/pikapro/src/patch.rs
-@@ -93,6 +93,17 @@ pub struct MonPatch {
+@@ -97,6 +97,17 @@ pub struct MonPatch {
      pub move_pp: Vec<(MoveId, u8)>,
      /// Explicitly disabled moves.
      pub disabled_moves: Vec<MoveId>,
@@ -54,7 +54,7 @@ index 050ffe1..b0ed258 100644
  }
  
  /// Patch for one side.
-@@ -222,6 +233,12 @@ impl Battle {
+@@ -226,6 +237,12 @@ impl Battle {
                  // Permanent Mega / forme change first so stats & types update before HP.
                  if let Some(forme) = mp.forme_species
                      && forme != mon.species
@@ -67,7 +67,7 @@ index 050ffe1..b0ed258 100644
                  {
                      mon.change_species(dex, forme);
                      mon.base_species = forme;
-@@ -405,6 +422,14 @@ impl Battle {
+@@ -415,6 +432,14 @@ impl Battle {
                          slot.disabled = true;
                      }
                  }
@@ -82,7 +82,7 @@ index 050ffe1..b0ed258 100644
              }
  
              // Reorder team so active slots sit at 0..MAX_ACTIVE as pikapro requires.
-@@ -502,6 +527,96 @@ impl Battle {
+@@ -534,6 +559,96 @@ impl Battle {
              side.conditions = conds;
          }
  

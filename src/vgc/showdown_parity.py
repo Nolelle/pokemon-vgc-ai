@@ -113,9 +113,9 @@ def format_parity_report(report: ParityReport) -> str:
             f"upstream_ref: {report.upstream_ref}",
             f"fetched: {report.fetched}",
             f"fetch_error: {report.fetch_error}",
-            "missing_upstream_commits (block -- affect Reg M-C or unproven):",
+            "missing_upstream_commits (block -- affect Reg M-D or unproven):",
             listing(report.missing_upstream_commits),
-            "irrelevant_upstream_commits (behind, but cannot affect Reg M-C):",
+            "irrelevant_upstream_commits (behind, but cannot affect Reg M-D):",
             listing(report.irrelevant_upstream_commits),
         ]
     )

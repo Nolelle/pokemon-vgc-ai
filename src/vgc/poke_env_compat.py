@@ -92,6 +92,7 @@ ALL_FIXES = (
     "called_protect_chain",  # a Protect called by Copycat/Metronome zeroed the Protect chain
     "yawn_survives_sleep",  # poke-env dropped Yawn on any sleep; Showdown ends it with -end
     "reflected_move_keeps_recharge",  # a Magic Bounce / Dancer move line cleared a pending recharge
+    "commander_volatiles",  # Commander dropped Dondozo's commanded state and cleared Tatsugiri at turn end
 )
 _DISABLED: set[str] = {
     name.strip()
@@ -198,16 +199,25 @@ _original_update_from_pokedex = Pokemon._update_from_pokedex
 def _update_from_pokedex_with_champions_abilities(
     self: Pokemon, species: str, store_species: bool = True
 ) -> None:
-    _original_update_from_pokedex(self, species, store_species)
-    if not fix_enabled("champions_mega_ability") or self.forme_change_ability is None:
-        return
-    from vgc.data import load_species  # local: keep this module import-light
+    if fix_enabled("champions_mega_ability"):
+        from vgc.data import load_species  # local: keep this module import-light
 
-    entry = load_species().get(_to_id(species))
-    if entry and entry.get("isMega"):
-        ability = (entry.get("abilities") or {}).get("0")
-        if ability:
-            self.forme_change_ability = ability
+        entry = load_species().get(_to_id(species))
+        if entry and entry.get("isMega"):
+            had_ability = hasattr(self, "_ability")
+            prev_ability = getattr(self, "_ability", None)
+            had_possible = hasattr(self, "_possible_abilities")
+            prev_possible = list(self._possible_abilities) if had_possible else None
+            _original_update_from_pokedex(self, species, store_species)
+            ability = (entry.get("abilities") or {}).get("0")
+            if ability:
+                self.forme_change_ability = ability
+            if had_ability:
+                self._ability = prev_ability
+            if had_possible and prev_possible is not None:
+                self._possible_abilities = prev_possible
+            return
+    _original_update_from_pokedex(self, species, store_species)
 
 
 if not getattr(Pokemon._update_from_pokedex, "_vgc_champions_abilities", False):
@@ -284,6 +294,10 @@ def _revealed_ability_holder(split: list[str]) -> tuple[str, str] | None:
         of = next((m.group(1) for p in parts if (m := _OF.search(p))), None)
         if tag in ("-weather", "-fieldstart", "-sidestart"):
             return (of, ability) if of else None
+        if tag == "-copyboost" and len(split) > 3 and fix_enabled("copyboost"):
+            # `normalize_for_poke_env` swapped RECEIVER and SOURCE for poke-env, so the
+            # Costar holder (receiver) is now in `split[3]`.
+            return split[3], ability
         if tag == "-heal":
             # `[of]` is the attacker whose move was absorbed (Water Absorb, Dry Skin), even
             # when that attacker is the holder's ally. Hospitality is the one ability whose
@@ -708,8 +722,18 @@ def _on_activate(battle: AbstractBattle, split: list[str]) -> Any:
                 _swapped(battle).add(id(other))
             if hidden_swap and other is not None:
                 _swap_hidden_abilities(battle, mon, other, known_before)
+        if split[3] == "ability: Commander" and other is not None and fix_enabled("commander_volatiles"):
+            pairs = vars(battle).get("_vgc_commander_pairs")
+            if pairs is None:
+                pairs = []
+                battle._vgc_commander_pairs = pairs  # type: ignore[attr-defined]
+            if (mon, other) not in pairs:
+                pairs.append((mon, other))
         if fix_enabled("momentary_activate_effects"):
-            for effect in set(mon.effects) - before - _PERSISTENT_ACTIVATE_EFFECTS:
+            persistent = _PERSISTENT_ACTIVATE_EFFECTS
+            if fix_enabled("commander_volatiles") and hasattr(Effect, "COMMANDER"):
+                persistent = persistent | frozenset({Effect.COMMANDER})
+            for effect in set(mon.effects) - before - persistent:
                 _ephemeral(battle)["turn"].append((mon, effect))
             if fix_enabled("lock_on_two_turns"):
                 # Lock-On / Mind Reader last through the NEXT turn's moves (Showdown duration 2)
@@ -1057,6 +1081,32 @@ def _on_transform(battle: AbstractBattle, split: list[str]) -> Any:
     return after
 
 
+def _reconcile_commander(battle: AbstractBattle) -> None:
+    if not fix_enabled("commander_volatiles"):
+        return
+    pairs = vars(battle).get("_vgc_commander_pairs")
+    if not pairs:
+        return
+    kept: list[tuple[Pokemon, Pokemon]] = []
+    commander_effect = getattr(Effect, "COMMANDER", None)
+    for tatsu, dozo in pairs:
+        if dozo.fainted or not dozo.active:
+            if commander_effect is not None:
+                tatsu._effects.pop(commander_effect, None)
+            continue
+        if tatsu.fainted or not tatsu.active:
+            if commander_effect is not None:
+                tatsu._effects.pop(commander_effect, None)
+        kept.append((tatsu, dozo))
+    battle._vgc_commander_pairs = kept  # type: ignore[attr-defined]
+
+
+def _on_faint(battle: AbstractBattle, split: list[str]) -> Any:
+    if not fix_enabled("commander_volatiles"):
+        return None
+    return lambda: _reconcile_commander(battle)
+
+
 _HANDLERS = {
     "-fieldactivate": _on_fieldactivate,
     "-transform": _on_any_transform,
@@ -1064,6 +1114,7 @@ _HANDLERS = {
     "-item": _on_item,
     "move": _on_move_or_cant,
     "cant": _on_move_or_cant,
+    "faint": _on_faint,
     "switch": lambda battle, split: _prepare_switch(battle, split),
     "drag": lambda battle, split: _prepare_switch(battle, split),
     "detailschange": lambda battle, split: _prepare_forme_change(battle, split),
@@ -1200,8 +1251,19 @@ def _prepare_switch(battle: AbstractBattle, split: list[str]) -> Any:
                 inner_hook()
 
         late_hook = keep_protocol_hp
+    def _with_commander(hook: Any) -> Any:
+        if not fix_enabled("commander_volatiles"):
+            return hook
+
+        def run() -> None:
+            if hook is not None:
+                hook()
+            _reconcile_commander(battle)
+
+        return run
+
     if out_mon is None:
-        return late_hook
+        return _with_commander(late_hook)
     boosts = dict(out_mon._boosts)
     passed = {e: v for e, v in out_mon._effects.items() if e in _BATON_PASS_EFFECTS}
 
@@ -1214,7 +1276,7 @@ def _prepare_switch(battle: AbstractBattle, split: list[str]) -> Any:
         if late_hook is not None:
             late_hook()
 
-    return hand_over
+    return _with_commander(hand_over)
 
 
 # `detailschange` is a permanent forme change (Palafin-Hero, Mimikyu-Busted, Megas);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check out public spedr/pikapro-engine at the pinned v0.2.0 commit, apply our local
+# Check out public spedr/pikapro-engine at the pinned v0.3.0 commit, apply our local
 # patches (patches/pikapro/*.patch, in name order), and build a wheel
 # into <wheel_dir>. No-ops on cache hit when a built wheel already exists there.
 #
@@ -12,7 +12,7 @@ if [ "$#" -ne 1 ]; then
 fi
 
 wheel_dir="$1"
-PIKAPRO_COMMIT="0bfff72d3b6a15ce56a226655b8fce45a15d3016"
+PIKAPRO_COMMIT="eacb6751f8cf4152b9c514e62d3d9cf97112d72b"
 
 if compgen -G "$wheel_dir/pikapro-*.whl" > /dev/null; then
   echo "patched pikapro wheel already present (cache hit)"

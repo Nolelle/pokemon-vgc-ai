@@ -45,7 +45,7 @@ from poke_env.battle.field import Field
 from poke_env.battle.move import Move
 from poke_env.battle.pokemon import Pokemon
 
-from vgc.config import DATA_DIR
+from vgc.config import DATA_DIR, FORMAT_ID
 from vgc.data import load_moves, load_species
 
 PRIORITY_BLOCK_ABILITIES = frozenset({"armortail", "queenlymajesty", "dazzling"})
@@ -54,7 +54,7 @@ CHOICE_ITEMS = frozenset({"choicescarf", "choiceband", "choicespecs"})
 # Choice holders may legitimately spend the lock on these (they hand the item away).
 CHOICE_LOCK_EXEMPT_MOVES = frozenset({"trick", "switcheroo"})
 MIN_REPORTED_PROBABILITY = 0.05  # below this a hidden blocker is not worth reporting
-_CHAOS_FILE = "gen9championsvgc2026regmc-1760.json"
+_CHAOS_FILES = (f"{FORMAT_ID}-1760.json", "gen9championsvgc2026regmc-1760.json")
 _FOE_SINGLE_TARGETS = frozenset({"normal", "any", "adjacentFoe", "randomNormal"})
 _FOE_SPREAD_TARGETS = frozenset({"allAdjacentFoes"})
 _FIELD_TERRAIN = {
@@ -78,9 +78,12 @@ def _id(value: object) -> str:
 
 @lru_cache(maxsize=1)
 def _usage_abilities() -> dict[str, dict[str, float]]:
-    """species id -> {ability id: weight}, from the M-C chaos file ({} if absent)."""
+    """species id -> {ability id: weight}, from the current/fallback chaos file ({} if absent)."""
 
-    path = DATA_DIR.parent / "usage" / _CHAOS_FILE
+    usage_dir = DATA_DIR.parent / "usage"
+    path = next((usage_dir / name for name in _CHAOS_FILES if (usage_dir / name).exists()), None)
+    if path is None:
+        return {}
     try:
         with path.open() as file:
             data = json.load(file).get("data", {})

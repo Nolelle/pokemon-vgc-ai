@@ -1035,3 +1035,167 @@ def test_grassy_glide_is_blocked_by_armor_tail_in_grassy_terrain_only() -> None:
     assert blocked.breakdown["reason"] == "priority_block"
     open_field = damage_range(attacker, defender, "grassyglide", FieldState(is_doubles=False))
     assert open_field.max_damage > 0
+
+
+# --- Reg M-D items, abilities, and variable base-power moves -------------------------------
+
+
+def test_choice_band_boosts_physical_only() -> None:
+    attacker_set = pokeset(
+        "Garchomp", ["earthquake", "earthpower"], nature="Naive", sp={"atk": 32, "spa": 32}, item="Choice Band"
+    )
+    defender_set = pokeset(
+        "Furfrou", ["splash"], nature="Bold", sp={"hp": 32, "def": 17, "spd": 17}, ability="Run Away"
+    )
+    attacker = PokemonState("garchomp", sp_spread={"atk": 32, "spa": 32}, nature="naive", item="choiceband")
+    defender = PokemonState(
+        "furfrou", sp_spread={"hp": 32, "def": 17, "spd": 17}, nature="bold", ability="runaway"
+    )
+    field = FieldState(is_doubles=False)
+
+    _, phys_actual = _run_single_hit(attacker_set, defender_set, "earthquake")
+    _, spec_actual = _run_single_hit(attacker_set, defender_set, "earthpower")
+    assert_actual_in_range(damage_range(attacker, defender, "earthquake", field), phys_actual)
+    assert_actual_in_range(damage_range(attacker, defender, "earthpower", field), spec_actual)
+
+
+def test_choice_specs_boosts_special_only() -> None:
+    attacker_set = pokeset(
+        "Garchomp", ["earthquake", "earthpower"], nature="Naive", sp={"atk": 32, "spa": 32}, item="Choice Specs"
+    )
+    defender_set = pokeset(
+        "Furfrou", ["splash"], nature="Bold", sp={"hp": 32, "def": 17, "spd": 17}, ability="Run Away"
+    )
+    attacker = PokemonState("garchomp", sp_spread={"atk": 32, "spa": 32}, nature="naive", item="choicespecs")
+    defender = PokemonState(
+        "furfrou", sp_spread={"hp": 32, "def": 17, "spd": 17}, nature="bold", ability="runaway"
+    )
+    field = FieldState(is_doubles=False)
+
+    _, phys_actual = _run_single_hit(attacker_set, defender_set, "earthquake")
+    _, spec_actual = _run_single_hit(attacker_set, defender_set, "earthpower")
+    assert_actual_in_range(damage_range(attacker, defender, "earthquake", field), phys_actual)
+    assert_actual_in_range(damage_range(attacker, defender, "earthpower", field), spec_actual)
+
+
+def test_assault_vest_boosts_defender_spd_only() -> None:
+    attacker_set = pokeset(
+        "Garchomp", ["earthquake", "earthpower"], nature="Naive", sp={"atk": 32, "spa": 32}, ability="Rough Skin"
+    )
+    defender_set = pokeset(
+        "Furfrou", ["tackle"], nature="Calm", sp={"hp": 32, "def": 17, "spd": 17}, ability="Run Away", item="Assault Vest"
+    )
+    attacker = PokemonState("garchomp", sp_spread={"atk": 32, "spa": 32}, nature="naive")
+    defender = PokemonState(
+        "furfrou", sp_spread={"hp": 32, "def": 17, "spd": 17}, nature="calm", ability="runaway", item="assaultvest"
+    )
+    field = FieldState(is_doubles=False)
+
+    phys_result = run_scenario(
+        SINGLES, [attacker_set], [defender_set], ["p1 team 1", "p2 team 1", "p1 move earthquake", "p2 move tackle"]
+    )
+    spec_result = run_scenario(
+        SINGLES, [attacker_set], [defender_set], ["p1 team 1", "p2 team 1", "p1 move earthpower", "p2 move tackle"]
+    )
+    phys_actual = first_damage_delta(phys_result["log"], "p2a")
+    spec_actual = first_damage_delta(spec_result["log"], "p2a")
+    assert_actual_in_range(damage_range(attacker, defender, "earthquake", field), phys_actual)
+    assert_actual_in_range(damage_range(attacker, defender, "earthpower", field), spec_actual)
+
+
+def test_toxic_boost_doubles_physical_power_when_poisoned() -> None:
+    attacker_set = pokeset(
+        "Zangoose", ["facade", "snore"], nature="Adamant", sp={"atk": 32}, ability="Toxic Boost"
+    )
+    defender_set = pokeset("Klefki", ["splash"], nature="Bold", sp={"hp": 32, "def": 32, "spd": 2})
+    field = FieldState(is_doubles=False)
+
+    _, psn_phys = _run_single_hit(
+        attacker_set, defender_set, "facade", setup_evals=("eval p1active.setStatus('psn')",)
+    )
+    _, tox_phys = _run_single_hit(
+        attacker_set, defender_set, "facade", setup_evals=("eval p1active.setStatus('tox')",)
+    )
+    _, healthy_phys = _run_single_hit(attacker_set, defender_set, "facade")
+
+    psn_state = PokemonState("zangoose", sp_spread={"atk": 32}, nature="adamant", ability="toxicboost", status="psn")
+    tox_state = PokemonState("zangoose", sp_spread={"atk": 32}, nature="adamant", ability="toxicboost", status="tox")
+    healthy_state = PokemonState("zangoose", sp_spread={"atk": 32}, nature="adamant", ability="toxicboost")
+    defender = PokemonState("klefki", sp_spread={"hp": 32, "def": 32, "spd": 2}, nature="bold")
+
+    psn_range = damage_range(psn_state, defender, "facade", field)
+    tox_range = damage_range(tox_state, defender, "facade", field)
+    healthy_range = damage_range(healthy_state, defender, "facade", field)
+    assert_actual_in_range(psn_range, psn_phys)
+    assert_actual_in_range(tox_range, tox_phys)
+    assert_actual_in_range(healthy_range, healthy_phys)
+    assert psn_range.max_damage > healthy_range.max_damage * 3
+
+
+def test_dragon_energy_scales_with_attacker_hp() -> None:
+    attacker_set = pokeset("Dragonite", ["dragonenergy"], nature="Modest", sp={"hp": 32, "spa": 32})
+    defender_set = pokeset("Torkoal", ["splash"], nature="Calm", sp={"hp": 32, "spd": 32})
+    field = FieldState(is_doubles=False)
+
+    _, full_actual = _run_single_hit(attacker_set, defender_set, "dragonenergy")
+    _, half_actual = _run_single_hit(
+        attacker_set,
+        defender_set,
+        "dragonenergy",
+        setup_evals=("eval p1active.sethp(Math.floor(p1active.maxhp / 2))",),
+    )
+
+    full_attacker = PokemonState("dragonite", sp_spread={"hp": 32, "spa": 32}, nature="modest")
+    half_hp = full_attacker.max_hp() // 2
+    half_attacker = PokemonState(
+        "dragonite", sp_spread={"hp": 32, "spa": 32}, nature="modest", current_hp=half_hp
+    )
+    defender = PokemonState("torkoal", sp_spread={"hp": 32, "spd": 32}, nature="calm")
+    assert_actual_in_range(damage_range(full_attacker, defender, "dragonenergy", field), full_actual)
+    assert_actual_in_range(damage_range(half_attacker, defender, "dragonenergy", field), half_actual)
+
+
+def test_crush_grip_scales_with_target_hp() -> None:
+    attacker_set = pokeset("Garchomp", ["crushgrip"], nature="Adamant", sp={"atk": 32})
+    defender_set = pokeset("Torkoal", ["splash"], nature="Bold", sp={"hp": 32, "def": 32})
+    field = FieldState(is_doubles=False)
+
+    _, full_actual = _run_single_hit(attacker_set, defender_set, "crushgrip")
+    _, half_actual = _run_single_hit(
+        attacker_set,
+        defender_set,
+        "crushgrip",
+        setup_evals=("eval p2active.sethp(Math.floor(p2active.maxhp / 2))",),
+    )
+
+    attacker = PokemonState("garchomp", sp_spread={"atk": 32}, nature="adamant")
+    full_def = PokemonState("torkoal", sp_spread={"hp": 32, "def": 32}, nature="bold")
+    half_hp = full_def.max_hp() // 2
+    half_def = PokemonState("torkoal", sp_spread={"hp": 32, "def": 32}, nature="bold", current_hp=half_hp)
+    # `first_damage_delta` measures drop from switch max_hp; subtract the silent eval HP loss.
+    half_hit = half_actual - (full_def.max_hp() - half_hp)
+    assert_actual_in_range(damage_range(attacker, full_def, "crushgrip", field), full_actual)
+    assert_actual_in_range(damage_range(attacker, half_def, "crushgrip", field), half_hit)
+
+
+def test_flash_fire_boosts_fire_moves() -> None:
+    attacker_set = pokeset("Torkoal", ["flamethrower"], nature="Modest", sp={"spa": 32}, ability="Flash Fire")
+    defender_set = pokeset("Furfrou", ["splash"], nature="Calm", sp={"hp": 32, "spd": 32})
+    field = FieldState(is_doubles=False)
+
+    _, boosted_actual = _run_single_hit(
+        attacker_set,
+        defender_set,
+        "flamethrower",
+        setup_evals=("eval p1active.addVolatile('flashfire')",),
+    )
+    _, base_actual = _run_single_hit(attacker_set, defender_set, "flamethrower")
+
+    boosted = PokemonState("torkoal", sp_spread={"spa": 32}, nature="modest", ability="flashfire", flash_fire=True)
+    unboosted = PokemonState("torkoal", sp_spread={"spa": 32}, nature="modest", ability="flashfire", flash_fire=False)
+    defender = PokemonState("furfrou", sp_spread={"hp": 32, "spd": 32}, nature="calm")
+    boosted_range = damage_range(boosted, defender, "flamethrower", field)
+    base_range = damage_range(unboosted, defender, "flamethrower", field)
+    assert_actual_in_range(boosted_range, boosted_actual)
+    assert_actual_in_range(base_range, base_actual)
+    assert boosted_range.max_damage > base_range.max_damage
