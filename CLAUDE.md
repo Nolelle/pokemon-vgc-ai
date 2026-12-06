@@ -6,7 +6,7 @@ consent Open Team Sheets, but this bot rejects them and assumes no opponent shee
 best-of-one ladder. Backed by the local Showdown checkout's `champions` mod (see
 `config/formats.ts` in that repo), not vanilla gen9.
 
-## Current State & Active Direction (2026-12-02)
+## Current State & Active Direction (2026-12-05)
 
 See [`docs/rust_rl_and_search.md`](docs/rust_rl_and_search.md) and [`README.md`](README.md)
 for the current playing/training stack (historical audits and pre-Rust plans now live in
@@ -16,11 +16,14 @@ for the current playing/training stack (historical audits and pre-Rust plans now
   self-play RL (`selfplay/train_rust_vec.py`, `src/vgc/rl/rust_policy.py` `policy_version=4`
   equivariant Transformer over the **95-col / 1,208-float** rich observation) paired with
   Team Preview Rust lookahead (`search_teampreview_rust`) and 2-turn regularized live
-  lookahead search (`src/vgc/rl/rust_search.py`, root noise pruning, uncapped `3×3×3`
-  world axes, cross-world MPS GPU batching). Includes `expand_dex_embeddings` to warm-start
-  `0.2.0` `v4c` checkpoints (`abilities: 318 -> 319` for `Special Order`), Reg M-D physics/
-  damage support (`Choice Band`/`Choice Specs`/`Assault Vest`/`Toxic Boost`/`Dragon Energy`/
-  `Crush Grip`/`Flash Fire`), and Commander `commanded`/`commanding` volatile tracking.
+  lookahead search (`src/vgc/rl/rust_search.py`, default `"matrix"` mode with root noise
+  pruning, uncapped `3×3×3` world axes, cross-world MPS GPU batching; experimental
+  `"mcts"` and `"hybrid"` modes in `src/vgc/rl/rust_mcts.py`). Includes
+  `load_rust_policy(..., auto_expand_dex=True)` / `expand_dex_embeddings` to warm-start
+  `0.2.0` `v4c` checkpoints (`abilities: 318 -> 319` for `Special Order`), Reg M-D
+  physics/damage support (`Choice Band`/`Choice Specs`/`Assault Vest`/`Toxic Boost`/
+  `Dragon Energy`/`Crush Grip`/`Flash Fire`), and Commander `commanded`/`commanding`
+  volatile tracking.
 - **Current promoted main checkpoint (`v4c`, 5M warm-started PPO after 15M `v4b`):**
   `runs/rust_v4c_m256_l6_5m/policy_5000000.pt` (`256×6`, `policy_version=4`, `ffn_mult=3`,
   **6.42M params**, lossless `upgrade_v3_to_v4` warm-start from `v4b` `policy_15000009.pt`,
@@ -32,43 +35,57 @@ for the current playing/training stack (historical audits and pre-Rust plans now
   **36.0/48 (75.0%)** on the `mc_ladder_01` live-search Team Gauntlet (up from `v4b`'s
   `31.0/48` / `64.6%`), and **19.0/32 (59.38%, ~+66 Elo)** in direct `v4c + search` vs
   `v4b + search` on unseen holdout pairs (`turn_p50=0.252s`).
-- **Live public ladder baseline (`v4b`):** **1501 Elo peak** (60-game `v4b` sessions) and
-  **1493 Elo peak** in Run #3 (`16–14 / 53.3%`, `14–4 / 77.8%` vs non-Archaludon) prior to
-  PR #60's weather-preview-guard removal and `v4c` training.
-- **Refreshed opponent set priors (2026-12-03):** `data/usage/set_priors.json` rebuilt
-  with `tools/build_set_priors.py --since 2026-10-15` from **61,184** rated (`>=1200`)
-  Reg M-C replays through `2026-12-03` (plus 696 validated November OTS teams &
-  `2026-11` `1760` chaos stats; `data/usage/spreads.json` also rebuilt from `2026-11`).
-- **Next milestone (`Reg M-D Warm-Start & Phase C/D`):** Collect Reg M-D replays/teams and
-  chaos stats once available (tools fall back to `gen9championsvgc2026regmc-1760.json`
-  until Jan 2027), run Phase 2C warm-start training on `expand_dex_embeddings(v4c)`,
-  benchmark `1..6` turn lookahead + Simultaneous-Move MCTS (Phase C), and distill into an
-  AlphaZero-style loop (Phase D) before pushing live M-D ladder Elo toward 1700+.
+- **Live public Reg M-C ladder baselines (prior to M-D rollout):**
+  - **`v4c` (`policy_5000000.pt`, 60 games across 2 sessions):** **42–18 (70.0%)**,
+    **peak 1573 Elo** (`59/60` games with `0` fallbacks, `0` crashes, median preview
+    `644ms`, normal/critical turn `1232ms`).
+  - **`v3c`:** all-time live peak **1593 Elo**; **`v4b`:** **30–30 (50.0%, peak 1501)**
+    + **16–14 (53.3%, peak 1493, 14–4 vs non-Archaludon)** prior to PR #60's
+    weather-preview-guard removal.
+- **Refreshed Reg M-D opponent set priors & pools (2026-12-05):** `data/usage/set_priors.json`
+  rebuilt with `tools/build_set_priors.py --fallback-priors data/usage/set_priors_regmc.json`
+  across **289** species from **1,797** rated (`>=1200`) Reg M-D replays (`2026-12-02`–
+  `2026-12-06`) + **39** validated Reg M-D OTS teams + **106** Reg M-C fallback species
+  (`set_priors_regmc.json` backup holds 61,184 Reg M-C replays; `data/usage/spreads.json`
+  uses Smogon `2026-11` `1760` chaos stats). Built Reg M-D pools:
+  `data/selfplay/v4d_regmd_weighted_manifest.json` (`973` teams, total weight `1,433`:
+  `30` M-D OTS @ w=8, `250` M-D synth @ w=2, `693` M-C meta @ w=1; `0` overlap with `9`-team
+  `data/selfplay/md_holdout_manifest.json`) and ladder rosters
+  `teams/md_ladder_01.packed.txt` / `teams/md_ladder_02.packed.txt`.
+- **Next milestone (`Reg M-D Rollout, v4d & Phase D`):** Stamp local Reg M-D readiness
+  gates (outside sandbox proxy), run `--local-smoke` + 12-game Day-0 `v4c` Reg M-D ladder
+  probe, launch `v4d` warm-start training on `expand_dex_embeddings(v4c)` using
+  `v4d_regmd_weighted_manifest.json`, and proceed to Phase D AlphaZero-style search-to-policy
+  distillation toward 1700+ live Reg M-D Elo.
 - **Note on `.venv` and `pikapro-engine`:** patched `pikapro 0.3.0` is built from permanent
   sibling checkout `/Users/edmundyu/code/projects/pikapro-engine` (`v0.3.0-vgc-patched` @
   `eacb6751` + [`patches/pikapro/0001-rich-encoder-and-patch-public.patch`](patches/pikapro/0001-rich-encoder-and-patch-public.patch) +
-  [`0002-transform-last-resort-transient-formes.patch`](patches/pikapro/0002-transform-last-resort-transient-formes.patch))
+  [`0002-transform-last-resort-transient-formes.patch`](patches/pikapro/0002-transform-last-resort-transient-formes.patch) +
+  [`0003-champions-commanding-targets.patch`](patches/pikapro/0003-champions-commanding-targets.patch))
   and installed in `.venv` (`95`-col rich encoder, `ITEM_LOST_THIS_STINT`, `flash_fire`/
   `imprison`/`commanded`/`commanding`/`used_moves`/`forme_transient`/`transform_into` in
-  `patch_public`, Showdown `412331b93` Flash Fire & `239efba02` Order Up Commander fixes).
-  Avoid overwriting `.venv` with `uv sync` without
-  reinstalling `/Users/edmundyu/code/projects/pikapro-engine/crates/pikapro-py`.
+  `patch_public`, Showdown `412331b93` Flash Fire, `239efba02` Order Up Commander, and
+  `7aa073fb2` Commander spread-target exclusion). Avoid overwriting `.venv` with `uv sync`
+  without reinstalling `/Users/edmundyu/code/projects/pikapro-engine/crates/pikapro-py`.
 
-## Regulation M-D (2026-12-03)
+## Regulation M-D (2026-12-02 – present)
 
 Live format id is `vgc.config.FORMAT_ID` (`gen9championsvgc2026regmd`). Champions v1.3.0
-data was exported from Showdown `1164705e041c5ee8dc1954ae140e2888f288f101`: **422** legal
+data was exported from Showdown `7aa073fb2e466ad984fa24619312f87e42543a46`: **422** legal
 species/formes (**319** base species), **178** items, **520** moves, **234** abilities.
-Smogon `2026-12` Reg M-D `1760` chaos stats are not available until Jan 2027; usage/prior
-tools prefer `gen9championsvgc2026regmd-1760.json` when present and fall back cleanly to
+As of 2026-12-05, `data/replays/gen9championsvgc2026regmd/` holds **1,797** rated (`>=1200`)
+M-D replays plus **39** validated OTS teams (`data/selfplay/md_ots_pool/`) and **250**
+synthesized M-D teams (`data/selfplay/md_synth_pool/`). Smogon `2026-12` Reg M-D `1760`
+chaos stats are not available until Jan 2027; usage/prior tools prefer
+`gen9championsvgc2026regmd-1760.json` when present and fall back cleanly to
 `gen9championsvgc2026regmc-1760.json`.
 
-## Regulation M-C (2026-09-09)
+## Regulation M-C (2026-09-09 – 2026-12-02, historical)
 
-Live format id is `vgc.config.FORMAT_ID` (`gen9championsvgc2026regmc`). Champions data
-was re-exported on 2026-09-09 from Showdown `efe494857`: **390** legal species/formes,
-**166** items, **509** moves, **222** abilities. Readiness gates passed after that
-export. M-C ranked is 2026-09-09 through 2026-12-02.
+Historical format id: `gen9championsvgc2026regmc` (superseded by Reg M-D on 2026-12-02).
+Champions data was re-exported on 2026-09-09 from Showdown `efe494857`: **390** legal
+species/formes, **166** items, **509** moves, **222** abilities. Readiness gates passed after that
+export. M-C ranked ran 2026-09-09 through 2026-12-02.
 
 M-C replay corpus (2026-10-01): the public listing held ~65k M-C replays (~3k/day).
 `data/replays/gen9championsvgc2026regmc/` has 20,215: every public game rated >=1200
@@ -115,11 +132,10 @@ you assume vanilla data:
 
 - **Stat Points, not EVs.** Max 32/stat, 66 total across all six stats -- not the
   vanilla 252/510 EV system. Team files in `teams/` already reflect this.
-- **Only 166 legal items** (see `data/champions/items.json`, already filtered to
-  `isNonstandard == null`; M-C export 2026-09-09). No Assault Vest, no Heavy-Duty Boots,
-  no Eviolite. Choice Band and Choice Specs are explicitly banned -- **but Choice Scarf
-  is legal**, and **Rocky Helmet is legal in M-C**. Don't assume any vanilla-VGC item
-  list, and don't assume "no Choice items" as a blanket rule.
+- **178 legal items in Reg M-D** (see `data/champions/items.json`, already filtered to
+  `isNonstandard == null`; up from 166 in Reg M-C): **Choice Band, Choice Specs, Choice
+  Scarf, Assault Vest, and Rocky Helmet are all legal in Reg M-D**, while Heavy-Duty
+  Boots and Eviolite remain illegal. Don't assume any vanilla-VGC item list.
 - **Custom mega roster** with mod-specific stats/abilities (`data/champions/species.json`,
   `isMega` + `requiredItem`). Always resolve megas from the exported data, never from
   memory of vanilla mega mechanics.
@@ -1056,12 +1072,12 @@ its frozen value; this is not a calibration change and no new weight was added.
   switch-in weather order, overlapping speed controls, Trick Room double count, accuracy/
   multi-hit branching in the speed probe, separate base/Mega measurements, setter execution
   order, errored cache cells). Clean results: pre-registered holdout confirmation
-  (terrain_pulse_blastoise) **52.4% [0.499, 0.549] = FAIL** (docs/prereg/); measured
+  (terrain_pulse_blastoise) **52.4% [0.499, 0.549] = FAIL** (docs/archive/prereg/); measured
   Tailwind/Trick Room payoff on top of plan value, owner teams vs train: 49.9% [0.489, 0.510]
   (psyspam_sand 46.9% [0.446, 0.492]); live judge with fast-search setter modelling: 50.5%
   [0.494, 0.516]. All stay off.
 - **Still open** (see the 2026-10-05 review): no KO/faint term in `_position_value`
-  (violates docs/search_contract.md section 4), Trick Room/weather/terrain score 0, flat
+  (violates docs/archive/search_contract.md section 4), Trick Room/weather/terrain score 0, flat
   boost/status weights, one-turn horizon (the fast search's 2-turn forecast was worth
   +7.6 pts), myopic blend double-counts damage.
 
@@ -1160,7 +1176,7 @@ species id. Entries with probe errors are never cached. Not yet A/B'd. Tests:
 The student policy that ranks legal joint orders for `vgc.rl.search_guidance` is trained
 by `selfplay/train_imitation.py` (BC from the search teacher) and evaluated by
 `offline/evaluate_shortlist_recall.py`. August 2026 standing below is **M-B-era** and
-does not approve a current checkpoint. See `docs/learned_model_contract.md` and
+does not approve a current checkpoint. See `docs/archive/learned_model_contract.md` and
 `data/models/registry.json`. **No registered checkpoint loads on M-C**: the A3/B1
 models have a 150-row item table vs the M-C export's 168, so they are marked
 `incompatible_vocabulary` (2026-09-29), and the BC files (`bc_policy_*.pt`) differ in
@@ -1229,21 +1245,21 @@ shells on this machine, and `node` may also need an absolute path
 # Showdown parity -- both gates and the public ladder run this; it fetches origin/master
 # and BLOCKS if the local checkout is dirty, differs from the catalog's pinned commit, or
 # is missing upstream commits on watched paths (mod, sim, lib, dex tables, rulesets, tags,
-# aliases, formats) that `vgc.showdown_relevance` cannot prove irrelevant to Reg M-C. Only
+# aliases, formats) that `vgc.showdown_relevance` cannot prove irrelevant to Reg M-D. Only
 # other-format edits to config/formats.ts and unrelated data/aliases.ts nicknames are
 # cleared (parsed with Showdown's own TypeScript via tools/parse_showdown_entries.mjs),
 # and a formats edit only if the pinned BUILT Showdown can still load and serve the
 # commit's whole format list (its own loader + server format-list code, with the commit's
 # aliases; needs `dist/`) -- a broken neighbour format breaks ours too. Cleared commits
 # print as "irrelevant_upstream_commits". Every other change blocks, and the report
-# names which Reg M-C moves/abilities/etc. each blocking commit touched. When a sync is not
+# names which Reg M-D moves/abilities/etc. each blocking commit touched. When a sync is not
 # needed, `tools/sync_showdown.py` reports "already in parity" and does not pull. To update,
 # run tools/sync_showdown.py (below): it fast-forwards + `node build --force`es Showdown,
 # re-exports data/champions and the mechanics catalog, re-pins `catalog_sha256`, commits, and runs the three gates. It
 # STOPS for review if the catalog changed beyond its recorded commit/path (rerun with
 # --accept-catalog-changes once reviewed). The public ladder runner calls it automatically
 # (`--no-sync-showdown` to opt out). Training only checks the saved gate certificates, so
-# sync before a training run too. Last done 2026-10-01 -> 1ce9b34f9 (M-C).
+# sync before a training run too. Last done 2026-12-05 -> 7aa073fb2 (M-D).
 .venv/bin/python offline/check_showdown_parity.py
 .venv/bin/python tools/sync_showdown.py
 
@@ -1251,10 +1267,18 @@ shells on this machine, and `node` may also need an absolute path
 cd /Users/edmundyu/code/projects/pokemon-showdown && node pokemon-showdown start --no-security
 
 # Validate a team against the target format (from the showdown repo)
-cat teams/dev.packed.txt | ./pokemon-showdown validate-team gen9championsvgc2026regmc
+cat teams/md_ladder_01.packed.txt | ./pokemon-showdown validate-team gen9championsvgc2026regmd
 
-# Download rated public replays for the live format (incremental; M-C corpus is small)
-.venv/bin/python tools/download_replays.py --min-rating 1100
+# Download rated public replays for the live format (incremental)
+.venv/bin/python tools/download_replays.py --min-rating 1200
+
+# Active Rust RL + lookahead search stack (smoke, public ladder, parity/fuzz, v4d training)
+.venv/bin/python ladder/run_ladder.py --local-smoke --n 2 --policy-mode rust-search \
+    --rust-checkpoint runs/rust_v4c_m256_l6_5m/policy_5000000.pt --team teams/md_ladder_01.packed.txt
+.venv/bin/python ladder/run_ladder.py --n 10 --policy-mode rust-search \
+    --rust-checkpoint runs/rust_v4c_m256_l6_5m/policy_5000000.pt --team teams/md_ladder_01.packed.txt
+.venv/bin/python offline/audit_rust_mirror_fidelity.py --battles 100 --random-teams 60 --fail-on-unexplained
+.venv/bin/python offline/fuzz_rust_stack.py --battles 40 --workers 4
 
 # Regenerate data/champions/*.json from the showdown repo's champions mod
 .venv/bin/python tools/export_champions_data.py
