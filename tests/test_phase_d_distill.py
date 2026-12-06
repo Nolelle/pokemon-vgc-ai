@@ -16,7 +16,8 @@ TEAM_02 = Path(__file__).resolve().parents[1] / "teams" / "md_ladder_02.packed.t
 def _require_rust_stack():
     global pikapro, torch, BattleMemory, PolicyConfig, DirectBattle, ReplicaRustWorker
     global RustFactoredPolicy, load_rust_policy, save_rust_policy
-    global RustExactMirror, _factored_mask_for_battle, search_public_rust, search_teampreview_rust
+    global RustExactMirror, _extract_rust_request_meta, _factored_mask_for_battle
+    global search_public_rust, search_teampreview_rust
     global build_optimizer, build_preview_search_target, build_turn_search_target
     global collect_search_wave, load_wave_npz, save_wave_npz, train_search_distill_wave
 
@@ -43,6 +44,7 @@ def _require_rust_stack():
     )
     from vgc.rl.rust_search import (
         RustExactMirror as _RustExactMirror,
+        _extract_rust_request_meta as _extract_req_meta,
         _factored_mask_for_battle as _fmask_for_battle,
         search_public_rust as _search_public_rust,
         search_teampreview_rust as _search_teampreview_rust,
@@ -56,6 +58,7 @@ def _require_rust_stack():
     load_rust_policy = _load_rust_policy
     save_rust_policy = _save_rust_policy
     RustExactMirror = _RustExactMirror
+    _extract_rust_request_meta = _extract_req_meta
     _factored_mask_for_battle = _fmask_for_battle
     search_public_rust = _search_public_rust
     search_teampreview_rust = _search_teampreview_rust
@@ -312,3 +315,68 @@ def test_phase_d_collect_train_and_npz_smoke(tmp_path):
     ckpt = save_rust_policy(tmp_path / "student.pt", student)
     reloaded = load_rust_policy(ckpt, device="cpu", auto_expand_dex=False)
     assert reloaded.policy_version == 4
+
+
+def test_turn_target_semantic_remapping_swapped_moves_and_mismatch_guard():
+    """Verify swapped mirror move slots remap semantically and impossible moves drop cleanly."""
+    t1 = TEAM_01.read_text().strip()
+    t2 = TEAM_02.read_text().strip()
+    space = pikapro.ActionSpace("championsvgc")
+
+    with ReplicaRustWorker() as worker:
+        db = DirectBattle.start(worker, "remap", t1, t2, seed=[1, 2, 3, 4])
+        db.step({"p1": "team 1234", "p2": "team 1234"})
+        rust_b = worker._games["remap"].battle
+        obs = rust_b.encode_rich(0)
+        fmask, min_sw, _ = _factored_mask_for_battle(rust_b, 0, space, obs)
+        true_moves, true_species = _extract_rust_request_meta(rust_b.request(0))
+
+        # Find a real legal choice whose Slot 0 uses move 2 (1-based).
+        real_move2_choice = next(
+            c for c in rust_b.legal_choices(0) if str(c).split(",")[0].strip().startswith("move 2")
+        )
+        # Swap move 1 and move 2 in root_slot_moves so root's "move 1 ..." means real move 2.
+        swapped_moves = [list(mvs) for mvs in true_moves]
+        swapped_moves[0][0], swapped_moves[0][1] = swapped_moves[0][1], swapped_moves[0][0]
+        parts = [p.strip() for p in str(real_move2_choice).split(",")]
+        swapped_slot0 = "move 1" + parts[0][len("move 2") :]
+        swapped_choice_str = f"{swapped_slot0}, {parts[1]}"
+
+        tgt = build_turn_search_target(
+            rust_b,
+            0,
+            obs,
+            fmask,
+            min_sw,
+            space,
+            [swapped_choice_str],
+            [1.0],
+            0.25,
+            root_slot_moves=swapped_moves,
+            root_team_species=true_species,
+        )
+        assert tgt is not None
+        assert float(tgt["pi0"].sum()) == pytest.approx(1.0, abs=1e-6)
+        expected_a0 = int(space.encode_slot(real_move2_choice.actions[0]))
+        expected_a1 = int(space.encode_slot(real_move2_choice.actions[1]))
+        assert int(tgt["top_a0"]) == expected_a0
+        assert int(tgt["top_a1"]) == expected_a1
+
+        # Impossible root moves (e.g. Ditto Transform mismatch) must drop cleanly instead of mis-mapping.
+        bogus_moves = [["splash", "splash", "splash", "splash"], list(true_moves[1])]
+        dropped = build_turn_search_target(
+            rust_b,
+            0,
+            obs,
+            fmask,
+            min_sw,
+            space,
+            [swapped_choice_str],
+            [1.0],
+            0.25,
+            root_slot_moves=bogus_moves,
+            root_team_species=true_species,
+            min_mapped_mass=0.5,
+        )
+        assert dropped is None
+        db.close()

@@ -69,8 +69,11 @@ from vgc.rl.rust_policy import (  # noqa: E402
 )
 from vgc.rl.rust_search import (  # noqa: E402
     RustExactMirror,
+    _base_species_id,
     _choice_str_from_slots,
+    _extract_rust_request_meta,
     _factored_mask_for_battle,
+    _parse_pikapro_slot,
     _switch_row_maps,
     search_public_rust,
     search_teampreview_rust,
@@ -115,6 +118,85 @@ def _kl_logits_masked(
     return torch.where(has_legal, kl, torch.zeros_like(kl))
 
 
+def _choice_signature(
+    choice_str: str,
+    slot_moves: list[list[str]],
+    team_species: list[str],
+) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+    parts = [p.strip() for p in str(choice_str).split(",")]
+    while len(parts) < 2:
+        parts.append("pass")
+    return (
+        _parse_pikapro_slot(parts[0], 0, slot_moves, team_species),
+        _parse_pikapro_slot(parts[1], 1, slot_moves, team_species),
+    )
+
+
+def _loose_slot_match(a: tuple[Any, ...], b: tuple[Any, ...]) -> bool:
+    if a == b:
+        return True
+    if a[0] == "switch" and b[0] == "switch":
+        return _base_species_id(a[1]) == _base_species_id(b[1])
+    if (
+        a[0] == "move"
+        and b[0] == "move"
+        and a[1] == b[1]
+        and a[3] == b[3]
+        and (a[2] == 0 or b[2] == 0)
+    ):
+        return True
+    return False
+
+
+def _build_legal_signature_index(
+    rust_battle: pikapro.Battle,
+    side_idx: int,
+) -> tuple[dict[tuple[tuple[Any, ...], tuple[Any, ...]], Any], list[list[str]], list[str]]:
+    true_slot_moves, true_team_species = _extract_rust_request_meta(rust_battle.request(side_idx))
+    legal_by_sig: dict[tuple[tuple[Any, ...], tuple[Any, ...]], Any] = {}
+    for choice in rust_battle.legal_choices(side_idx):
+        sig = _choice_signature(str(choice), true_slot_moves, true_team_species)
+        legal_by_sig.setdefault(sig, choice)
+    return legal_by_sig, true_slot_moves, true_team_species
+
+
+def translate_search_choice_to_battle(
+    choice_str: str,
+    rust_battle: pikapro.Battle,
+    side_idx: int,
+    *,
+    root_slot_moves: list[list[str]] | None = None,
+    root_team_species: list[str] | None = None,
+    true_slot_moves: list[list[str]] | None = None,
+    true_team_species: list[str] | None = None,
+    legal_by_sig: dict[tuple[tuple[Any, ...], tuple[Any, ...]], Any] | None = None,
+) -> Any | None:
+    """Resolve a search choice string semantically against ``rust_battle`` legal choices."""
+    if legal_by_sig is None or true_slot_moves is None or true_team_species is None:
+        idx_map, idx_moves, idx_species = _build_legal_signature_index(rust_battle, side_idx)
+        if legal_by_sig is None:
+            legal_by_sig = idx_map
+        if true_slot_moves is None:
+            true_slot_moves = idx_moves
+        if true_team_species is None:
+            true_team_species = idx_species
+
+    src_moves = root_slot_moves if root_slot_moves is not None else true_slot_moves
+    src_species = root_team_species if root_team_species is not None else true_team_species
+    target_sig = _choice_signature(choice_str, src_moves, src_species)
+
+    exact = legal_by_sig.get(target_sig)
+    if exact is not None:
+        return exact
+
+    for legal_sig, choice in legal_by_sig.items():
+        if _loose_slot_match(legal_sig[0], target_sig[0]) and _loose_slot_match(
+            legal_sig[1], target_sig[1]
+        ):
+            return choice
+    return None
+
+
 def build_turn_search_target(
     rust_battle: pikapro.Battle,
     side_idx: int,
@@ -125,12 +207,18 @@ def build_turn_search_target(
     actions: list[str] | tuple[str, ...],
     probs: list[float] | tuple[float, ...] | np.ndarray,
     value: float,
+    *,
+    root_slot_moves: list[list[str]] | None = None,
+    root_team_species: list[str] | None = None,
+    min_mapped_mass: float = 0.5,
 ) -> dict[str, Any] | None:
     """Convert a search result over Showdown choice strings into factored `(a0, a1|a0)` soft targets."""
     s = space.slot_size
     sw_base = space.switch_base
     pass_idx = space.pass_index
-    legal_by_str = {str(c): c for c in rust_battle.legal_choices(side_idx)}
+    legal_by_sig, true_slot_moves, true_team_species = _build_legal_signature_index(
+        rust_battle, side_idx
+    )
     req_to_obs, _ = _switch_row_maps(rust_battle, side_idx, obs)
 
     def _remap(req_slot: int) -> int:
@@ -139,12 +227,23 @@ def build_turn_search_target(
             return sw_base + obs_row
         return req_slot
 
+    total_input_mass = 0.0
     raw_pairs: list[tuple[int, int, float]] = []
     for c_str, p in zip(actions, probs, strict=True):
         pf = float(p)
         if not math.isfinite(pf) or pf <= 0.0:
             continue
-        choice = legal_by_str.get(str(c_str))
+        total_input_mass += pf
+        choice = translate_search_choice_to_battle(
+            str(c_str),
+            rust_battle,
+            side_idx,
+            root_slot_moves=root_slot_moves,
+            root_team_species=root_team_species,
+            true_slot_moves=true_slot_moves,
+            true_team_species=true_team_species,
+            legal_by_sig=legal_by_sig,
+        )
         if choice is None:
             continue
         slot_acts = getattr(choice, "actions", None)
@@ -158,7 +257,7 @@ def build_turn_search_target(
             continue
         raw_pairs.append((a0, a1, pf))
 
-    if not raw_pairs:
+    if total_input_mass <= 0.0 or not raw_pairs:
         return None
 
     uniq_a0 = sorted({a0 for a0, _, _ in raw_pairs})
@@ -176,7 +275,7 @@ def build_turn_search_target(
             joint[(a0, a1)] = joint.get((a0, a1), 0.0) + pf
 
     total = float(sum(joint.values()))
-    if total <= 0.0:
+    if total <= 0.0 or (total / total_input_mass) < min_mapped_mass:
         return None
 
     by_a0: dict[int, list[tuple[int, float]]] = {}
@@ -435,6 +534,7 @@ def collect_search_wave(
     total_turns = 0
     overturned_pv = 0
     total_pv_decisions = 0
+    dropped_mismatched_turns = 0
     search_latencies: list[float] = []
 
     with ReplicaRustWorker() as worker:
@@ -534,7 +634,7 @@ def collect_search_wave(
                     obs = rust_b.encode_rich(s_idx)
                     fmask, min_sw, _ = _factored_mask_for_battle(rust_b, s_idx, space, obs)
                     t0 = time.monotonic()
-                    res, _ = search_public_rust(
+                    res, audit = search_public_rust(
                         db.battles[s_name],
                         teams[s_name],
                         policy,
@@ -552,6 +652,8 @@ def collect_search_wave(
                         second_turn_branch=second_turn_branch,
                     )
                     search_latencies.append(time.monotonic() - t0)
+                    root_moves = audit.get("root_slot_moves")
+                    root_species = audit.get("root_team_species")
                     rec = build_turn_search_target(
                         rust_b,
                         s_idx,
@@ -562,15 +664,38 @@ def collect_search_wave(
                         res.actions,
                         res.probabilities,
                         res.value,
+                        root_slot_moves=root_moves,
+                        root_team_species=root_species,
                     )
                     if rec is not None:
                         game_turns[s_idx].append(rec)
+                    else:
+                        dropped_mismatched_turns += 1
 
                     sel = select_search_action_index(res, np_rng)
-                    wire = res.actions[sel] if sel < len(res.actions) else legal[0]
-                    if wire not in legal:
-                        wire = next((a for a in res.actions if a in legal), legal[0])
-                    choices[s_name] = wire
+                    legal_by_sig, true_moves, true_species = _build_legal_signature_index(
+                        rust_b, s_idx
+                    )
+                    wire: str | None = None
+                    cand_order = [sel] + [
+                        idx for idx in range(len(res.actions)) if idx != sel
+                    ]
+                    for cand_idx in cand_order:
+                        if cand_idx < len(res.actions):
+                            matched = translate_search_choice_to_battle(
+                                res.actions[cand_idx],
+                                rust_b,
+                                s_idx,
+                                root_slot_moves=root_moves,
+                                root_team_species=root_species,
+                                true_slot_moves=true_moves,
+                                true_team_species=true_species,
+                                legal_by_sig=legal_by_sig,
+                            )
+                            if matched is not None:
+                                wire = str(matched)
+                                break
+                    choices[s_name] = wire if wire is not None else legal[0]
 
                 if not choices:
                     break
@@ -618,6 +743,7 @@ def collect_search_wave(
         "mean_turns": round(total_turns / max(games, 1), 2),
         "draw_rate": round(n_draws / max(games, 1), 4),
         "pv_overturn_rate": round(overturned_pv / max(total_pv_decisions, 1), 4),
+        "dropped_mismatched_turns": float(dropped_mismatched_turns),
         "mean_search_s": round(
             float(np.mean(search_latencies)) if search_latencies else 0.0, 4
         ),
@@ -1062,6 +1188,7 @@ def run_distillation(args: argparse.Namespace) -> Path:
         json.dumps(
             {
                 **{k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
+                "init_from": init_ckpt,
                 "resolved_device": device,
                 "pikapro_version": version("pikapro"),
                 "parameter_count": sum(p.numel() for p in student.parameters()),
@@ -1263,7 +1390,7 @@ def main() -> int:
     parser.add_argument("--preview-temp", type=float, default=0.08)
     parser.add_argument("--epochs", type=int, default=3)
     parser.add_argument("--batch-size", type=int, default=256)
-    parser.add_argument("--learning-rate", type=float, default=1e-5)
+    parser.add_argument("--learning-rate", type=float, default=5e-6)
     parser.add_argument("--min-learning-rate", type=float, default=1e-6)
     parser.add_argument("--lr-schedule", default="cosine", choices=("cosine", "constant"))
     parser.add_argument("--weight-decay", type=float, default=0.01)
