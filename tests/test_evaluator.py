@@ -1656,9 +1656,10 @@ def _reconstructed_scenario_candidates(ctx: _Context, config: PolicyConfig) -> d
     }
 
 
-# Scenarios below were built on the M-B usage spreads; they test mechanisms, and M-C
-# spreads (data/usage/spreads.json, Smogon 2026-09) move these particular numbers.
+# Scenarios below were built on the M-B usage spreads and priors; they test mechanisms,
+# and M-C/M-D data move these particular numbers.
 _MB_SPREADS = "spreads_regmb.json"
+_MB_PRIORS = "set_priors_regmb.json"
 
 
 def test_reconstructed_postmortem_scenario_trick_room_reaches_top_three() -> None:
@@ -1675,7 +1676,9 @@ def test_reconstructed_postmortem_scenario_trick_room_reaches_top_three() -> Non
     blaziken = _fast_opponent("blaziken")
     battle = _FakeFullBattle([venusaur, farigiraf], [sneasler, blaziken], [venusaur, farigiraf])
 
-    config = PolicyConfig(usage_spreads_file=_MB_SPREADS, log_decisions=True)
+    config = PolicyConfig(
+        usage_spreads_file=_MB_SPREADS, set_priors_file=_MB_PRIORS, log_decisions=True
+    )
     ctx = build_context(battle, config)
     candidates = _reconstructed_scenario_candidates(ctx, config)
     ranked = sorted(candidates.items(), key=lambda kv: -kv[1])
@@ -1706,11 +1709,16 @@ def test_reconstructed_postmortem_scenario_old_formula_ranked_trick_room_worse()
         return min(i for i, name in enumerate(ranked_names) if "trickroom" in name)
 
     with_flip_rank = trick_room_rank(
-        PolicyConfig(usage_spreads_file=_MB_SPREADS, log_decisions=True)
+        PolicyConfig(
+            usage_spreads_file=_MB_SPREADS, set_priors_file=_MB_PRIORS, log_decisions=True
+        )
     )
     without_flip_rank = trick_room_rank(
         PolicyConfig(
-            usage_spreads_file=_MB_SPREADS, log_decisions=True, speed_control_flip_weight=0.0
+            usage_spreads_file=_MB_SPREADS,
+            set_priors_file=_MB_PRIORS,
+            log_decisions=True,
+            speed_control_flip_weight=0.0,
         )
     )
     assert with_flip_rank < without_flip_rank
