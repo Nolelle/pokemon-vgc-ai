@@ -6,7 +6,7 @@ consent Open Team Sheets, but this bot rejects them and assumes no opponent shee
 best-of-one ladder. Backed by the local Showdown checkout's `champions` mod (see
 `config/formats.ts` in that repo), not vanilla gen9.
 
-## Current State & Active Direction (2026-12-05)
+## Current State & Active Direction (2026-12-06)
 
 See [`docs/rust_rl_and_search.md`](docs/rust_rl_and_search.md) and [`README.md`](README.md)
 for the current playing/training stack (historical audits and pre-Rust plans now live in
@@ -24,24 +24,33 @@ for the current playing/training stack (historical audits and pre-Rust plans now
   physics/damage support (`Choice Band`/`Choice Specs`/`Assault Vest`/`Toxic Boost`/
   `Dragon Energy`/`Crush Grip`/`Flash Fire`), and Commander `commanded`/`commanding`
   volatile tracking.
-- **Current promoted main checkpoint (`v4c`, 5M warm-started PPO after 15M `v4b`):**
-  `runs/rust_v4c_m256_l6_5m/policy_5000000.pt` (`256×6`, `policy_version=4`, `ffn_mult=3`,
-  **6.42M params**, lossless `upgrade_v3_to_v4` warm-start from `v4b` `policy_15000009.pt`,
-  adds fog-safe `Unburden`/`Flash Fire`/`Imprison`/`Taunt`/`Encore`/`Disable`/`Throat Chop`
-  countdowns + pre-computed `2x` Speed/Post-Mega Speed, Combat Physics, 48-class move
-  rulebook, and Move Matchup 4x/0x/STAB cues). Beat `v4b (15M)` across every offline test:
-  **51.37% (+9.5 Elo)** over 1,024 unseen holdout games, **51.37% (+9.5 Elo)** over 1,024
-  High-Elo Meta `w>=3` games, **50.59% (+4.1 Elo)** over 512 `mc_ladder_01` mirrors,
-  **36.0/48 (75.0%)** on the `mc_ladder_01` live-search Team Gauntlet (up from `v4b`'s
-  `31.0/48` / `64.6%`), and **19.0/32 (59.38%, ~+66 Elo)** in direct `v4c + search` vs
-  `v4b + search` on unseen holdout pairs (`turn_p50=0.252s`).
-- **Live public Reg M-C ladder baselines (prior to M-D rollout):**
-  - **`v4c` (`policy_5000000.pt`, 60 games across 2 sessions):** **42–18 (70.0%)**,
-    **peak 1573 Elo** (`59/60` games with `0` fallbacks, `0` crashes, median preview
-    `644ms`, normal/critical turn `1232ms`).
-  - **`v3c`:** all-time live peak **1593 Elo**; **`v4b`:** **30–30 (50.0%, peak 1501)**
-    + **16–14 (53.3%, peak 1493, 14–4 vs non-Archaludon)** prior to PR #60's
-    weather-preview-guard removal.
+- **Current promoted main checkpoint (`v4d`, 3M Reg M-D warm-started PPO after `v4c`):**
+  `runs/rust_v4d_m256_l6_regmd/policy_3000001.pt` (`256×6`, `policy_version=4`,
+  `ffn_mult=3`, **6,416,418 params**, `dex_sizes={'species': 1388, 'moves': 851,
+  'abilities': 319, 'items': 581}`, warm-started from `expand_dex_embeddings(v4c)` on
+  `data/selfplay/v4d_regmd_weighted_manifest.json` (`973` teams, weight `1,433`)).
+  Unseen Reg M-D holdout (`md_holdout_manifest.json`) reached **95.0%** (peak **98.0%**)
+  vs `max_base_power`, **93.0%** (peak **97.0%**) vs `simple_heuristics`, and **80.0%**
+  (last-5 avg **83.0%**, peak **87.5%**) vs Python `vgc` 2-ply. Pure neural head-to-head
+  crushed `v4c (5M)` across every Reg M-D benchmark: **65.23% (`668/1024`, +109.3 Elo)**
+  on the 9-team unseen M-D OTS holdouts, **67.77% (`694/1024`, +129.1 Elo)** across all 39
+  real M-D OTS teams, **71.88% (`368/512`, +163.0 Elo)** on `md_ladder_01` vs
+  `md_ladder_02`, and **51.76% (`265/512`, +12.2 Elo)** on the 88-team Reg M-C holdouts
+  (zero catastrophic forgetting).
+- **Live public Reg M-D ladder confirmation (`v4d`, 60 games across 2 sessions, `2026-12-06`):**
+  - Played with `runs/rust_v4d_m256_l6_regmd/policy_3000001.pt` + default `"matrix"`
+    `rust-search` + `teams/md_ladder_01.packed.txt` (OTS rejected): **38–22 (63.3%)**, Elo
+    `1117 -> peak 1456`, avg opponent **1287.3** (`1080–1593`), **`0` fallbacks / `0` errors
+    across all 60 games (`636` decisions)**:
+    - Run #1 (`20261206T165031Z`, 30g): **20–10 (66.7%)**, `1117 -> 1313+` (won G30), avg opp
+      `1187.2`, median turn `823ms` (`p95=1650ms`).
+    - Run #2 (`20261206T214024Z`, 30g): **18–12 (60.0%)**, `1221 -> peak 1456 -> 1414`
+      entering G30, avg opp `1390.8`, median turn `959ms` (`p95=2205ms`); beat `SunRainCoach`
+      at **`1593` Elo**, `1–1` vs `ChamPPO` (`1518` win), `1–0` vs `GabsterMasterVGC`,
+      `14–5 (73.7%)` outside `SunRainCoach`/`ChamPPO`.
+  - Earlier **`v4c`** Day-0 Reg M-D probe (`12g`, `2026-12-06`): **10–2 (83.3%)**, `1000 ->
+    1241+`, `0` fallbacks. Historical Reg M-C baselines: `v4c` **42–18 (70.0%, peak 1573)**
+    and `v3c` all-time Reg M-C peak **1593 Elo**.
 - **Refreshed Reg M-D opponent set priors & pools (2026-12-05):** `data/usage/set_priors.json`
   rebuilt with `tools/build_set_priors.py --fallback-priors data/usage/set_priors_regmc.json`
   across **289** species from **1,797** rated (`>=1200`) Reg M-D replays (`2026-12-02`–
@@ -52,11 +61,10 @@ for the current playing/training stack (historical audits and pre-Rust plans now
   `30` M-D OTS @ w=8, `250` M-D synth @ w=2, `693` M-C meta @ w=1; `0` overlap with `9`-team
   `data/selfplay/md_holdout_manifest.json`) and ladder rosters
   `teams/md_ladder_01.packed.txt` / `teams/md_ladder_02.packed.txt`.
-- **Next milestone (`Reg M-D Rollout, v4d & Phase D`):** Stamp local Reg M-D readiness
-  gates (outside sandbox proxy), run `--local-smoke` + 12-game Day-0 `v4c` Reg M-D ladder
-  probe, launch `v4d` warm-start training on `expand_dex_embeddings(v4c)` using
-  `v4d_regmd_weighted_manifest.json`, and proceed to Phase D AlphaZero-style search-to-policy
-  distillation toward 1700+ live Reg M-D Elo.
+- **Next milestone (`Phase D Search-to-Policy Distillation` -> `v4e`):** Train `v4d` via
+  AlphaZero-style Expert Iteration (`selfplay/distill_search_rust.py`) using our fog-safe
+  2-turn regularized `"matrix"` lookahead search and `search_teampreview_rust` as teachers,
+  verify holdout improvement over `v4d`, and run live Reg M-D ladder sessions toward 1700+ Elo.
 - **Note on `.venv` and `pikapro-engine`:** patched `pikapro 0.3.0` is built from permanent
   sibling checkout `/Users/edmundyu/code/projects/pikapro-engine` (`v0.3.0-vgc-patched` @
   `eacb6751` + [`patches/pikapro/0001-rich-encoder-and-patch-public.patch`](patches/pikapro/0001-rich-encoder-and-patch-public.patch) +

@@ -5,25 +5,29 @@ A Pokémon Showdown AI bot for **[Gen 9 Champions] VGC 2026 Reg M-D**
 allowed, best-of-one with **hidden opponent team sheets** (the bot rejects Open Team
 Sheets and infers hidden sets from public reveals and recent ladder usage data).
 
-## Goal & Current State (2026-12-05)
+## Goal & Current State (2026-12-06)
 
 - **Target:** **1700+ Elo** on the public Champions Reg M-D ladder.
-- **Live public ladder baseline (Reg M-C, prior to Reg M-D rollout):**
-  - All-time peak **1593 Elo** (`v3c`).
-  - Latest promoted checkpoint **`v4c`** confirmed **42–18 (70.0%)**, **peak 1573 Elo**
-    over 60 public Reg M-C games (`59/60` games clean, `0` crashes, on
-    [`teams/mc_ladder_01.packed.txt`](teams/mc_ladder_01.packed.txt)), up from `v4b`'s
-    `30–30 (50.0%, peak 1501)` baseline.
-  - Reg M-D rollout is queued next with
+- **Live public ladder performance (`gen9championsvgc2026regmd`):**
+  - Current promoted checkpoint **`v4d`** (`policy_3000001.pt`) confirmed **38–22 (63.3%)**,
+    **peak 1456 Elo** over 60 public Reg M-D games on
+    [`teams/md_ladder_01.packed.txt`](teams/md_ladder_01.packed.txt) (`0` fallbacks, `0`
+    errors across `636` decisions, sub-second median turn latency, beating opponents up to
+    `1593` Elo), following **`v4c`**'s `10–2` (83.3%) Day-0 M-D probe.
+  - Historical Reg M-C baselines: `v4c` **42–18 (70.0%, peak 1573)** and `v3c` all-time
+    Reg M-C peak **1593 Elo**.
+  - Verified Reg M-D rosters on file:
     [`teams/md_ladder_01.packed.txt`](teams/md_ladder_01.packed.txt) and
     [`teams/md_ladder_02.packed.txt`](teams/md_ladder_02.packed.txt).
-- **Active promoted checkpoint (`v4c`, 5M warm-started PPO after 15M `v4b`):**
-  `runs/rust_v4c_m256_l6_5m/policy_5000000.pt` (`256×6`, `ffn_mult=3`,
-  `RUST_POLICY_VERSION = 4`, **6.42M parameters**, **95-col / 1,208-float** rich encoder,
-  lossless `upgrade_v3_to_v4` from `v4b`, and `auto_expand_dex=True` for Reg M-D's
-  `318 -> 319` abilities). Beat `v4b (15M)` across every offline benchmark, including
-  **36.0/48 (75.0%)** on the Team Gauntlet (up from `31.0/48 / 64.6%`) and
-  **19.0/32 (59.38%, ~+66 Elo)** in direct `v4c + search` vs `v4b + search` holdout games.
+- **Active promoted checkpoint (`v4d`, 3M Reg M-D PPO warm-started from `v4c`):**
+  `runs/rust_v4d_m256_l6_regmd/policy_3000001.pt` (`256×6`, `ffn_mult=3`,
+  `RUST_POLICY_VERSION = 4`, **6,416,418 parameters**, **95-col / 1,208-float** rich encoder,
+  auto-expanded via `expand_dex_embeddings` to `abilities=319` for Reg M-D's
+  `Special Order`). Reached **95.0%** vs `max_base_power`, **93.0%** vs
+  `simple_heuristics`, and **80.0%** (peak **87.5%**) vs Python `vgc` 2-ply on unseen Reg
+  M-D holdouts, and beat `v4c (5M)` purely neurally by **65.23% (+109.3 Elo)** on unseen M-D
+  holdouts, **67.77% (+129.1 Elo)** on all 39 real M-D OTS teams, **71.88% (+163.0 Elo)**
+  on `md_ladder_01` vs `md_ladder_02`, and **51.76% (+12.2 Elo)** on Reg M-C holdouts.
 - **Active architecture:** patched Rust `pikapro 0.3.0`
   ([`patches/pikapro/`](patches/pikapro/0001-rich-encoder-and-patch-public.patch))
   vectorized self-play RL paired with **Team Preview search + 2-turn regularized live
@@ -52,18 +56,17 @@ Sheets and infers hidden sets from public reveals and recent ladder usage data).
   - Verified **2,200/2,200** & **1,084/1,084 (100%)** mirror fidelity, **30/30** exact
     Showdown vs `pikapro 0.3.0` parity, and **40** fuzz battles (**1,280** turn + **66**
     preview decisions, **0** bugs).
-- **Next milestone:** stamp local Reg M-D readiness gates, run `--local-smoke` + Day-0
-  `v4c` Reg M-D ladder probe, launch **`v4d`** warm-start PPO on
+- **Next milestone (`Phase D Search-to-Policy Distillation`):** train **`v4e`** via
+  [`selfplay/distill_search_rust.py`](selfplay/distill_search_rust.py) using `v4d` + 2-turn
+  regularized Matrix lookahead + Team Preview search as teachers on
   [`data/selfplay/v4d_regmd_weighted_manifest.json`](data/selfplay/v4d_regmd_weighted_manifest.json)
-  (`973` teams, total weight `1,433`; `9`-team unseen OTS holdout
-  [`data/selfplay/md_holdout_manifest.json`](data/selfplay/md_holdout_manifest.json)),
-  then proceed to Phase D search-to-policy distillation.
+  and benchmark against `v4d` on [`data/selfplay/md_holdout_manifest.json`](data/selfplay/md_holdout_manifest.json).
 - Coaching UI / product work remains deferred until the 1700+ Elo playing goal is met.
 
 ## Documentation
 
 - **Current architecture & results:** [`docs/rust_rl_and_search.md`](docs/rust_rl_and_search.md)
-- **Transformer version reports (`v1`–`v4c`):** [`docs/transformers/README.md`](docs/transformers/README.md)
+- **Transformer version reports (`v1`–`v4d`):** [`docs/transformers/README.md`](docs/transformers/README.md)
 - **Developer handbook & Champions quirks:** [`CLAUDE.md`](CLAUDE.md) (and [`AGENTS.md`](AGENTS.md))
 - **Historical model inventory (Node-sim era):** [`data/models/registry.json`](data/models/registry.json)
 - **Active technical contracts (enforced by tests & gates):**
@@ -95,8 +98,8 @@ Environment uses `uv` (`.venv/bin/python`). Node 22 is auto-detected via `vgc.no
 
 ```bash
 .venv/bin/python ladder/run_ladder.py --local-smoke --n 2 \
-  --policy-mode rust-search \
-  --rust-checkpoint runs/rust_v4c_m256_l6_5m/policy_5000000.pt \
+  --policy-mode rust-search --rust-search-mode matrix \
+  --policy-checkpoint runs/rust_v4d_m256_l6_regmd/policy_3000001.pt \
   --team teams/md_ladder_01.packed.txt
 ```
 
@@ -105,9 +108,9 @@ Environment uses `uv` (`.venv/bin/python`). Node 22 is auto-detected via `vgc.no
    `.showdown-credentials.json` (`{"username": "...", "password": "..."}`):
 
 ```bash
-.venv/bin/python ladder/run_ladder.py --n 10 \
-  --policy-mode rust-search \
-  --rust-checkpoint runs/rust_v4c_m256_l6_5m/policy_5000000.pt \
+.venv/bin/python ladder/run_ladder.py --n 30 \
+  --policy-mode rust-search --rust-search-mode matrix \
+  --policy-checkpoint runs/rust_v4d_m256_l6_regmd/policy_3000001.pt \
   --team teams/md_ladder_01.packed.txt
 ```
 

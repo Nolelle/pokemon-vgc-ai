@@ -2790,6 +2790,13 @@ def search_teampreview_rust(
 
     top_digits = "".join(str(i + 1) for i in our_cands[0][1])
     if len(our_cands) == 1:
+        single_row = {
+            "order": top_digits,
+            "pv_idx": our_cands[0][0],
+            "prior": round(our_cands[0][2], 4),
+            "expected": 0.0,
+            "score": 0.0,
+        }
         return f"/team {top_digits}", {
             "chosen": top_digits,
             "neural_top1": top_digits,
@@ -2797,6 +2804,7 @@ def search_teampreview_rust(
             "candidates_tested": 1,
             "opp_worlds": 0,
             "top_candidates": [{"order": top_digits, "prior": round(our_cands[0][2], 4)}],
+            "all_candidates": [single_row],
         }
 
     side = mirror_side(battle)
@@ -2903,5 +2911,6 @@ def search_teampreview_rust(
         "candidates_tested": len(our_cands),
         "opp_worlds": len(opp_worlds),
         "top_candidates": scored_rows[:5],
+        "all_candidates": scored_rows,
     }
     return f"/team {chosen_digits}", audit
