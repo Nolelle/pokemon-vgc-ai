@@ -19,7 +19,7 @@ usually lacks full sets because Open Team Sheets are opt-in. The required saved 
 is therefore a **decision replay bundle**: the visible message history, that player's
 request messages, the player's own registered team, and a saved state check at every
 decision. Saved bundles must record `format_id` (live target:
-`gen9championsvgc2026regmc`). Spectator HTML replays are a weaker artifact; see
+`gen9championsvgc2026regmd`). Spectator HTML replays are a weaker artifact; see
 `docs/replay_label_contract.md`.
 
 ## 1. Terms and authority
@@ -348,3 +348,7 @@ Problem B is **complete for battle-state understanding**. This does not promote 
 available mechanics smoke checkpoint as a strong public-ladder model. A production
 mechanics-complete checkpoint still needs its separate strength gates; state correctness
 and playing strength are deliberately different claims.
+
+The active Rust live-search mirror (`RustExactMirror` in `src/vgc/rl/rust_search.py`)
+upholds the same fog-safe public-information boundary and passes 100% mirror fidelity on
+Reg M-D (`offline/audit_rust_mirror_fidelity.py`).

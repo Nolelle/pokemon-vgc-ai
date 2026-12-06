@@ -60,7 +60,7 @@ Every saved teaching dataset must include:
 - creation time in Coordinated Universal Time (UTC);
 - repository and local Pokemon Showdown commits, plus whether either checkout had local
   changes;
-- battle format (`format_id`; live target is `gen9championsvgc2026regmc`);
+- battle format (`format_id`; live target is `gen9championsvgc2026regmd`);
 - collection command or program;
 - requested game count and random seed;
 - team source and opponent mixture;
@@ -106,12 +106,13 @@ uncertainty by team.
 Human replays can provide a useful starting representation and public usage estimates,
 but they are not the exact public-teacher contract (see
 `docs/replay_label_contract.md`). Spectator logs lack own-team sets and legal-choice
-requests. Public M-C replays are still scarce; the large M-B replay tree is kept as a
-warm-start corpus and new rated M-C games are added incrementally. Do not treat a
-mixed-format dump as one metagame without recording `format_id` on every dataset, and
-do not rebuild usage priors from a few dozen M-C games. Strategic teaching data comes
-from the public-information exact teacher; final strength comes from held-out battles
-against the unchanged full-search benchmark.
+requests. For Reg M-D, `data/usage/set_priors.json` currently blends 1,797 rated
+replays and 39 validated OTS teams with 106 Reg M-C fallback species
+(`data/usage/set_priors_regmc.json`), while historical Reg M-C and Reg M-B replay trees
+are retained. Fold new rated M-D games in incrementally. Do not treat a mixed-format dump
+as one metagame without recording `format_id` on every dataset. Strategic teaching data
+comes from the public-information exact teacher; final strength comes from held-out
+battles against the unchanged full-search benchmark.
 
 ## Required audit
 

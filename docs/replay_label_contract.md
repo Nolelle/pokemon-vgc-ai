@@ -48,11 +48,11 @@ apply to every Champions replay. `tools/parse_replays.py` stamps `format_id` on 
 parsed record and fails closed if the replay and its directory disagree or neither names
 a format. The live
 download path is `data/replays/<FORMAT_ID>/` (currently
-`data/replays/gen9championsvgc2026regmc/`). Public M-C replays are still scarce
-(468 replays on 2026-09-29). Keep the historical M-B tree
-(`data/replays/gen9championsvgc2026regmb/`, 2939 replays) for warm-start and prior
-work. Fold new rated M-C games in incrementally. Do not rebuild usage priors from
-the small M-C snapshot. Mix formats in training only with an explicit format id.
+`data/replays/gen9championsvgc2026regmd/`, holding **1,797** rated replays as of
+2026-12-05). Keep the historical M-C (`data/replays/gen9championsvgc2026regmc/`,
+201,853-row index) and M-B (`data/replays/gen9championsvgc2026regmb/`, 2,939 replays)
+trees for warm-start and prior fallback work. Fold new rated M-D games in
+incrementally. Mix formats in training only with an explicit format id.
 
 ## Fixed sample check
 

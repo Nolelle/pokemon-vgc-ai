@@ -10,11 +10,12 @@ mechanics, closed experiments, commands). When this file and CLAUDE.md disagree,
 CLAUDE.md wins. Human overview: [README.md](README.md).
 
 The live format id is `vgc.config.FORMAT_ID`. Champions v1.3.0 data was exported for M-D
-from Showdown `1164705e041c5ee8dc1954ae140e2888f288f101` (422 legal species/formes,
-178 items, 520 moves, 234 abilities). Public M-D replays and chaos stats are still scarce;
-keep the M-B/M-C replay trees (`gen9championsvgc2026regmc-1760.json` fallback) and fold new
-rated M-D games in incrementally. Goal: 1700+ Elo on the public M-D ladder; offline
-checks do not establish that.
+from Showdown `7aa073fb2e466ad984fa24619312f87e42543a46` (422 legal species/formes,
+178 items, 520 moves, 234 abilities). As of 2026-12-05, `data/usage/set_priors.json` blends
+1,797 rated M-D replays and 39 OTS teams with 106 M-C fallback species (`set_priors_regmc.json`
+and `gen9championsvgc2026regmc-1760.json` chaos fallback until Jan 2027); fold new rated
+M-D games in incrementally. Goal: 1700+ Elo on the public M-D ladder; offline checks do
+not establish that.
 
 ## Testing and iteration preference (2026-09-07)
 
@@ -43,8 +44,9 @@ This preference does not require deleting existing tests or relaxing release cri
   changes. Heuristic weights are frozen as of 2026-08-12.
 - `VgcPlayer.decide()` / `decide_teampreview()` are the only methods subclasses should
   override.
-- Learned Q, opponent-response models, and the pure-RL 100k recipe are **closed**.
-  Current learned checkpoints are experimental; search remains the decision authority.
+- Legacy Node-sim learned Q, opponent-response models, and the pure-RL 100k recipe are
+  **closed**. The active playing stack is the patched Rust `pikapro 0.3.0` RL Transformer
+  (`v4c`, `policy_version=4`) paired with Rust lookahead search (`--policy-mode rust-search`).
 
 ## Cursor Cloud specific instructions
 

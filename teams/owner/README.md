@@ -1,9 +1,11 @@
 # Owner teams
 
-Six Reg M-C teams supplied by the owner. Each has a Showdown export (`<name>.txt`, `EVs`
-lines are Champions Stat Points) and a packed version (`<name>.packed.txt`, made with
-`./pokemon-showdown pack-team` from the Showdown checkout, run under Node 22). All six pass
-`./pokemon-showdown validate-team gen9championsvgc2026regmc` (exit 0, no output).
+Six historical Reg M-C teams supplied by the owner (active Reg M-D ladder teams are
+`teams/md_ladder_01.packed.txt` and `teams/md_ladder_02.packed.txt`). Each has a Showdown
+export (`<name>.txt`, `EVs` lines are Champions Stat Points) and a packed version
+(`<name>.packed.txt`, made with `./pokemon-showdown pack-team` from the Showdown checkout,
+run under Node 22). All six passed `./pokemon-showdown validate-team
+gen9championsvgc2026regmc` (exit 0, no output).
 
 | Team | Pokepaste |
 | --- | --- |
@@ -15,6 +17,6 @@ lines are Champions Stat Points) and a packed version (`<name>.packed.txt`, made
 | `salamence_tw` | https://pokepast.es/fe12c887687cf59c |
 
 **LLM-harness testing starts with `psyspam_sand` and `salamence_tw`** (see
-`docs/llm_test_protocol.md`); the other four are held in reserve.
+`docs/archive/llm_test_protocol.md`); the other four are held in reserve.
 
 Use the packed files with `offline/evaluate_own_spread_pool.py --our-teams`.
