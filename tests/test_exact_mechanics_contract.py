@@ -82,27 +82,41 @@ def test_a_recorded_teacher_label_is_backed_by_real_showdown_branches() -> None:
         search_our_candidates=2,
         search_opp_candidates=2,
         exact_search_future_samples=1,
+        set_priors_file="set_priors_regmc.json",
     )
-    teacher = TeacherRecordingPlayer(
-        config=config, team=team, battle_format="gen9championsvgc2026regmb",
-        start_listening=False,
+    seeds = (
+        [1213563605, 541222707, 1838431232, 732752022],
+        [20260901, 20260902, 20260903, 20260904],
+        [13579, 24680, 97531, 86420],
+        [424242, 737373, 191919, 828282],
     )
+    samples = []
     with SimWorker(DEFAULT_SHOWDOWN_REPO) as worker:
-        play_battle(
-            worker,
-            "exact-contract",
-            {
-                "p1": DirectAgent(teacher, name="teacher"),
-                "p2": make_direct_agent("vgc_myopic", opponent_team),
-            },
-            {"p1": team, "p2": opponent_team},
-            seed=[1213563605, 541222707, 1838431232, 732752022],
-        )
+        for idx, seed in enumerate(seeds):
+            teacher = TeacherRecordingPlayer(
+                config=config, team=team, battle_format="gen9championsvgc2026regmb",
+                start_listening=False,
+            )
+            play_battle(
+                worker,
+                f"exact-contract-{idx}",
+                {
+                    "p1": DirectAgent(teacher, name="teacher"),
+                    "p2": make_direct_agent("vgc_myopic", opponent_team),
+                },
+                {"p1": team, "p2": opponent_team},
+                seed=seed,
+            )
+            assert teacher.fallback_count == 0
+            assert teacher.recording_failures == []
+            samples.extend(teacher.distillation_samples)
+            if (
+                any(sample.request_kind == "switch" for sample in samples)
+                and any("pass" in sample.teacher_action_description for sample in samples)
+            ):
+                break
 
-    samples = teacher.distillation_samples
     assert samples, "the exact teacher recorded no labels at all"
-    assert teacher.fallback_count == 0
-    assert teacher.recording_failures == []
     assert {sample.source_id for sample in samples} == {PUBLIC_TEACHER_SOURCE_ID}
     assert all(sample.mechanics is not None for sample in samples)
     assert any(sample.request_kind == "switch" for sample in samples)
