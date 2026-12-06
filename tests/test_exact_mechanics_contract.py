@@ -16,7 +16,7 @@ from dataclasses import replace
 
 import pytest
 
-from vgc.config import REPO_ROOT
+from vgc.config import FORMAT_ID, REPO_ROOT
 from vgc.mechanics_gate import COVERAGE_PATH
 from vgc.models import PolicyConfig
 from vgc.rl import distill, exact_search
@@ -68,13 +68,8 @@ def test_a_recorded_teacher_label_is_backed_by_real_showdown_branches() -> None:
     from vgc.rl.agents import DirectAgent, make_direct_agent
     from vgc.rl.distill import PUBLIC_TEACHER_SOURCE_ID, TeacherRecordingPlayer
 
-    pool = REPO_ROOT / "data" / "selfplay" / "archetype_pool_150"
-    if not pool.is_dir():
-        pytest.skip("archetype_pool_150 teams are unavailable")
-    team = (pool / "rain_offense" / "team_11.packed.txt").read_text().strip()
-    opponent_team = (
-        pool / "triple_setup_balance" / "team_02.packed.txt"
-    ).read_text().strip()
+    team = (REPO_ROOT / "teams" / "md_ladder_01.packed.txt").read_text().strip()
+    opponent_team = (REPO_ROOT / "teams" / "md_ladder_02.packed.txt").read_text().strip()
     config = replace(
         PolicyConfig(),
         accept_open_team_sheet=False,
@@ -94,7 +89,7 @@ def test_a_recorded_teacher_label_is_backed_by_real_showdown_branches() -> None:
     with SimWorker(DEFAULT_SHOWDOWN_REPO) as worker:
         for idx, seed in enumerate(seeds):
             teacher = TeacherRecordingPlayer(
-                config=config, team=team, battle_format="gen9championsvgc2026regmb",
+                config=config, team=team, battle_format=FORMAT_ID,
                 start_listening=False,
             )
             play_battle(
