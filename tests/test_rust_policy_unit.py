@@ -205,6 +205,53 @@ def test_expand_dex_embeddings_preserves_outputs_and_combat_physics_cues() -> No
     assert phys_suppressed[0, 3, 0].item() == pytest.approx(1.0 / 4.0)
 
 
+def test_load_rust_policy_auto_expands_dex_embeddings(tmp_path: Path) -> None:
+    """Loading a checkpoint with smaller dex_sizes auto-expands cleanly when pikapro grows."""
+    torch = pytest.importorskip("torch")
+    from vgc.rl.rust_policy import (
+        RICH_OBS_SIZE,
+        RustFactoredPolicy,
+        champions_dex_sizes,
+        load_rust_policy,
+        save_rust_policy,
+    )
+
+    base_dex = champions_dex_sizes()
+    smaller_dex = {**base_dex, "abilities": base_dex["abilities"] - 1}
+    torch.manual_seed(11)
+    src = RustFactoredPolicy(width=64, layers=1, dex_sizes=smaller_dex, policy_version=4).eval()
+    ckpt_path = save_rust_policy(tmp_path / "smaller_dex.pt", src)
+
+    unexpanded = load_rust_policy(ckpt_path, device="cpu", auto_expand_dex=False)
+    assert unexpanded.dex_sizes["abilities"] == base_dex["abilities"] - 1
+
+    loaded = load_rust_policy(ckpt_path, device="cpu")
+    assert loaded.dex_sizes == base_dex
+    assert loaded.ability_emb.weight.shape[0] == base_dex["abilities"] + 2
+    assert float(loaded.ability_emb.weight[base_dex["abilities"]].abs().max()) == 0.0
+
+    obs = torch.zeros((2, RICH_OBS_SIZE), dtype=torch.float32)
+    for s in range(12):
+        off = s * 95
+        obs[:, off + 0] = float((s % 10) + 1)
+        obs[:, off + 1] = float(src._choiceband_id)
+        obs[:, off + 2] = float(src._guts_id)
+        obs[:, off + 3] = float((s % 2) + 1) if s in (0, 1, 6, 7) else 0.0
+        obs[:, off + 4] = 1.0
+        obs[:, off + 8] = 1.0
+
+    with torch.no_grad():
+        u_enc = unexpanded.encode_board(obs)
+        l_enc = loaded.encode_board(obs)
+        a0 = torch.zeros((2,), dtype=torch.long)
+        assert torch.allclose(unexpanded.slot0_logits(u_enc), loaded.slot0_logits(l_enc), atol=1e-6)
+        assert torch.allclose(unexpanded.slot1_logits(u_enc, a0), loaded.slot1_logits(l_enc, a0), atol=1e-6)
+        assert torch.allclose(unexpanded.preview_logits(u_enc), loaded.preview_logits(l_enc), atol=1e-6)
+        u_v, _ = unexpanded.value_from_context(u_enc.context)
+        l_v, _ = loaded.value_from_context(l_enc.context)
+        assert torch.allclose(u_v, l_v, atol=1e-6)
+
+
 def test_train_rust_vec_align_dex_sizes_expands_warm_start_checkpoint() -> None:
     """Warm-starting an older checkpoint in train_rust_vec aligns abilities to pikapro 0.3.0."""
     torch = pytest.importorskip("torch")

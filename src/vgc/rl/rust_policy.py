@@ -1476,7 +1476,12 @@ def save_rust_policy(path: str | Path, model: RustFactoredPolicy) -> Path:
     return path
 
 
-def load_rust_policy(path: str | Path, device: str = "cpu") -> RustFactoredPolicy:
+def load_rust_policy(
+    path: str | Path,
+    device: str = "cpu",
+    *,
+    auto_expand_dex: bool = True,
+) -> RustFactoredPolicy:
     ckpt = torch.load(path, map_location=device, weights_only=True)
     ver = ckpt.get("rust_policy_version")
     if ver not in SUPPORTED_RUST_POLICY_VERSIONS:
@@ -1504,6 +1509,17 @@ def load_rust_policy(path: str | Path, device: str = "cpu") -> RustFactoredPolic
         padded[:, : saved_w.shape[1]] = saved_w
         state["mon_scalars.weight"] = padded
     model.load_state_dict(state)
+    model.eval()
+    if auto_expand_dex:
+        try:
+            target_dex = champions_dex_sizes(model.format_id)
+        except Exception:
+            target_dex = None
+        if target_dex is not None and (
+            all(target_dex[k] >= model.dex_sizes[k] for k in ("species", "moves", "abilities", "items"))
+            and any(target_dex[k] > model.dex_sizes[k] for k in ("species", "moves", "abilities", "items"))
+        ):
+            model = expand_dex_embeddings(model, target_dex_sizes=target_dex)
     return model.eval()
 
 
