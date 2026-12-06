@@ -439,6 +439,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="disable blending OTS pool and chaos stats (replays only)",
     )
+    parser.add_argument(
+        "--fallback-priors",
+        type=Path,
+        default=None,
+        help="optional prior JSON whose species entries fill in any species unseen in the current replay corpus",
+    )
     return parser.parse_args()
 
 
@@ -581,6 +587,16 @@ def main() -> int:
             ],
         }
 
+    fallback_used = 0
+    if args.fallback_priors is not None and args.fallback_priors.is_file():
+        fb_payload = json.loads(args.fallback_priors.read_text())
+        fb_species = fb_payload.get("species") or {}
+        if isinstance(fb_species, dict):
+            for sp_id, sp_entry in fb_species.items():
+                if sp_id not in species_out and isinstance(sp_entry, dict):
+                    species_out[sp_id] = sp_entry
+                    fallback_used += 1
+
     output = {
         "meta": {
             "corpus_size": len(files),
@@ -594,6 +610,12 @@ def main() -> int:
                 if (not args.no_blend_sheets and args.chaos_json and args.chaos_json.is_file())
                 else None
             ),
+            "fallback_priors": (
+                args.fallback_priors.name
+                if (args.fallback_priors is not None and args.fallback_priors.is_file())
+                else None
+            ),
+            "fallback_species_count": fallback_used,
         },
         "species": species_out,
     }

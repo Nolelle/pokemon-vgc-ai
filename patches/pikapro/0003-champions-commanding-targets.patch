@@ -1,0 +1,96 @@
+diff --git a/crates/pikapro/src/resolve/order.rs b/crates/pikapro/src/resolve/order.rs
+index 48b9763..fb8254a 100644
+--- a/crates/pikapro/src/resolve/order.rs
++++ b/crates/pikapro/src/resolve/order.rs
+@@ -354,8 +354,14 @@ pub(crate) fn redirect_and_smart_targets(
+         .map(|slot| Position::new(target.side, slot as u8))
+         .find(|&p| p != target && is_active(battle, p) && is_active(battle, target));
+     match second {
+-        Some(second) if second != user && battle.state.side(second.side).team[second.slot as usize].hp > 0 => {
+-            if battle.state.side(target.side).team[target.slot as usize].hp == 0 {
++        Some(second)
++            if second != user
++                && battle.state.side(second.side).team[second.slot as usize].hp > 0
++                && !targeting::commanding_skipped(battle, second) =>
++        {
++            if battle.state.side(target.side).team[target.slot as usize].hp == 0
++                || targeting::commanding_skipped(battle, target)
++            {
+                 battle.order.smart_target = false;
+                 (second, None)
+             } else {
+diff --git a/crates/pikapro/src/resolve/targeting.rs b/crates/pikapro/src/resolve/targeting.rs
+index cd2da81..1ed71ec 100644
+--- a/crates/pikapro/src/resolve/targeting.rs
++++ b/crates/pikapro/src/resolve/targeting.rs
+@@ -137,7 +137,8 @@ pub(crate) fn get_random_target(battle: &mut Battle, user: Position, target_type
+             if battle.format.active_per_side() == 1 {
+                 return None;
+             }
+-            let allies = adjacent_allies(battle, user);
++            let mut allies = adjacent_allies(battle, user);
++            allies.retain(|&p| !commanding_skipped(battle, p));
+             return if allies.is_empty() { None } else { Some(*battle.rng.sample(&allies)) };
+         }
+         _ => {}
+@@ -219,7 +220,11 @@ pub(crate) fn get_move_targets(
+         MoveTarget::All | MoveTarget::FoeSide | MoveTarget::AllySide | MoveTarget::AllyTeam => {
+             // Field and side moves: `alliesAndSelf()` and/or `foes(true)`.
+             if !matches!(data.target, MoveTarget::FoeSide) {
+-                live_on(battle, user.side).iter().for_each(|&p| targets.push(p));
++                live_on(battle, user.side)
++                    .iter()
++                    .copied()
++                    .filter(|&p| !commanding_skipped(battle, p))
++                    .for_each(|p| targets.push(p));
+             }
+             if !matches!(data.target, MoveTarget::AllySide | MoveTarget::AllyTeam) {
+                 (0..battle.format.active_per_side() as u8)
+@@ -232,17 +237,32 @@ pub(crate) fn get_move_targets(
+         }
+         MoveTarget::AllAdjacent | MoveTarget::AllAdjacentFoes => {
+             if data.target == MoveTarget::AllAdjacent {
+-                adjacent_allies(battle, user).iter().for_each(|&p| targets.push(p));
++                adjacent_allies(battle, user)
++                    .iter()
++                    .copied()
++                    .filter(|&p| !commanding_skipped(battle, p))
++                    .for_each(|p| targets.push(p));
+             }
+-            live_on(battle, foe).iter().for_each(|&p| targets.push(p));
++            live_on(battle, foe)
++                .iter()
++                .copied()
++                .filter(|&p| !commanding_skipped(battle, p))
++                .for_each(|p| targets.push(p));
+             let retarget = targets.last().copied().filter(|_| !targets.contains(&target));
+             (targets, retarget)
+         }
+-        MoveTarget::Allies => (live_on(battle, user.side), None),
++        MoveTarget::Allies => (
++            live_on(battle, user.side)
++                .iter()
++                .copied()
++                .filter(|&p| !commanding_skipped(battle, p))
++                .collect(),
++            None,
++        ),
+         _ => {
+             let selected = target;
+             let mut target = target;
+-            if is_fainted(battle, target) && target.side != user.side {
++            if (is_fainted(battle, target) || commanding_skipped(battle, target)) && target.side != user.side {
+                 match get_random_target(battle, user, data.target) {
+                     Some(t) => target = t,
+                     None => return (targets, None),
+@@ -253,7 +273,9 @@ pub(crate) fn get_move_targets(
+             // doubles, then `getSmartTargets` (Dragon Darts).
+             let (target, second) = super::order::redirect_and_smart_targets(battle, user, data, target);
+             // A future attack (Future Sight) may aim at a fainted ally's slot.
+-            if is_fainted(battle, target) && !data.flags.contains(MoveFlags::FUTURE_MOVE) {
++            if (is_fainted(battle, target) || commanding_skipped(battle, target))
++                && !data.flags.contains(MoveFlags::FUTURE_MOVE)
++            {
+                 return (targets, None);
+             }
+             targets.push(target);
