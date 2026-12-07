@@ -39,19 +39,21 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
+sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+from build_usage_spreads import infer_spread_from_set  # noqa: E402
 from vgc.config import FORMAT_ID, SHOWDOWN_REPO  # noqa: E402
 from vgc.damage import to_id  # noqa: E402
+from vgc.data import load_species  # noqa: E402
 from vgc.node import find_node, node_environment  # noqa: E402
 from vgc.sets import load_usage_spreads  # noqa: E402
-from vgc.stats import default_opponent_spread  # noqa: E402
 
 DEFAULT_REPLAYS_DIR = REPO_ROOT / "data" / "replays" / FORMAT_ID
 DEFAULT_OUT_DIR = REPO_ROOT / "data" / "selfplay" / "mc_sheet_pool"
 DEFAULT_MIN_RATING = 1200
 STAT_ORDER = ("hp", "atk", "def", "spa", "spd", "spe")
 # Packed-format field positions (NICKNAME|SPECIES|ITEM|ABILITY|MOVES|NATURE|EVS|...).
-_SPECIES, _NATURE, _EVS = 1, 5, 6
+_SPECIES, _ITEM, _MOVES, _NATURE, _EVS = 1, 2, 4, 5, 6
 
 _WEATHER_ABILITIES = {
     "drizzle": "rain",
@@ -101,13 +103,33 @@ def _species_id(fields: list[str]) -> str:
     return to_id(fields[_SPECIES] or fields[0])
 
 
-def _pick_spread(species_id: str, nature: str, spreads: dict[str, list[dict[str, Any]]]):
+def _mega_by_item() -> dict[str, str]:
+    return {
+        to_id(entry["requiredItem"]): sp_id
+        for sp_id, entry in load_species().items()
+        if entry.get("requiredItem")
+    }
+
+
+def _pick_spread(
+    species_id: str,
+    nature: str,
+    spreads: dict[str, list[dict[str, Any]]],
+    *,
+    item: str = "",
+    moves: list[str] | tuple[str, ...] = (),
+    mega_map: dict[str, str] | None = None,
+):
     entries = spreads.get(species_id) or []
+    if not entries and item:
+        mega_id = (mega_map or _mega_by_item()).get(to_id(item))
+        if mega_id:
+            entries = spreads.get(mega_id) or []
     matching = [entry for entry in entries if to_id(entry.get("nature")) == nature]
     pool = matching or entries
     if pool:
         return dict(max(pool, key=lambda entry: entry.get("weight", 0))["sp"])
-    return default_opponent_spread(species_id)
+    return infer_spread_from_set(species_id, nature, moves)
 
 
 def _format_evs(sp: dict[str, int]) -> str:
@@ -116,14 +138,18 @@ def _format_evs(sp: dict[str, int]) -> str:
 
 def fill_spreads(team: str, spreads: dict[str, list[dict[str, Any]]], *, default: bool) -> str:
     """`team` with every member's empty Stat Point field filled (see module docstring)."""
+    mega_map = _mega_by_item()
     members = []
     for member in team.split("]"):
         fields = member.split("|")
         species_id = _species_id(fields)
+        nature = to_id(fields[_NATURE])
+        moves = [to_id(m) for m in fields[_MOVES].split(",") if m] if len(fields) > _MOVES else []
+        item = to_id(fields[_ITEM]) if len(fields) > _ITEM else ""
         sp = (
-            default_opponent_spread(species_id)
+            infer_spread_from_set(species_id, nature, moves)
             if default
-            else _pick_spread(species_id, to_id(fields[_NATURE]), spreads)
+            else _pick_spread(species_id, nature, spreads, item=item, moves=moves, mega_map=mega_map)
         )
         fields[_EVS] = _format_evs(sp)
         members.append("|".join(fields))

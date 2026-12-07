@@ -51,20 +51,38 @@ for the current playing/training stack (historical audits and pre-Rust plans now
   - Earlier **`v4c`** Day-0 Reg M-D probe (`12g`, `2026-12-06`): **10–2 (83.3%)**, `1000 ->
     1241+`, `0` fallbacks. Historical Reg M-C baselines: `v4c` **42–18 (70.0%, peak 1573)**
     and `v3c` all-time Reg M-C peak **1593 Elo**.
-- **Refreshed Reg M-D opponent set priors & pools (2026-12-05):** `data/usage/set_priors.json`
-  rebuilt with `tools/build_set_priors.py --fallback-priors data/usage/set_priors_regmc.json`
-  across **289** species from **1,797** rated (`>=1200`) Reg M-D replays (`2026-12-02`–
-  `2026-12-06`) + **39** validated Reg M-D OTS teams + **106** Reg M-C fallback species
-  (`set_priors_regmc.json` backup holds 61,184 Reg M-C replays; `data/usage/spreads.json`
-  uses Smogon `2026-11` `1760` chaos stats). Built Reg M-D pools:
-  `data/selfplay/v4d_regmd_weighted_manifest.json` (`973` teams, total weight `1,433`:
-  `30` M-D OTS @ w=8, `250` M-D synth @ w=2, `693` M-C meta @ w=1; `0` overlap with `9`-team
-  `data/selfplay/md_holdout_manifest.json`) and ladder rosters
-  `teams/md_ladder_01.packed.txt` / `teams/md_ladder_02.packed.txt`.
-- **Next milestone (`Phase D Search-to-Policy Distillation` -> `v4e`):** Train `v4d` via
-  AlphaZero-style Expert Iteration (`selfplay/distill_search_rust.py`) using our fog-safe
-  2-turn regularized `"matrix"` lookahead search and `search_teampreview_rust` as teachers,
-  verify holdout improvement over `v4d`, and run live Reg M-D ladder sessions toward 1700+ Elo.
+- **Refreshed Reg M-D opponent set priors, spreads, & `v4f` pools (2026-12-06):**
+  - Expanded Reg M-D replay corpus to **3,512** rated (`>=1200`) games (`648 >=1400`,
+    `130 >=1500`, max `1643`), extracting **63/63** validated real Reg M-D OTS teams
+    (`data/selfplay/md_ots_pool/`).
+  - Rebuilt `data/usage/set_priors.json` across **291** species (`3,512` M-D replays + `63`
+    OTS + M-C `set_priors_regmc.json` fallback) and pinned `set_priors_sha256`
+    (`a4d8a263...`).
+  - Fixed missing-species Stat Point spread bug in `tools/build_usage_spreads.py` &
+    `tools/build_ladder_team_pool.py` (replaced physical `32/32/0/0/0/2` default fallback
+    for missing M-D species with `infer_spread_from_set` + Dirichlet-blended multi-spread
+    uncertainty): rebuilt `data/usage/spreads.json` (**373** species, **92** missing Reg M-D
+    species supplemented: `Froslass`, `Regidrago`, `Regieleki`, `Heatran`, `Latios`, `Latias`,
+    `Dondozo`, `Tatsugiri`, `Floette-Eternal`, `Registeel`, etc.; **0** bad spreads in
+    `md_ots_pool` or `300/300` `md_synth_pool`).
+  - Built `data/selfplay/v4f_regmd_weighted_manifest.json` (**1,039** unique validated teams,
+    **1,685** manifest weight: `46` M-D OTS @ w=12/8, `300` M-D synth @ w=2, `693` M-C meta
+    @ w=1; `0` overlap with **17**-team `data/selfplay/md_holdout_manifest.json`).
+  - Fixed Mega Froslass (`Modest 32/32,,,,2` -> `Timid 2,,,32,,32`) in
+    `teams/md_ladder_01.packed.txt`, fixed Regidrago (`Timid 32/32,,,,2` -> `Timid
+    2,,,32,,32`) in `teams/md_ladder_02.packed.txt`, and added
+    `teams/md_ladder_03.packed.txt` (`Froslass-Mega + Raichu-Mega-Y + Heatran + Primarina +
+    Regidrago + Rillaboom`). On a 72-game Reg M-D Meta Gauntlet (`v4d` + search, 6 M-D
+    archetypes), `md_ladder_01` (**15.0/24 = 62.5%**) and `md_ladder_03` (**15.0/24 = 62.5%**)
+    led `md_ladder_02` (14.0/24 = 58.3%).
+- **Next milestone (`v4f` refreshed-data PPO, `v4e` live check, & Phase D v2):**
+  - Phase D v1 (`runs/rust_v4e_phase_d_distill/`, `12` waves / `1,536` search games / `0`
+    errors) expanded `v4d`'s candidate breadth (+51% moves >=1%) and scored `+75.8 Elo`
+    raw on `md_ladder_01 vs 02`, `51.2%` (`W11`) on unseen M-D holdouts, `47.9%` on all 39
+    OTS teams, and `12–12` search-vs-search (`v4d` stays promoted checkpoint). Next: train
+    **`v4f`** 3M-game PPO on `v4f_regmd_weighted_manifest.json` (`--init-from v4d`), run a
+    quick live ladder probe on `v4e` + fixed `teams/md_ladder_01.packed.txt`, then iterate
+    Phase D v2 (sharper search targets + short PPO polish) toward 1700+ live Elo.
 - **Note on `.venv` and `pikapro-engine`:** patched `pikapro 0.3.0` is built from permanent
   sibling checkout `/Users/edmundyu/code/projects/pikapro-engine` (`v0.3.0-vgc-patched` @
   `eacb6751` + [`patches/pikapro/0001-rich-encoder-and-patch-public.patch`](patches/pikapro/0001-rich-encoder-and-patch-public.patch) +
@@ -81,12 +99,13 @@ for the current playing/training stack (historical audits and pre-Rust plans now
 Live format id is `vgc.config.FORMAT_ID` (`gen9championsvgc2026regmd`). Champions v1.3.0
 data was exported from Showdown `7aa073fb2e466ad984fa24619312f87e42543a46`: **422** legal
 species/formes (**319** base species), **178** items, **520** moves, **234** abilities.
-As of 2026-12-05, `data/replays/gen9championsvgc2026regmd/` holds **1,797** rated (`>=1200`)
-M-D replays plus **39** validated OTS teams (`data/selfplay/md_ots_pool/`) and **250**
-synthesized M-D teams (`data/selfplay/md_synth_pool/`). Smogon `2026-12` Reg M-D `1760`
-chaos stats are not available until Jan 2027; usage/prior tools prefer
-`gen9championsvgc2026regmd-1760.json` when present and fall back cleanly to
-`gen9championsvgc2026regmc-1760.json`.
+As of 2026-12-06, `data/replays/gen9championsvgc2026regmd/` holds **3,512** rated (`>=1200`)
+M-D replays (**648** `>=1400`, **130** `>=1500`) plus **63** validated OTS teams
+(`data/selfplay/md_ots_pool/`) and **300** synthesized M-D teams (`data/selfplay/md_synth_pool/`).
+Smogon `2026-12` Reg M-D `1760` chaos stats are not available until Jan 2027;
+`tools/build_usage_spreads.py` preserves all Smogon M-C entries and supplements missing Reg M-D
+species from observed OTS natures & move categories (`373` species in `data/usage/spreads.json`),
+and prior tools fall back cleanly to `gen9championsvgc2026regmc-1760.json`.
 
 ## Regulation M-C (2026-09-09 – 2026-12-02, historical)
 

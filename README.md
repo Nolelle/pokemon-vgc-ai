@@ -16,9 +16,11 @@ Sheets and infers hidden sets from public reveals and recent ladder usage data).
     `1593` Elo), following **`v4c`**'s `10–2` (83.3%) Day-0 M-D probe.
   - Historical Reg M-C baselines: `v4c` **42–18 (70.0%, peak 1573)** and `v3c` all-time
     Reg M-C peak **1593 Elo**.
-  - Verified Reg M-D rosters on file:
-    [`teams/md_ladder_01.packed.txt`](teams/md_ladder_01.packed.txt) and
-    [`teams/md_ladder_02.packed.txt`](teams/md_ladder_02.packed.txt).
+  - Verified Reg M-D rosters on file (with fixed Special-attacker Stat Points):
+    [`teams/md_ladder_01.packed.txt`](teams/md_ladder_01.packed.txt) (**15.0/24 = 62.5%**
+    Meta Gauntlet), [`teams/md_ladder_02.packed.txt`](teams/md_ladder_02.packed.txt) (14.0/24),
+    and [`teams/md_ladder_03.packed.txt`](teams/md_ladder_03.packed.txt) (`Raichu-Mega-Y`
+    core, **15.0/24 = 62.5%** Meta Gauntlet).
 - **Active promoted checkpoint (`v4d`, 3M Reg M-D PPO warm-started from `v4c`):**
   `runs/rust_v4d_m256_l6_regmd/policy_3000001.pt` (`256×6`, `ffn_mult=3`,
   `RUST_POLICY_VERSION = 4`, **6,416,418 parameters**, **95-col / 1,208-float** rich encoder,
@@ -49,18 +51,22 @@ Sheets and infers hidden sets from public reveals and recent ladder usage data).
   - Showdown `7aa073fb2` Champions v1.3.0 export (`data/champions/*.json` — **422**
     species/formes, **178** legal items including Choice Band/Specs/Assault Vest, **520**
     moves, **234** abilities, Stat Points, custom Megas).
-  - Refreshed Reg M-D priors ([`data/usage/set_priors.json`](data/usage/set_priors.json)):
-    **289** species built from **1,797** rated (`>=1200`) Reg M-D replays + **39**
-    validated Reg M-D OTS teams + **106** Reg M-C fallback species
-    ([`data/usage/set_priors_regmc.json`](data/usage/set_priors_regmc.json)).
-  - Verified **2,200/2,200** & **1,084/1,084 (100%)** mirror fidelity, **30/30** exact
-    Showdown vs `pikapro 0.3.0` parity, and **40** fuzz battles (**1,280** turn + **66**
+  - Refreshed Reg M-D priors ([`data/usage/set_priors.json`](data/usage/set_priors.json))
+    & spreads ([`data/usage/spreads.json`](data/usage/spreads.json)): **291** species built
+    from **3,512** rated (`>=1200`) Reg M-D replays (**648** `>=1400`, **130** `>=1500`) +
+    **63** validated Reg M-D OTS teams + Reg M-C fallback
+    ([`data/usage/set_priors_regmc.json`](data/usage/set_priors_regmc.json)), with **373**
+    species spreads (**92** missing M-D species supplemented accurately).
+  - Verified **2,200/2,200**, **1,084/1,084**, and **842/842 (100%)** mirror fidelity, **30/30**
+    exact Showdown vs `pikapro 0.3.0` parity, and **40** fuzz battles (**1,280** turn + **66**
     preview decisions, **0** bugs).
-- **Next milestone (`Phase D Search-to-Policy Distillation`):** train **`v4e`** via
-  [`selfplay/distill_search_rust.py`](selfplay/distill_search_rust.py) using `v4d` + 2-turn
-  regularized Matrix lookahead + Team Preview search as teachers on
-  [`data/selfplay/v4d_regmd_weighted_manifest.json`](data/selfplay/v4d_regmd_weighted_manifest.json)
-  and benchmark against `v4d` on [`data/selfplay/md_holdout_manifest.json`](data/selfplay/md_holdout_manifest.json).
+- **Next milestone (`v4f` refreshed-data PPO, `v4e` probe, & Phase D v2):** train **`v4f`**
+  3M-game PPO via [`selfplay/train_rust_vec.py`](selfplay/train_rust_vec.py) on
+  [`data/selfplay/v4f_regmd_weighted_manifest.json`](data/selfplay/v4f_regmd_weighted_manifest.json)
+  (`1,039` unique teams, weight `1,685`; `17`-team unseen holdout
+  [`data/selfplay/md_holdout_manifest.json`](data/selfplay/md_holdout_manifest.json)),
+  run a quick live probe of `v4e` on fixed `teams/md_ladder_01.packed.txt`, and iterate
+  [`selfplay/distill_search_rust.py`](selfplay/distill_search_rust.py) v2.
 - Coaching UI / product work remains deferred until the 1700+ Elo playing goal is met.
 
 ## Documentation

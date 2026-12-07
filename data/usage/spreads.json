@@ -1,4 +1,42 @@
 {
+  "abomasnow": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 1,
+        "hp": 32,
+        "spa": 32,
+        "spd": 1,
+        "spe": 0
+      },
+      "weight": 0.580981
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 2,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.226353
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 20,
+        "hp": 32,
+        "spa": 14,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.192665
+    }
+  ],
   "abomasnowmega": [
     {
       "nature": "modest",
@@ -35,6 +73,44 @@
         "spe": 0
       },
       "weight": 0.11380811624419498
+    }
+  ],
+  "absol": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.73516
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.217201
+    },
+    {
+      "nature": "hardy",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.047639
     }
   ],
   "absolmegaz": [
@@ -187,6 +263,44 @@
         "spe": 32
       },
       "weight": 0.06590513424661273
+    }
+  ],
+  "aggron": [
+    {
+      "nature": "sassy",
+      "sp": {
+        "atk": 0,
+        "def": 2,
+        "hp": 32,
+        "spa": 0,
+        "spd": 32,
+        "spe": 0
+      },
+      "weight": 0.403332
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 2,
+        "hp": 32,
+        "spa": 0,
+        "spd": 32,
+        "spe": 0
+      },
+      "weight": 0.366547
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 2,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 32,
+        "spe": 0
+      },
+      "weight": 0.230121
     }
   ],
   "aggronmega": [
@@ -417,6 +531,44 @@
       "weight": 0.09770098220813579
     }
   ],
+  "ampharos": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 11,
+        "spa": 25,
+        "spd": 0,
+        "spe": 30
+      },
+      "weight": 0.454331
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.276173
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 2,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.269496
+    }
+  ],
   "ampharosmega": [
     {
       "nature": "modest",
@@ -493,6 +645,44 @@
       "weight": 0.09043994776841893
     }
   ],
+  "appletun": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.3
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.2
+    }
+  ],
   "araquanid": [
     {
       "nature": "brave",
@@ -529,6 +719,44 @@
         "spe": 12
       },
       "weight": 0.11020472727507065
+    }
+  ],
+  "arbok": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
     }
   ],
   "arboliva": [
@@ -1025,6 +1253,44 @@
       "weight": 0.15648935752343435
     }
   ],
+  "banette": [
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 0,
+        "def": 20,
+        "hp": 32,
+        "spa": 0,
+        "spd": 14,
+        "spe": 0
+      },
+      "weight": 0.611319
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 5,
+        "def": 5,
+        "hp": 32,
+        "spa": 0,
+        "spd": 24,
+        "spe": 0
+      },
+      "weight": 0.209262
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.179419
+    }
+  ],
   "banettemega": [
     {
       "nature": "brave",
@@ -1061,6 +1327,44 @@
         "spe": 0
       },
       "weight": 0.10520731897935602
+    }
+  ],
+  "barbaracle": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 3,
+        "hp": 19,
+        "spa": 0,
+        "spd": 12,
+        "spe": 0
+      },
+      "weight": 0.535516
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.298578
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 26,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 8
+      },
+      "weight": 0.165906
     }
   ],
   "barbaraclemega": [
@@ -1177,6 +1481,44 @@
       "weight": 0.16260375061636848
     }
   ],
+  "bastiodon": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 2,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.3
+    },
+    {
+      "nature": "impish",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.2
+    }
+  ],
   "baxcalibur": [
     {
       "nature": "adamant",
@@ -1289,6 +1631,44 @@
         "spe": 32
       },
       "weight": 0.046989113710125596
+    }
+  ],
+  "beedrill": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.443127
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 2,
+        "hp": 0,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.341452
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 1,
+        "spa": 0,
+        "spd": 1,
+        "spe": 32
+      },
+      "weight": 0.21542
     }
   ],
   "beedrillmega": [
@@ -1519,6 +1899,44 @@
       "weight": 0.06527376615727433
     }
   ],
+  "camerupt": [
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.804924
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.160985
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.034091
+    }
+  ],
   "cameruptmega": [
     {
       "nature": "quiet",
@@ -1555,6 +1973,44 @@
         "spe": 0
       },
       "weight": 0.043657464038662296
+    }
+  ],
+  "castform": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
     }
   ],
   "ceruledge": [
@@ -1861,6 +2317,44 @@
       "weight": 0.11354434332355472
     }
   ],
+  "chimecho": [
+    {
+      "nature": "sassy",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.729071
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 2,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.194892
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.076037
+    }
+  ],
   "chimechomega": [
     {
       "nature": "sassy",
@@ -2051,6 +2545,44 @@
       "weight": 0.082299821042682
     }
   ],
+  "cobalion": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
   "cofagrigus": [
     {
       "nature": "relaxed",
@@ -2165,6 +2697,44 @@
       "weight": 0.09172648041558051
     }
   ],
+  "crabominable": [
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.575305
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.21961
+    },
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 2,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.205084
+    }
+  ],
   "crabominablemega": [
     {
       "nature": "brave",
@@ -2201,6 +2771,44 @@
         "spe": 0
       },
       "weight": 0.13737426192813068
+    }
+  ],
+  "cryogonal": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
     }
   ],
   "decidueye": [
@@ -2469,6 +3077,44 @@
       "weight": 0.12073341107608228
     }
   ],
+  "dondozo": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.7
+    },
+    {
+      "nature": "impish",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.2
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.1
+    }
+  ],
   "dragalge": [
     {
       "nature": "modest",
@@ -2735,6 +3381,44 @@
       "weight": 0.0995916289837285
     }
   ],
+  "eelektross": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 2,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.492926
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 15,
+        "def": 0,
+        "hp": 31,
+        "spa": 0,
+        "spd": 11,
+        "spe": 9
+      },
+      "weight": 0.25859
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 1,
+        "hp": 32,
+        "spa": 32,
+        "spd": 1,
+        "spe": 0
+      },
+      "weight": 0.248484
+    }
+  ],
   "eelektrossmega": [
     {
       "nature": "modest",
@@ -2847,6 +3531,44 @@
         "spe": 0
       },
       "weight": 0.08145887618339968
+    }
+  ],
+  "emolga": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
     }
   ],
   "empoleon": [
@@ -3039,6 +3761,44 @@
       "weight": 0.13485042305258227
     }
   ],
+  "falinks": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.510539
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.318836
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 25,
+        "def": 1,
+        "hp": 20,
+        "spa": 0,
+        "spd": 6,
+        "spe": 14
+      },
+      "weight": 0.170625
+    }
+  ],
   "falinksmega": [
     {
       "nature": "jolly",
@@ -3153,6 +3913,44 @@
       "weight": 0.04598759033402077
     }
   ],
+  "feraligatr": [
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.5952
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 31,
+        "spa": 0,
+        "spd": 3,
+        "spe": 0
+      },
+      "weight": 0.27168
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 20,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 14
+      },
+      "weight": 0.13312
+    }
+  ],
   "feraligatrmega": [
     {
       "nature": "brave",
@@ -3191,6 +3989,44 @@
       "weight": 0.07159372151343124
     }
   ],
+  "flamigo": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.926431
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.057221
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.016349
+    }
+  ],
   "flapple": [
     {
       "nature": "adamant",
@@ -3227,6 +4063,120 @@
         "spe": 32
       },
       "weight": 0.09593724165398101
+    }
+  ],
+  "flareon": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
+  "floette": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 32,
+        "hp": 32,
+        "spa": 0,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.543623
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 25,
+        "hp": 10,
+        "spa": 16,
+        "spd": 0,
+        "spe": 15
+      },
+      "weight": 0.271256
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 14,
+        "hp": 28,
+        "spa": 15,
+        "spd": 0,
+        "spe": 9
+      },
+      "weight": 0.185121
+    }
+  ],
+  "floetteeternal": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.897098
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.087071
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.015831
     }
   ],
   "floettemega": [
@@ -3305,6 +4255,120 @@
       "weight": 0.08684415395606378
     }
   ],
+  "flygon": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
+  "forretress": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 2,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.3
+    },
+    {
+      "nature": "impish",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.2
+    }
+  ],
+  "froslass": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.862333
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.120326
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.017341
+    }
+  ],
   "froslassmega": [
     {
       "nature": "timid",
@@ -3341,6 +4405,44 @@
         "spe": 27
       },
       "weight": 0.07895592042371981
+    }
+  ],
+  "furfrou": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
     }
   ],
   "gallade": [
@@ -3417,6 +4519,44 @@
         "spe": 28
       },
       "weight": 0.10451337402468677
+    }
+  ],
+  "garbodor": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
     }
   ],
   "garchomp": [
@@ -3799,6 +4939,44 @@
       "weight": 0.06828053151694695
     }
   ],
+  "glalie": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.412392
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.357012
+    },
+    {
+      "nature": "naughty",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 0,
+        "spa": 2,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.230596
+    }
+  ],
   "glaliemega": [
     {
       "nature": "modest",
@@ -4141,6 +5319,44 @@
       "weight": 0.10509709777959425
     }
   ],
+  "goodra": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
   "goodrahisui": [
     {
       "nature": "modest",
@@ -4179,6 +5395,120 @@
       "weight": 0.07533663229772522
     }
   ],
+  "gourgeist": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
+  "gourgeistlarge": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
+  "gourgeistsmall": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
   "gourgeistsuper": [
     {
       "nature": "sassy",
@@ -4215,6 +5545,44 @@
         "spe": 0
       },
       "weight": 0.040156518660809125
+    }
+  ],
+  "grafaiai": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
     }
   ],
   "grapploct": [
@@ -4291,6 +5659,44 @@
         "spe": 32
       },
       "weight": 0.06335001332485032
+    }
+  ],
+  "greninjabond": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.926431
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.057221
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.016349
     }
   ],
   "greninjamega": [
@@ -4559,6 +5965,44 @@
       "weight": 0.11564801577461647
     }
   ],
+  "heatran": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.972603
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.013699
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.013699
+    }
+  ],
   "heliolisk": [
     {
       "nature": "timid",
@@ -4595,6 +6039,44 @@
         "spe": 32
       },
       "weight": 0.049359482125646476
+    }
+  ],
+  "heracross": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.574269
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 15,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 19
+      },
+      "weight": 0.350408
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.075323
     }
   ],
   "heracrossmega": [
@@ -4671,6 +6153,44 @@
         "spe": 0
       },
       "weight": 0.12511805697440337
+    }
+  ],
+  "houndoom": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 1,
+        "spa": 32,
+        "spd": 1,
+        "spe": 32
+      },
+      "weight": 0.490563
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.342327
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 2,
+        "hp": 3,
+        "spa": 32,
+        "spd": 1,
+        "spe": 28
+      },
+      "weight": 0.16711
     }
   ],
   "houndoommega": [
@@ -5129,6 +6649,44 @@
       "weight": 0.10402049327974863
     }
   ],
+  "kecleon": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 2,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.3
+    },
+    {
+      "nature": "impish",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.2
+    }
+  ],
   "kingambit": [
     {
       "nature": "adamant",
@@ -5319,6 +6877,82 @@
       "weight": 0.13232249401600304
     }
   ],
+  "latias": [
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.4
+    },
+    {
+      "nature": "bold",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
+  "latios": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.926431
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.057221
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.016349
+    }
+  ],
   "leafeon": [
     {
       "nature": "adamant",
@@ -5393,6 +7027,44 @@
         "spe": 32
       },
       "weight": 0.04794921155808594
+    }
+  ],
+  "lopunny": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.755839
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 1,
+        "hp": 1,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.164115
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.080046
     }
   ],
   "lopunnymega": [
@@ -5659,6 +7331,44 @@
         "spe": 32
       },
       "weight": 0.08828924276568755
+    }
+  ],
+  "lycanrocmidnight": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
     }
   ],
   "mabosstiff": [
@@ -5965,6 +7675,82 @@
       "weight": 0.16973692792488584
     }
   ],
+  "mausholdfour": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
+  "mawile": [
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.577085
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.297041
+    },
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 2,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.125874
+    }
+  ],
   "mawilemega": [
     {
       "nature": "brave",
@@ -6079,6 +7865,44 @@
       "weight": 0.08224401399175095
     }
   ],
+  "meganium": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.46359
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.383472
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.152938
+    }
+  ],
   "meganiummega": [
     {
       "nature": "modest",
@@ -6191,6 +8015,44 @@
         "spe": 32
       },
       "weight": 0.10822652093624723
+    }
+  ],
+  "meowsticf": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
     }
   ],
   "meowsticfmega": [
@@ -6535,6 +8397,44 @@
       "weight": 0.11842817137195175
     }
   ],
+  "musharna": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.3
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.2
+    }
+  ],
   "ninetales": [
     {
       "nature": "modest",
@@ -6839,6 +8739,44 @@
       "weight": 0.07182568897916543
     }
   ],
+  "passimian": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
   "pawmot": [
     {
       "nature": "jolly",
@@ -6953,6 +8891,44 @@
       "weight": 0.041783223398464776
     }
   ],
+  "persian": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
   "persianalola": [
     {
       "nature": "timid",
@@ -6989,6 +8965,44 @@
         "spe": 8
       },
       "weight": 0.12182172364219342
+    }
+  ],
+  "pidgeot": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 15,
+        "spa": 32,
+        "spd": 0,
+        "spe": 19
+      },
+      "weight": 0.392817
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 0,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.379453
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.22773
     }
   ],
   "pidgeotmega": [
@@ -7105,6 +9119,44 @@
       "weight": 0.04149434664626376
     }
   ],
+  "pinsir": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 4,
+        "spa": 0,
+        "spd": 0,
+        "spe": 30
+      },
+      "weight": 0.594197
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 1,
+        "spa": 0,
+        "spd": 1,
+        "spe": 32
+      },
+      "weight": 0.203979
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 0,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.201824
+    }
+  ],
   "pinsirmega": [
     {
       "nature": "jolly",
@@ -7181,6 +9233,120 @@
       "weight": 0.08526819906637301
     }
   ],
+  "polteageist": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
+  "polteageistantique": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
+  "porygonz": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.926431
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.057221
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.016349
+    }
+  ],
   "primarina": [
     {
       "nature": "quiet",
@@ -7217,6 +9383,44 @@
         "spe": 0
       },
       "weight": 0.035635138731567886
+    }
+  ],
+  "pyroar": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.637918
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 1,
+        "hp": 4,
+        "spa": 32,
+        "spd": 2,
+        "spe": 27
+      },
+      "weight": 0.310022
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 1,
+        "spa": 32,
+        "spd": 1,
+        "spe": 32
+      },
+      "weight": 0.05206
     }
   ],
   "pyroarmega": [
@@ -7293,6 +9497,44 @@
         "spe": 31
       },
       "weight": 0.08596367052782387
+    }
+  ],
+  "qwilfish": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
     }
   ],
   "raichu": [
@@ -7485,6 +9727,234 @@
       "weight": 0.155301320763079
     }
   ],
+  "regice": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.3
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.2
+    }
+  ],
+  "regidrago": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.523256
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.47093
+    },
+    {
+      "nature": "quiet",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 2,
+        "spe": 0
+      },
+      "weight": 0.005814
+    }
+  ],
+  "regieleki": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.727896
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.254763
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.017341
+    }
+  ],
+  "regigigas": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.655106
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.327553
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.017341
+    }
+  ],
+  "regirock": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 2,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.3
+    },
+    {
+      "nature": "impish",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.2
+    }
+  ],
+  "registeel": [
+    {
+      "nature": "impish",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.973684
+    },
+    {
+      "nature": "bold",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.013158
+    },
+    {
+      "nature": "relaxed",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.013158
+    }
+  ],
   "reuniclus": [
     {
       "nature": "modest",
@@ -7635,6 +10105,82 @@
         "spe": 32
       },
       "weight": 0.1647270232536995
+    }
+  ],
+  "rotom": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
+  "rotomfan": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
     }
   ],
   "rotomfrost": [
@@ -8017,6 +10563,44 @@
       "weight": 0.12407907741524966
     }
   ],
+  "samurott": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
   "samurotthisui": [
     {
       "nature": "jolly",
@@ -8053,6 +10637,82 @@
         "spe": 32
       },
       "weight": 0.11510938598894775
+    }
+  ],
+  "sandaconda": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
+  "sceptile": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 12,
+        "spa": 31,
+        "spd": 0,
+        "spe": 23
+      },
+      "weight": 0.450877
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.347251
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.201871
     }
   ],
   "sceptilemega": [
@@ -8511,6 +11171,120 @@
       "weight": 0.03444559550118373
     }
   ],
+  "simipour": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
+  "simisage": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
+  "simisear": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
   "sinistcha": [
     {
       "nature": "bold",
@@ -8547,6 +11321,44 @@
         "spe": 0
       },
       "weight": 0.07797169470058955
+    }
+  ],
+  "sinistchamasterpiece": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
     }
   ],
   "sirfetchd": [
@@ -9081,6 +11893,120 @@
       "weight": 0.03130570753677367
     }
   ],
+  "squawkabillyblue": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
+  "squawkabillywhite": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
+  "squawkabillyyellow": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
   "staraptor": [
     {
       "nature": "jolly",
@@ -9347,6 +12273,82 @@
       "weight": 0.07714969574374476
     }
   ],
+  "stunfiskgalar": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 2,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.3
+    },
+    {
+      "nature": "impish",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.2
+    }
+  ],
+  "swalot": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "brave",
+      "sp": {
+        "atk": 32,
+        "def": 2,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 0
+      },
+      "weight": 0.3
+    },
+    {
+      "nature": "impish",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.2
+    }
+  ],
   "swampert": [
     {
       "nature": "modest",
@@ -9499,6 +12501,120 @@
       "weight": 0.08322459430659956
     }
   ],
+  "tatsugiri": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.8
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.1
+    }
+  ],
+  "tatsugiridroopy": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.897098
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.079156
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.023747
+    }
+  ],
+  "tatsugiristretchy": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
   "tauros": [
     {
       "nature": "jolly",
@@ -9611,6 +12727,82 @@
         "spe": 32
       },
       "weight": 0.17176435366886242
+    }
+  ],
+  "taurospaldeacombat": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
+  "terrakion": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.926431
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.057221
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.016349
     }
   ],
   "thievul": [
@@ -9765,6 +12957,44 @@
       "weight": 0.05492888403462388
     }
   ],
+  "toucannon": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
   "toxapex": [
     {
       "nature": "bold",
@@ -9879,6 +13109,44 @@
       "weight": 0.10325736626142046
     }
   ],
+  "toxtricitylowkey": [
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.5
+    },
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.15
+    }
+  ],
   "trevenant": [
     {
       "nature": "sassy",
@@ -9953,6 +13221,44 @@
         "spe": 28
       },
       "weight": 0.07635763417825807
+    }
+  ],
+  "typhlosion": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
     }
   ],
   "typhlosionhisui": [
@@ -10297,6 +13603,44 @@
       "weight": 0.12084065885436715
     }
   ],
+  "victreebel": [
+    {
+      "nature": "naive",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 2,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.569483
+    },
+    {
+      "nature": "rash",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 30,
+        "spa": 17,
+        "spd": 0,
+        "spe": 19
+      },
+      "weight": 0.315774
+    },
+    {
+      "nature": "rash",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 32,
+        "spa": 32,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.114743
+    }
+  ],
   "victreebelmega": [
     {
       "nature": "naive",
@@ -10373,6 +13717,44 @@
       "weight": 0.060965386792586146
     }
   ],
+  "virizion": [
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
   "vivillon": [
     {
       "nature": "timid",
@@ -10409,6 +13791,82 @@
         "spe": 32
       },
       "weight": 0.058057103929059425
+    }
+  ],
+  "vivillonfancy": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
+    }
+  ],
+  "vivillonpokeball": [
+    {
+      "nature": "timid",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.55
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.35
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.1
     }
   ],
   "volcarona": [
@@ -10599,6 +14057,44 @@
         "spe": 0
       },
       "weight": 0.08833784416762624
+    }
+  ],
+  "zangoose": [
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.897098
+    },
+    {
+      "nature": "jolly",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.087071
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.015831
     }
   ],
   "zoroark": [
