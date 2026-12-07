@@ -18,7 +18,11 @@ import vgc.evaluator as evaluator_module
 from vgc.evaluator import build_context
 from vgc.models import PolicyConfig
 from vgc.sets import load_set_priors, opponent_move_ids
-from tools.build_set_priors import _aggregate_replay
+from tools.build_set_priors import (
+    _aggregate_replay,
+    _blend_counts,
+    _rebalance_configurations,
+)
 
 # --- tools/build_set_priors.py: aggregation over synthetic parsed records ------------
 
@@ -370,3 +374,72 @@ def test_set_hypotheses_deduplicates_move_order_clones_and_diversifies() -> None
     all_moves = set().union(*(h.moves for h in hyps))
     assert "dracometeor" in all_moves or "flashcannon" in all_moves
     assert any(h.item == "sitrusberry" for h in hyps)
+
+
+def test_blend_counts_reveal_rate_scaling_prevents_loud_item_bias() -> None:
+    # 1,000 appearances where only 15% revealed an item (148 Life Orb, 2 Dragon Fang)
+    # must not drown out unbiased OTS Choice Specs observations.
+    merged = _blend_counts(
+        "gholdengo",
+        1000,
+        Counter({"lifeorb": 148, "dragonfang": 2}),
+        Counter({"lifeorb": 12, "choicespecs": 10}),
+        {"lifeorb": 0.85, "choicescarf": 0.15},
+        chaos_prior_strength=4.0,
+        scale_replay_by_reveal_rate=True,
+    )
+    total = sum(merged.values())
+    assert merged["choicespecs"] / total >= 0.30
+    assert merged["lifeorb"] / total <= 0.62
+
+
+def test_rebalance_configurations_imputes_silent_items_compatibly_and_matches_merged_items() -> None:
+    from vgc.data import load_moves
+    from vgc.opponent_belief import _set_hypotheses
+
+    moves_db = load_moves()
+    replay_configs: Counter[tuple[tuple[str, ...], str, str]] = Counter(
+        {
+            (("makeitrain", "nastyplot", "protect", "shadowball"), "lifeorb", "goodasgold"): 400,
+            (("makeitrain", "nastyplot", "protect", "shadowball"), "", "goodasgold"): 300,
+            (("makeitrain", "powergem", "shadowball", "trick"), "", "goodasgold"): 300,
+        }
+    )
+    ots_configs: Counter[tuple[tuple[str, ...], str, str]] = Counter(
+        {
+            (("makeitrain", "nastyplot", "protect", "shadowball"), "lifeorb", "goodasgold"): 12,
+            (("makeitrain", "powergem", "shadowball", "thunderbolt"), "choicespecs", "goodasgold"): 10,
+        }
+    )
+    merged_items = {"lifeorb": 550, "choicespecs": 400, "choicescarf": 50}
+
+    rebalanced = _rebalance_configurations(
+        replay_configs,
+        ots_configs,
+        merged_items,
+        1000,
+        moves_db,
+    )
+
+    assert all(item_id != "" for _mv, item_id, _ab in rebalanced)
+    for moves, item_id, _ab in rebalanced:
+        if item_id in ("choicespecs", "choicescarf"):
+            assert "protect" not in moves
+            assert "nastyplot" not in moves
+
+    specs_total = sum(cnt for (_mv, it, _ab), cnt in rebalanced.items() if it == "choicespecs")
+    assert 395 <= specs_total <= 405
+
+    entry = {
+        "appearances": 1000,
+        "moves": {"makeitrain": 950, "shadowball": 900, "protect": 600, "nastyplot": 500, "trick": 200, "powergem": 200},
+        "items": merged_items,
+        "abilities": {"goodasgold": 1000},
+        "configurations": [
+            {"moves": list(mv), "item": it, "ability": ab, "count": cnt}
+            for (mv, it, ab), cnt in rebalanced.most_common()
+        ],
+    }
+    hyps = _set_hypotheses(entry, revealed_moves=set(), known_item=None, known_ability=None)
+    specs_prob = sum(h.probability for h in hyps if h.item == "choicespecs")
+    assert specs_prob >= 0.30

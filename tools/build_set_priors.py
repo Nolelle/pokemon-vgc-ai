@@ -51,7 +51,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from vgc.config import DATA_DIR, FORMAT_ID  # noqa: E402
 from vgc.damage import to_id  # noqa: E402
-from vgc.data import load_items  # noqa: E402
+from vgc.data import load_items, load_moves  # noqa: E402
 from vgc.replay_parse import (  # noqa: E402
     _parse_position,
     _resolve_species,
@@ -61,7 +61,9 @@ from vgc.replay_parse import (  # noqa: E402
 
 DEFAULT_REPLAYS_DIR = REPO_ROOT / "data" / "replays" / FORMAT_ID
 DEFAULT_OUT_PATH = DATA_DIR.parent / "usage" / "set_priors.json"
-DEFAULT_OTS_POOL_DIR = REPO_ROOT / "data" / "selfplay" / "v3b_nov_meta_pool"
+_MD_OTS_POOL_DIR = REPO_ROOT / "data" / "selfplay" / "md_ots_pool"
+_LEGACY_OTS_POOL_DIR = REPO_ROOT / "data" / "selfplay" / "v3b_nov_meta_pool"
+DEFAULT_OTS_POOL_DIR = _MD_OTS_POOL_DIR if _MD_OTS_POOL_DIR.is_dir() else _LEGACY_OTS_POOL_DIR
 _MD_CHAOS_JSON = DATA_DIR.parent / "usage" / f"{FORMAT_ID}-1760.json"
 _MC_CHAOS_JSON = DATA_DIR.parent / "usage" / "gen9championsvgc2026regmc-1760.json"
 DEFAULT_CHAOS_JSON = _MD_CHAOS_JSON if _MD_CHAOS_JSON.exists() else _MC_CHAOS_JSON
@@ -70,6 +72,10 @@ DEFAULT_CHAOS_JSON = _MD_CHAOS_JSON if _MD_CHAOS_JSON.exists() else _MC_CHAOS_JS
 # restricting to a high-rating slice the way a "best play" usage stat might.
 DEFAULT_MIN_RATING = 1000
 MAX_JOINT_CONFIGURATIONS_PER_SPECIES = 30
+_CHOICE_ITEMS = frozenset({"choiceband", "choicespecs", "choicescarf"})
+_CHOICE_ALLOWED_STATUS_MOVES = frozenset(
+    {"trick", "switcheroo", "sleeptalk", "memento", "healingwish", "partingshot", "teleport"}
+)
 _TRANSFER_ITEM_SOURCES = (
     "[from] move: trick",
     "[from] move: switcheroo",
@@ -350,12 +356,33 @@ def _normalize_dist(raw: dict[str, float] | Counter[str]) -> dict[str, float]:
     return {k: max(0.0, float(v)) / total for k, v in raw.items() if float(v) > 0.0}
 
 
+def _item_compatible_with_moves(
+    item_id: str,
+    moves: tuple[str, ...],
+    moves_db: dict[str, Any],
+) -> bool:
+    """Return False when a Choice item or Assault Vest contradicts known Status moves."""
+    if item_id == "assaultvest":
+        return not any((moves_db.get(m) or {}).get("category") == "Status" for m in moves)
+    if item_id in _CHOICE_ITEMS:
+        return not any(
+            (moves_db.get(m) or {}).get("category") == "Status"
+            and m not in _CHOICE_ALLOWED_STATUS_MOVES
+            for m in moves
+        )
+    return True
+
+
 def _blend_counts(
     species_id: str,
     appearances: int,
     replay_counts: Counter[str],
     ots_counts: Counter[str],
     chaos_weights: dict[str, float],
+    *,
+    chaos_prior_strength: float = 8.0,
+    max_replay_weight: float = 0.20,
+    scale_replay_by_reveal_rate: bool = False,
 ) -> dict[str, int]:
     """Blend unbiased full-sheet distributions (OTS + Chaos) with replay counts."""
     ots_n = sum(ots_counts.values())
@@ -363,7 +390,7 @@ def _blend_counts(
     chaos_dist = _normalize_dist(chaos_weights)
     sheet_dist: dict[str, float] = {}
     if ots_dist and chaos_dist:
-        ots_w = 0.65 * (ots_n / (ots_n + 8.0))
+        ots_w = ots_n / (ots_n + max(1e-6, chaos_prior_strength))
         chaos_w = 1.0 - ots_w
         for k in set(ots_dist) | set(chaos_dist):
             sheet_dist[k] = ots_w * ots_dist.get(k, 0.0) + chaos_w * chaos_dist.get(k, 0.0)
@@ -376,10 +403,16 @@ def _blend_counts(
     if not sheet_dist:
         return dict(replay_counts)
     if replay_dist:
+        if scale_replay_by_reveal_rate:
+            reveal_rate = min(1.0, sum(replay_counts.values()) / max(1, appearances))
+            replay_w = max_replay_weight * (reveal_rate ** 2)
+        else:
+            replay_w = max_replay_weight
         # Full-sheet data has zero observation bias toward Life Orb / Leftovers / activated
-        # abilities, while replay observations capture recent ladder shifts.
+        # abilities, while replay observations capture recent ladder shifts when revealed
+        # reliably across appearances.
         combined = {
-            k: 0.80 * sheet_dist.get(k, 0.0) + 0.20 * replay_dist.get(k, 0.0)
+            k: (1.0 - replay_w) * sheet_dist.get(k, 0.0) + replay_w * replay_dist.get(k, 0.0)
             for k in set(sheet_dist) | set(replay_dist)
         }
     else:
@@ -392,6 +425,65 @@ def _blend_counts(
         if cnt > 0:
             out[k] = cnt
     return out or dict(replay_counts)
+
+
+def _rebalance_configurations(
+    replay_configs: Counter[tuple[tuple[str, ...], str, str]],
+    ots_configs: Counter[tuple[tuple[str, ...], str, str]],
+    merged_items: dict[str, int],
+    appearances: int,
+    moves_db: dict[str, Any],
+) -> Counter[tuple[tuple[str, ...], str, str]]:
+    """Distribute silent replay sets and align joint configs with ``merged_items``."""
+    total_merged = sum(v for v in merged_items.values() if v > 0)
+    if total_merged <= 0:
+        return Counter(replay_configs)
+
+    item_buckets: dict[str, dict[tuple[tuple[str, ...], str], float]] = defaultdict(
+        lambda: defaultdict(float)
+    )
+    ots_total = sum(ots_configs.values())
+    if ots_total > 0:
+        ots_scale = max(1.0, appearances / float(ots_total))
+        for (moves, item_id, ab_id), cnt in ots_configs.items():
+            if item_id and cnt > 0:
+                item_buckets[item_id][(moves, ab_id)] += float(cnt) * ots_scale
+
+    for (moves, item_id, ab_id), cnt in replay_configs.items():
+        if cnt <= 0:
+            continue
+        if item_id:
+            item_buckets[item_id][(moves, ab_id)] += float(cnt)
+        else:
+            compat = {
+                it: float(w)
+                for it, w in merged_items.items()
+                if w > 0 and _item_compatible_with_moves(it, moves, moves_db)
+            }
+            if not compat:
+                compat = {it: float(w) for it, w in merged_items.items() if w > 0}
+            compat_total = sum(compat.values())
+            if compat_total > 0.0:
+                for it, w in compat.items():
+                    item_buckets[it][(moves, ab_id)] += float(cnt) * (w / compat_total)
+
+    out: Counter[tuple[tuple[str, ...], str, str]] = Counter()
+    for item_id, target_cnt in merged_items.items():
+        if target_cnt <= 0:
+            continue
+        bucket = item_buckets.get(item_id)
+        if not bucket:
+            continue
+        bucket_sum = sum(bucket.values())
+        if bucket_sum <= 0.0:
+            continue
+        scale = float(target_cnt) / bucket_sum
+        for (moves, ab_id), weight in bucket.items():
+            rounded = int(round(weight * scale))
+            if rounded > 0:
+                out[(moves, item_id, ab_id)] += rounded
+
+    return out or Counter(replay_configs)
 
 
 def parse_args() -> argparse.Namespace:
@@ -487,6 +579,7 @@ def main() -> int:
     since_ts = _parse_since_timestamp(args.since)
     files = _select_replay_files(args.replays_dir, args.min_rating, since_ts)
     legal_items = load_items()
+    moves_db = load_moves()
 
     move_counts: dict[str, Counter] = defaultdict(Counter)
     item_counts: dict[str, Counter] = defaultdict(Counter)
@@ -537,6 +630,9 @@ def main() -> int:
         )
         chaos_items, chaos_abilities = _load_chaos_priors(args.chaos_json, legal_items)
 
+    chaos_same_format = bool(args.chaos_json and FORMAT_ID in args.chaos_json.name)
+    chaos_prior_strength = 8.0 if chaos_same_format else 4.0
+
     species_out: dict[str, dict[str, object]] = {}
     for species_id, appearances in appearance_counts.items():
         merged_items = (
@@ -548,6 +644,8 @@ def main() -> int:
                 item_counts.get(species_id, Counter()),
                 ots_items.get(species_id, Counter()),
                 chaos_items.get(species_id, {}),
+                chaos_prior_strength=chaos_prior_strength,
+                scale_replay_by_reveal_rate=True,
             )
         )
         merged_abilities = (
@@ -559,14 +657,21 @@ def main() -> int:
                 ability_counts.get(species_id, Counter()),
                 ots_abilities.get(species_id, Counter()),
                 chaos_abilities.get(species_id, {}),
+                chaos_prior_strength=chaos_prior_strength,
+                scale_replay_by_reveal_rate=True,
             )
         )
-        cfg_counter: Counter = Counter(configuration_counts.get(species_id, Counter()))
-        if not args.no_blend_sheets and ots_configs.get(species_id):
-            ots_n = sum(ots_configs[species_id].values())
-            ots_unit_w = max(1, int(round(0.60 * appearances / max(1, ots_n))))
-            for cfg_key, cfg_cnt in ots_configs[species_id].items():
-                cfg_counter[cfg_key] += cfg_cnt * ots_unit_w
+        raw_cfgs = configuration_counts.get(species_id, Counter())
+        if not args.no_blend_sheets and merged_items:
+            cfg_counter = _rebalance_configurations(
+                raw_cfgs,
+                ots_configs.get(species_id, Counter()),
+                merged_items,
+                appearances,
+                moves_db,
+            )
+        else:
+            cfg_counter = Counter(raw_cfgs)
 
         species_out[species_id] = {
             "appearances": appearances,
