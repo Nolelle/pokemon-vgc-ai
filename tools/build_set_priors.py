@@ -72,10 +72,6 @@ DEFAULT_CHAOS_JSON = _MD_CHAOS_JSON if _MD_CHAOS_JSON.exists() else _MC_CHAOS_JS
 # restricting to a high-rating slice the way a "best play" usage stat might.
 DEFAULT_MIN_RATING = 1000
 MAX_JOINT_CONFIGURATIONS_PER_SPECIES = 30
-_CHOICE_ITEMS = frozenset({"choiceband", "choicespecs", "choicescarf"})
-_CHOICE_ALLOWED_STATUS_MOVES = frozenset(
-    {"trick", "switcheroo", "sleeptalk", "memento", "healingwish", "partingshot", "teleport"}
-)
 _TRANSFER_ITEM_SOURCES = (
     "[from] move: trick",
     "[from] move: switcheroo",
@@ -209,6 +205,38 @@ def _extract_log_reveals(
     return first_items, abilities
 
 
+def _extract_showteam_maps(
+    log: str,
+    legal_items: dict[str, Any],
+) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+    """Extract ground-truth ``|showteam|`` items and abilities per side for OTS replays."""
+    from poke_env.teambuilder.teambuilder import Teambuilder
+
+    items_by_side: dict[str, dict[str, str]] = {"p1": {}, "p2": {}}
+    abilities_by_side: dict[str, dict[str, str]] = {"p1": {}, "p2": {}}
+    for line in log.splitlines():
+        if not line.startswith("|showteam|"):
+            continue
+        parts = line.split("|", 3)
+        if len(parts) < 4 or parts[2] not in ("p1", "p2"):
+            continue
+        side = parts[2]
+        for entry in Teambuilder.parse_packed_team(parts[3]):
+            raw_sp = to_id(entry.species or entry.nickname)
+            if not raw_sp:
+                continue
+            sp_id, _ = _resolve_species(raw_sp)
+            if not sp_id:
+                continue
+            item_id = to_id(entry.item)
+            if item_id and item_id in legal_items:
+                items_by_side[side][sp_id] = item_id
+            ab_id = to_id(entry.ability)
+            if ab_id:
+                abilities_by_side[side][sp_id] = ab_id
+    return items_by_side, abilities_by_side
+
+
 def _aggregate_replay(
     records: list[dict],
     move_counts: dict[str, Counter],
@@ -219,16 +247,25 @@ def _aggregate_replay(
     *,
     raw_log: str | None = None,
     legal_items: dict[str, Any] | None = None,
+    obs_item_held: Counter[str] | None = None,
+    obs_item_revealed: Counter[str] | None = None,
+    obs_ability_held: Counter[str] | None = None,
+    obs_ability_revealed: Counter[str] | None = None,
 ) -> None:
     """Mutates the four aggregator dicts in place from one replay's decision records
     (`vgc.replay_parse.ParsedReplay.records`), optionally augmented with raw-log
-    consumed-item reveals (`|-enditem|`, etc.).
+    consumed-item reveals (`|-enditem|`, etc.) and ``|showteam|`` observation calibration.
     """
     log_items, log_abilities = (
         _extract_log_reveals(raw_log, legal_items=legal_items)
         if raw_log
         else ({"p1": {}, "p2": {}}, {"p1": {}, "p2": {}})
     )
+    items_db = legal_items if legal_items is not None else load_items()
+    showteam_items: dict[str, dict[str, str]] = {"p1": {}, "p2": {}}
+    showteam_abilities: dict[str, dict[str, str]] = {"p1": {}, "p2": {}}
+    if raw_log and "|showteam|" in raw_log and (obs_item_held is not None or obs_ability_held is not None):
+        showteam_items, showteam_abilities = _extract_showteam_maps(raw_log, items_db)
     for player in ("p1", "p2"):
         appeared: set[str] = set()
         moves_seen: dict[str, set[str]] = defaultdict(set)
@@ -283,6 +320,20 @@ def _aggregate_replay(
                 ability = last_ability.get(species_id, "")
                 if moves or item or ability:
                     configuration_counts[species_id][(moves, item, ability)] += 1
+        if obs_item_held is not None and obs_item_revealed is not None:
+            for species_id in appeared:
+                true_item = showteam_items.get(player, {}).get(species_id)
+                if true_item:
+                    obs_item_held[true_item] += 1
+                    if last_item.get(species_id) == true_item:
+                        obs_item_revealed[true_item] += 1
+        if obs_ability_held is not None and obs_ability_revealed is not None:
+            for species_id in appeared:
+                true_ab = showteam_abilities.get(player, {}).get(species_id)
+                if true_ab:
+                    obs_ability_held[true_ab] += 1
+                    if last_ability.get(species_id) == true_ab:
+                        obs_ability_revealed[true_ab] += 1
 
 
 def _load_ots_pool_priors(
@@ -356,21 +407,79 @@ def _normalize_dist(raw: dict[str, float] | Counter[str]) -> dict[str, float]:
     return {k: max(0.0, float(v)) / total for k, v in raw.items() if float(v) > 0.0}
 
 
-def _item_compatible_with_moves(
-    item_id: str,
-    moves: tuple[str, ...],
-    moves_db: dict[str, Any],
-) -> bool:
-    """Return False when a Choice item or Assault Vest contradicts known Status moves."""
-    if item_id == "assaultvest":
-        return not any((moves_db.get(m) or {}).get("category") == "Status" for m in moves)
-    if item_id in _CHOICE_ITEMS:
-        return not any(
-            (moves_db.get(m) or {}).get("category") == "Status"
-            and m not in _CHOICE_ALLOWED_STATUS_MOVES
-            for m in moves
-        )
-    return True
+def _estimate_true_counts_ht_bayes(
+    appearances: int,
+    replay_counts: Counter[str],
+    ots_counts: Counter[str],
+    chaos_weights: dict[str, float],
+    obs_rates: dict[str, float] | None = None,
+    *,
+    chaos_prior_strength: float = 4.0,
+    observable_min_rate: float = 0.35,
+    max_ht_sample: float = 60.0,
+) -> dict[str, int]:
+    """Debias closed-sheet replay counts using an OTS-measured observation model + sheet priors.
+
+    Items/abilities with empirically high reveal rates (`obs_rates[k] >= observable_min_rate`)
+    are corrected via Horvitz-Thompson (`count / (appearances * r_k)`) and shrunk via
+    Empirical Bayes toward unbiased full-sheet frequencies (OTS + Chaos). Remaining simplex
+    probability mass is distributed across empirically silent candidates proportionally to
+    their unbiased full-sheet posterior.
+    """
+    candidates = set(replay_counts) | set(ots_counts) | set(chaos_weights)
+    if not candidates:
+        return {}
+
+    chaos_dist = _normalize_dist(chaos_weights)
+    sheet_raw = {
+        k: float(ots_counts.get(k, 0)) + chaos_prior_strength * chaos_dist.get(k, 0.0)
+        for k in candidates
+    }
+    sheet_tot = sum(sheet_raw.values())
+    if sheet_tot <= 0.0:
+        return dict(replay_counts)
+    sheet_p = {k: v / sheet_tot for k, v in sheet_raw.items()}
+
+    rates = obs_rates or {}
+    loud_keys = [k for k in candidates if rates.get(k, 0.0) >= observable_min_rate]
+    silent_keys = [k for k in candidates if k not in loud_keys]
+
+    post: dict[str, float] = {}
+    if loud_keys:
+        w_sh = max(sheet_tot, 10.0)
+        for k in loud_keys:
+            r_k = rates[k]
+            ht_p = min(1.0, float(replay_counts.get(k, 0)) / max(1.0, float(appearances) * r_k))
+            w_ht = r_k * min(float(max(1, appearances)), max_ht_sample)
+            post[k] = (w_ht * ht_p + w_sh * sheet_p[k]) / (w_ht + w_sh)
+
+        loud_sum = sum(post.values())
+        silent_sheet_sum = sum(sheet_p[k] for k in silent_keys)
+        if silent_keys and silent_sheet_sum > 0.0:
+            if loud_sum >= 0.99:
+                rem = 0.01
+                scale_loud = (1.0 - rem) / max(1e-9, loud_sum)
+                for k in loud_keys:
+                    post[k] *= scale_loud
+            else:
+                rem = 1.0 - loud_sum
+            for k in silent_keys:
+                post[k] = rem * (sheet_p[k] / silent_sheet_sum)
+        else:
+            tot = sum(post.values()) or 1.0
+            for k in loud_keys:
+                post[k] /= tot
+    else:
+        # Neither side has reliable observation-rate measurements; trust full-sheet priors.
+        post = sheet_p
+
+    scale = max(1, appearances)
+    out: dict[str, int] = {}
+    for k, prob in post.items():
+        cnt = int(round(scale * prob))
+        if cnt > 0:
+            out[k] = cnt
+    return out or dict(replay_counts)
 
 
 def _blend_counts(
@@ -380,51 +489,35 @@ def _blend_counts(
     ots_counts: Counter[str],
     chaos_weights: dict[str, float],
     *,
-    chaos_prior_strength: float = 8.0,
-    max_replay_weight: float = 0.20,
-    scale_replay_by_reveal_rate: bool = False,
+    obs_rates: dict[str, float] | None = None,
+    chaos_prior_strength: float = 4.0,
 ) -> dict[str, int]:
-    """Blend unbiased full-sheet distributions (OTS + Chaos) with replay counts."""
-    ots_n = sum(ots_counts.values())
-    ots_dist = _normalize_dist(ots_counts)
-    chaos_dist = _normalize_dist(chaos_weights)
-    sheet_dist: dict[str, float] = {}
-    if ots_dist and chaos_dist:
-        ots_w = ots_n / (ots_n + max(1e-6, chaos_prior_strength))
-        chaos_w = 1.0 - ots_w
-        for k in set(ots_dist) | set(chaos_dist):
-            sheet_dist[k] = ots_w * ots_dist.get(k, 0.0) + chaos_w * chaos_dist.get(k, 0.0)
-    elif ots_dist:
-        sheet_dist = ots_dist
-    elif chaos_dist:
-        sheet_dist = chaos_dist
+    """Backward-compatible wrapper around `_estimate_true_counts_ht_bayes`."""
+    del species_id
+    return _estimate_true_counts_ht_bayes(
+        appearances,
+        replay_counts,
+        ots_counts,
+        chaos_weights,
+        obs_rates=obs_rates,
+        chaos_prior_strength=chaos_prior_strength,
+    )
 
-    replay_dist = _normalize_dist(replay_counts)
-    if not sheet_dist:
-        return dict(replay_counts)
-    if replay_dist:
-        if scale_replay_by_reveal_rate:
-            reveal_rate = min(1.0, sum(replay_counts.values()) / max(1, appearances))
-            replay_w = max_replay_weight * (reveal_rate ** 2)
-        else:
-            replay_w = max_replay_weight
-        # Full-sheet data has zero observation bias toward Life Orb / Leftovers / activated
-        # abilities, while replay observations capture recent ladder shifts when revealed
-        # reliably across appearances.
-        combined = {
-            k: (1.0 - replay_w) * sheet_dist.get(k, 0.0) + replay_w * replay_dist.get(k, 0.0)
-            for k in set(sheet_dist) | set(replay_dist)
-        }
-    else:
-        combined = sheet_dist
 
-    scale = max(1, appearances)
-    out: dict[str, int] = {}
-    for k, prob in combined.items():
-        cnt = int(round(scale * prob))
-        if cnt > 0:
-            out[k] = cnt
-    return out or dict(replay_counts)
+def _build_global_item_category_counts(
+    ots_configs: dict[str, Counter[tuple[tuple[str, ...], str, str]]],
+    moves_db: dict[str, Any],
+) -> dict[str, Counter[str]]:
+    """Measure corpus-wide empirical P(move category | item) from unbiased OTS configs."""
+    cat_counts: dict[str, Counter[str]] = defaultdict(Counter)
+    for sp_cfgs in ots_configs.values():
+        for (moves, item_id, _ab_id), cnt in sp_cfgs.items():
+            if not item_id or cnt <= 0:
+                continue
+            for m in moves:
+                cat = str((moves_db.get(m) or {}).get("category") or "Status")
+                cat_counts[item_id][cat] += cnt
+    return cat_counts
 
 
 def _rebalance_configurations(
@@ -433,8 +526,9 @@ def _rebalance_configurations(
     merged_items: dict[str, int],
     appearances: int,
     moves_db: dict[str, Any],
+    global_item_cat_counts: dict[str, Counter[str]] | None = None,
 ) -> Counter[tuple[tuple[str, ...], str, str]]:
-    """Distribute silent replay sets and align joint configs with ``merged_items``."""
+    """Impute silent replay items via empirical Naive-Bayes co-occurrence and align to `merged_items`."""
     total_merged = sum(v for v in merged_items.values() if v > 0)
     if total_merged <= 0:
         return Counter(replay_configs)
@@ -442,30 +536,55 @@ def _rebalance_configurations(
     item_buckets: dict[str, dict[tuple[tuple[str, ...], str], float]] = defaultdict(
         lambda: defaultdict(float)
     )
+    sp_item_moves: dict[str, Counter[str]] = defaultdict(Counter)
+    sp_item_move_slots: Counter[str] = Counter()
+
     ots_total = sum(ots_configs.values())
     if ots_total > 0:
         ots_scale = max(1.0, appearances / float(ots_total))
         for (moves, item_id, ab_id), cnt in ots_configs.items():
             if item_id and cnt > 0:
                 item_buckets[item_id][(moves, ab_id)] += float(cnt) * ots_scale
+                for m in moves:
+                    sp_item_moves[item_id][m] += cnt
+                    sp_item_move_slots[item_id] += cnt
 
     for (moves, item_id, ab_id), cnt in replay_configs.items():
-        if cnt <= 0:
-            continue
-        if item_id:
+        if item_id and cnt > 0:
             item_buckets[item_id][(moves, ab_id)] += float(cnt)
-        else:
-            compat = {
-                it: float(w)
-                for it, w in merged_items.items()
-                if w > 0 and _item_compatible_with_moves(it, moves, moves_db)
-            }
-            if not compat:
-                compat = {it: float(w) for it, w in merged_items.items() if w > 0}
-            compat_total = sum(compat.values())
-            if compat_total > 0.0:
-                for it, w in compat.items():
-                    item_buckets[it][(moves, ab_id)] += float(cnt) * (w / compat_total)
+            for m in moves:
+                sp_item_moves[item_id][m] += cnt
+                sp_item_move_slots[item_id] += cnt
+
+    global_cats = global_item_cat_counts or {}
+    item_priors = {it: float(w) / float(total_merged) for it, w in merged_items.items() if w > 0}
+
+    for (moves, item_id, ab_id), cnt in replay_configs.items():
+        if cnt <= 0 or item_id:
+            continue
+        scores: dict[str, float] = {}
+        for it, prior_p in item_priors.items():
+            lik = prior_p
+            g_cats = global_cats.get(it)
+            g_tot = sum(g_cats.values()) if g_cats else 0
+            sp_n = sp_item_move_slots.get(it, 0)
+            for m in moves:
+                cat = str((moves_db.get(m) or {}).get("category") or "Status")
+                p_cat = (
+                    (float(g_cats.get(cat, 0)) + 0.1) / (float(g_tot) + 0.3)
+                    if g_tot > 0 and g_cats is not None
+                    else (1.0 / 3.0)
+                )
+                if sp_n > 0:
+                    p_mv = (float(sp_item_moves[it].get(m, 0)) + 2.0 * p_cat) / (float(sp_n) + 8.0)
+                else:
+                    p_mv = p_cat
+                lik *= p_mv
+            scores[it] = lik
+        score_tot = sum(scores.values())
+        if score_tot > 0.0:
+            for it, sc in scores.items():
+                item_buckets[it][(moves, ab_id)] += float(cnt) * (sc / score_tot)
 
     out: Counter[tuple[tuple[str, ...], str, str]] = Counter()
     for item_id, target_cnt in merged_items.items():
@@ -586,6 +705,11 @@ def main() -> int:
     ability_counts: dict[str, Counter] = defaultdict(Counter)
     appearance_counts: Counter = Counter()
     configuration_counts: dict[str, Counter] = defaultdict(Counter)
+    obs_item_held: Counter[str] = Counter()
+    obs_item_revealed: Counter[str] = Counter()
+    obs_ability_held: Counter[str] = Counter()
+    obs_ability_revealed: Counter[str] = Counter()
+    obs_replays = 0
 
     generated_from = 0
     ratings_seen: list[int] = []
@@ -610,6 +734,8 @@ def main() -> int:
 
         generated_from += 1
         ratings_seen.append(rating)
+        if "|showteam|" in log:
+            obs_replays += 1
         _aggregate_replay(
             result.records,
             move_counts,
@@ -619,46 +745,57 @@ def main() -> int:
             configuration_counts,
             raw_log=log,
             legal_items=legal_items,
+            obs_item_held=obs_item_held,
+            obs_item_revealed=obs_item_revealed,
+            obs_ability_held=obs_ability_held,
+            obs_ability_revealed=obs_ability_revealed,
         )
+
+    item_obs_rates = {
+        k: obs_item_revealed[k] / float(n) for k, n in obs_item_held.items() if n >= 3
+    }
+    ability_obs_rates = {
+        k: obs_ability_revealed[k] / float(n) for k, n in obs_ability_held.items() if n >= 3
+    }
 
     if args.no_blend_sheets:
         ots_items, ots_abilities, ots_configs, ots_team_count = {}, {}, {}, 0
         chaos_items, chaos_abilities = {}, {}
+        global_item_cats: dict[str, Counter[str]] = {}
     else:
         ots_items, ots_abilities, ots_configs, ots_team_count = _load_ots_pool_priors(
             args.ots_pool_dir, legal_items
         )
         chaos_items, chaos_abilities = _load_chaos_priors(args.chaos_json, legal_items)
+        global_item_cats = _build_global_item_category_counts(ots_configs, moves_db)
 
     chaos_same_format = bool(args.chaos_json and FORMAT_ID in args.chaos_json.name)
-    chaos_prior_strength = 8.0 if chaos_same_format else 4.0
+    chaos_prior_strength = 8.0 if chaos_same_format else 1.5
 
     species_out: dict[str, dict[str, object]] = {}
     for species_id, appearances in appearance_counts.items():
         merged_items = (
             dict(item_counts.get(species_id, {}))
             if args.no_blend_sheets
-            else _blend_counts(
-                species_id,
+            else _estimate_true_counts_ht_bayes(
                 appearances,
                 item_counts.get(species_id, Counter()),
                 ots_items.get(species_id, Counter()),
                 chaos_items.get(species_id, {}),
+                obs_rates=item_obs_rates,
                 chaos_prior_strength=chaos_prior_strength,
-                scale_replay_by_reveal_rate=True,
             )
         )
         merged_abilities = (
             dict(ability_counts.get(species_id, {}))
             if args.no_blend_sheets
-            else _blend_counts(
-                species_id,
+            else _estimate_true_counts_ht_bayes(
                 appearances,
                 ability_counts.get(species_id, Counter()),
                 ots_abilities.get(species_id, Counter()),
                 chaos_abilities.get(species_id, {}),
+                obs_rates=ability_obs_rates,
                 chaos_prior_strength=chaos_prior_strength,
-                scale_replay_by_reveal_rate=True,
             )
         )
         raw_cfgs = configuration_counts.get(species_id, Counter())
@@ -669,6 +806,7 @@ def main() -> int:
                 merged_items,
                 appearances,
                 moves_db,
+                global_item_cat_counts=global_item_cats,
             )
         else:
             cfg_counter = Counter(raw_cfgs)
@@ -710,6 +848,8 @@ def main() -> int:
             "min_rating_found": min(ratings_seen) if ratings_seen else None,
             "since": args.since,
             "ots_teams_blended": ots_team_count,
+            "observation_model_replays": obs_replays,
+            "observation_model_items": len(item_obs_rates),
             "chaos_source": (
                 args.chaos_json.name
                 if (not args.no_blend_sheets and args.chaos_json and args.chaos_json.is_file())

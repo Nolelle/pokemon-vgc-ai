@@ -20,7 +20,8 @@ from vgc.models import PolicyConfig
 from vgc.sets import load_set_priors, opponent_move_ids
 from tools.build_set_priors import (
     _aggregate_replay,
-    _blend_counts,
+    _build_global_item_category_counts,
+    _estimate_true_counts_ht_bayes,
     _rebalance_configurations,
 )
 
@@ -376,63 +377,75 @@ def test_set_hypotheses_deduplicates_move_order_clones_and_diversifies() -> None
     assert any(h.item == "sitrusberry" for h in hyps)
 
 
-def test_blend_counts_reveal_rate_scaling_prevents_loud_item_bias() -> None:
-    # 1,000 appearances where only 15% revealed an item (148 Life Orb, 2 Dragon Fang)
-    # must not drown out unbiased OTS Choice Specs observations.
-    merged = _blend_counts(
-        "gholdengo",
+def test_ht_bayes_observation_model_debiases_loud_items() -> None:
+    # 1,000 closed-sheet appearances revealing 350 Life Orbs (76% reveal rate -> ~46% true
+    # share) vs silent Choice Specs (1% reveal rate) should let unbiased OTS + Bayes fill
+    # silent Choice Specs cleanly without letting loud Life Orb logs drown it out.
+    merged = _estimate_true_counts_ht_bayes(
         1000,
-        Counter({"lifeorb": 148, "dragonfang": 2}),
+        Counter({"lifeorb": 350, "dragonfang": 2}),
         Counter({"lifeorb": 12, "choicespecs": 10}),
         {"lifeorb": 0.85, "choicescarf": 0.15},
-        chaos_prior_strength=4.0,
-        scale_replay_by_reveal_rate=True,
+        obs_rates={"lifeorb": 0.76, "choicespecs": 0.01, "dragonfang": 0.02},
+        chaos_prior_strength=1.5,
     )
     total = sum(merged.values())
-    assert merged["choicespecs"] / total >= 0.30
-    assert merged["lifeorb"] / total <= 0.62
+    assert merged["choicespecs"] / total >= 0.35
+    assert merged["lifeorb"] / total <= 0.55
 
 
-def test_rebalance_configurations_imputes_silent_items_compatibly_and_matches_merged_items() -> None:
+def test_rebalance_configurations_empirical_naive_bayes_imputes_silent_items() -> None:
     from vgc.data import load_moves
     from vgc.opponent_belief import _set_hypotheses
 
     moves_db = load_moves()
+    # Learn empirical P(move category | item) purely from OTS configs (no hardcoded rules).
+    ots_pool = {
+        "rillaboom": Counter(
+            {
+                (("fakeout", "grassyglide", "highhorsepower", "woodhammer"), "assaultvest", "grassysurge"): 30,
+            }
+        ),
+        "gholdengo": Counter(
+            {
+                (("makeitrain", "nastyplot", "protect", "shadowball"), "lifeorb", "goodasgold"): 12,
+                (("makeitrain", "powergem", "shadowball", "thunderbolt"), "choicespecs", "goodasgold"): 12,
+            }
+        ),
+    }
+    global_cats = _build_global_item_category_counts(ots_pool, moves_db)
     replay_configs: Counter[tuple[tuple[str, ...], str, str]] = Counter(
         {
             (("makeitrain", "nastyplot", "protect", "shadowball"), "lifeorb", "goodasgold"): 400,
             (("makeitrain", "nastyplot", "protect", "shadowball"), "", "goodasgold"): 300,
-            (("makeitrain", "powergem", "shadowball", "trick"), "", "goodasgold"): 300,
-        }
-    )
-    ots_configs: Counter[tuple[tuple[str, ...], str, str]] = Counter(
-        {
-            (("makeitrain", "nastyplot", "protect", "shadowball"), "lifeorb", "goodasgold"): 12,
-            (("makeitrain", "powergem", "shadowball", "thunderbolt"), "choicespecs", "goodasgold"): 10,
+            (("makeitrain", "powergem", "shadowball", "thunderbolt"), "", "goodasgold"): 300,
         }
     )
     merged_items = {"lifeorb": 550, "choicespecs": 400, "choicescarf": 50}
 
     rebalanced = _rebalance_configurations(
         replay_configs,
-        ots_configs,
+        ots_pool["gholdengo"],
         merged_items,
         1000,
         moves_db,
+        global_item_cat_counts=global_cats,
     )
 
     assert all(item_id != "" for _mv, item_id, _ab in rebalanced)
-    for moves, item_id, _ab in rebalanced:
-        if item_id in ("choicespecs", "choicescarf"):
-            assert "protect" not in moves
-            assert "nastyplot" not in moves
-
+    # Empirical Bayes routes the Status-move set overwhelmingly to Life Orb, not Choice Specs.
+    specs_status_cnt = sum(
+        cnt
+        for (mv, it, _ab), cnt in rebalanced.items()
+        if it == "choicespecs" and ("protect" in mv or "nastyplot" in mv)
+    )
     specs_total = sum(cnt for (_mv, it, _ab), cnt in rebalanced.items() if it == "choicespecs")
     assert 395 <= specs_total <= 405
+    assert specs_status_cnt == 0
 
     entry = {
         "appearances": 1000,
-        "moves": {"makeitrain": 950, "shadowball": 900, "protect": 600, "nastyplot": 500, "trick": 200, "powergem": 200},
+        "moves": {"makeitrain": 950, "shadowball": 900, "protect": 600, "nastyplot": 500, "powergem": 200, "thunderbolt": 200},
         "items": merged_items,
         "abilities": {"goodasgold": 1000},
         "configurations": [

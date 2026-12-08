@@ -380,3 +380,154 @@ def test_turn_target_semantic_remapping_swapped_moves_and_mismatch_guard():
         )
         assert dropped is None
         db.close()
+
+
+def test_phase_d_v2_tail_pruning_disagreement_and_value_protection(tmp_path):
+    """Verify v2 tail pruning, ref-disagreement weighting, and frozen value head protection."""
+    from selfplay.distill_search_rust import empty_preview_wave, empty_turn_wave, pack_wave_records
+
+    t1 = TEAM_01.read_text().strip()
+    t2 = TEAM_02.read_text().strip()
+    torch.manual_seed(29)
+    space = pikapro.ActionSpace("championsvgc")
+
+    with ReplicaRustWorker() as worker:
+        db = DirectBattle.start(worker, "v2test", t1, t2, seed=[9, 8, 7, 6])
+        rust_b = worker._games["v2test"].battle
+        pv_obs = rust_b.encode_rich(0)
+        pv_mask = np.ones(space.preview_size, dtype=bool)
+        student = RustFactoredPolicy(width=32, layers=1, policy_version=4).eval()
+        pv_group_ids = student.preview_group_ids.cpu().numpy()
+
+        # Preview tail pruning: 5 candidate groups where 2 are tiny noise (<0.05) and top_k=3.
+        seen_gids: dict[int, int] = {}
+        for idx in range(len(pv_mask)):
+            gid = int(pv_group_ids[idx])
+            if gid not in seen_gids:
+                seen_gids[gid] = idx
+            if len(seen_gids) == 5:
+                break
+        cand_rows = [
+            {"pv_idx": idx, "score": sc, "expected": 0.1}
+            for idx, sc in zip(seen_gids.values(), [1.0, 0.94, 0.90, 0.50, 0.10], strict=True)
+        ]
+        pv_tgt = build_preview_search_target(
+            pv_obs, pv_mask, cand_rows, pv_group_ids, temperature=0.1, min_preview_prob=0.05, top_k_preview=3
+        )
+        assert pv_tgt is not None
+        assert float(pv_tgt["pi_pv"].sum()) == pytest.approx(1.0, abs=1e-5)
+        kept_groups = {int(pv_group_ids[i]) for i in np.flatnonzero(pv_tgt["pi_pv"] > 0)}
+        assert len(kept_groups) <= 3
+        assert int(pv_tgt["top_group"]) in kept_groups
+
+        db.step({"p1": "team 1234", "p2": "team 1234"})
+        obs = rust_b.encode_rich(0)
+        fmask, min_sw, _ = _factored_mask_for_battle(rust_b, 0, space, obs)
+        legal = [str(c) for c in rust_b.legal_choices(0)][:4]
+        turn_tgt = build_turn_search_target(
+            rust_b,
+            0,
+            obs,
+            fmask,
+            min_sw,
+            space,
+            legal,
+            [0.60, 0.34, 0.04, 0.02][: len(legal)],
+            0.2,
+            min_target_prob=0.05,
+            top_k_actions=2,
+        )
+        assert turn_tgt is not None
+        assert float(turn_tgt["pi0"].sum()) == pytest.approx(1.0, abs=1e-5)
+        # Only top 2 joint choices remain (at most 2 unique Slot-0 actions, or 1 if both share Slot 0).
+        assert int((turn_tgt["cond_w"] > 0).sum()) <= 2
+
+        # Verify disagreement weighting shifts the policy strictly toward high-disagreement rows.
+        ref = RustFactoredPolicy(width=32, layers=1, policy_version=4).eval()
+        ref.load_state_dict(student.state_dict())
+        alt_tgt = build_turn_search_target(
+            rust_b,
+            0,
+            obs,
+            fmask,
+            min_sw,
+            space,
+            legal[:2],
+            [0.01, 0.99][: len(legal[:2])],
+            0.2,
+        )
+        assert alt_tgt is not None
+
+        mask_w = 2 * space.slot_size + space.preview_size
+        td = pack_wave_records([turn_tgt, alt_tgt], empty_turn_wave, space.slot_size, mask_w)
+        pd = pack_wave_records([pv_tgt, pv_tgt], empty_preview_wave, space.preview_size)
+
+        student_zero = RustFactoredPolicy(width=32, layers=1, policy_version=4).eval()
+        student_zero.load_state_dict(ref.state_dict())
+        opt_zero = build_optimizer(student_zero, lr=1e-3, weight_decay=0.0)
+        train_search_distill_wave(
+            student_zero,
+            ref,
+            opt_zero,
+            space,
+            td,
+            empty_preview_wave(space.preview_size),
+            random.Random(1),
+            epochs=1,
+            batch_size=2,
+            value_weight=0.0,
+            value_search_blend=0.5,
+            preview_loss_weight=1.0,
+            ref_kl_coef=0.0,
+            target_kl=1.0,
+            max_grad_norm=1.0,
+            disagreement_alpha=0.0,
+            freeze_value_head=True,
+        )
+
+        val_before = {k: v.detach().clone() for k, v in student.value_head.named_parameters()}
+        pol_before = {
+            k: v.detach().clone()
+            for k, v in student.named_parameters()
+            if not k.startswith("value_head.") and v.requires_grad
+        }
+        opt = build_optimizer(student, lr=1e-3, weight_decay=0.0)
+        metrics = train_search_distill_wave(
+            student,
+            ref,
+            opt,
+            space,
+            td,
+            pd,
+            random.Random(1),
+            epochs=2,
+            batch_size=2,
+            value_weight=0.05,
+            value_search_blend=0.5,
+            preview_loss_weight=1.0,
+            ref_kl_coef=0.05,
+            target_kl=1.0,
+            max_grad_norm=1.0,
+            disagreement_alpha=1.5,
+            max_sample_weight=4.0,
+            value_ref_coef=0.25,
+            freeze_value_head=True,
+        )
+        assert np.isfinite(metrics["mean_disagreement_kl"])
+        assert np.isfinite(metrics["value_ref_bce"])
+        assert metrics["mean_disagreement_kl"] > 0.0
+        assert any(
+            not torch.equal(p0.detach(), p1.detach())
+            for (k0, p0), (k1, p1) in zip(
+                student_zero.named_parameters(), student.named_parameters(), strict=True
+            )
+            if not k0.startswith("value_head.")
+        )
+        for name, param in student.value_head.named_parameters():
+            assert torch.equal(val_before[name], param.detach())
+        assert any(
+            not torch.equal(pol_before[k], p.detach())
+            for k, p in student.named_parameters()
+            if k in pol_before
+        )
+        db.close()

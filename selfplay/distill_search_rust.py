@@ -211,6 +211,8 @@ def build_turn_search_target(
     root_slot_moves: list[list[str]] | None = None,
     root_team_species: list[str] | None = None,
     min_mapped_mass: float = 0.5,
+    min_target_prob: float = 0.0,
+    top_k_actions: int = 0,
 ) -> dict[str, Any] | None:
     """Convert a search result over Showdown choice strings into factored `(a0, a1|a0)` soft targets."""
     s = space.slot_size
@@ -274,8 +276,27 @@ def build_turn_search_target(
         if bool(m1_by_a0[a0][a1]):
             joint[(a0, a1)] = joint.get((a0, a1), 0.0) + pf
 
+    pre_prune_total = float(sum(joint.values()))
+    if pre_prune_total <= 0.0 or (pre_prune_total / total_input_mass) < min_mapped_mass:
+        return None
+
+    # Prune search-solver tail noise (small 1-4% leftovers) while preserving argmax.
+    best_pair = max(joint.items(), key=lambda row: row[1])[0]
+    if top_k_actions > 0 and len(joint) > top_k_actions:
+        top_pairs = sorted(joint.items(), key=lambda row: (-row[1], row[0]))[:top_k_actions]
+        joint = dict(top_pairs)
+    if min_target_prob > 0.0:
+        kept = {
+            pair: mass
+            for pair, mass in joint.items()
+            if (mass / pre_prune_total) >= min_target_prob
+        }
+        if best_pair not in kept:
+            kept[best_pair] = pre_prune_total if best_pair not in joint else joint[best_pair]
+        joint = kept
+
     total = float(sum(joint.values()))
-    if total <= 0.0 or (total / total_input_mass) < min_mapped_mass:
+    if total <= 0.0:
         return None
 
     by_a0: dict[int, list[tuple[int, float]]] = {}
@@ -334,6 +355,8 @@ def build_preview_search_target(
     preview_group_ids: np.ndarray,
     *,
     temperature: float = 0.08,
+    min_preview_prob: float = 0.0,
+    top_k_preview: int = 0,
 ) -> dict[str, Any] | None:
     """Convert `search_teampreview_rust` `all_candidates` into a 90-group-symmetric `pi_pv` target."""
     pv_mask = np.asarray(preview_mask, dtype=bool)
@@ -369,8 +392,21 @@ def build_preview_search_target(
     probs_g = np.exp(scaled)
     probs_g /= float(probs_g.sum())
 
+    best_g = gids[int(np.argmax(probs_g))]
+    v_search = float(np.clip(float(np.sum(probs_g * expecteds)), -1.0, 1.0))
+
+    group_probs = list(zip(gids, probs_g.tolist(), strict=True))
+    if top_k_preview > 0 and len(group_probs) > top_k_preview:
+        group_probs = sorted(group_probs, key=lambda row: (-row[1], row[0]))[:top_k_preview]
+    if min_preview_prob > 0.0:
+        kept_pv = [(gid, pg) for gid, pg in group_probs if pg >= min_preview_prob]
+        if all(gid != best_g for gid, _pg in kept_pv):
+            best_p = float(probs_g[gids.index(best_g)])
+            kept_pv.append((best_g, best_p))
+        group_probs = kept_pv
+
     pi_pv = np.zeros(n_pv, dtype=np.float32)
-    for gid, pg in zip(gids, probs_g.tolist(), strict=True):
+    for gid, pg in group_probs:
         members = np.flatnonzero(pv_mask & (preview_group_ids == gid))
         if len(members) > 0:
             pi_pv[members] = np.float32(pg / len(members))
@@ -379,9 +415,6 @@ def build_preview_search_target(
     if total_pv <= 0.0:
         return None
     pi_pv = (pi_pv / np.float32(total_pv)).astype(np.float32)
-
-    best_g = gids[int(np.argmax(probs_g))]
-    v_search = float(np.clip(float(np.sum(probs_g * expecteds)), -1.0, 1.0))
 
     return {
         "obs": np.asarray(obs, dtype=np.float32).copy(),
@@ -515,6 +548,10 @@ def collect_search_wave(
     preview_seeds: int,
     preview_rollout_turns: int,
     preview_temp: float,
+    min_target_prob: float = 0.0,
+    top_k_actions: int = 0,
+    min_preview_prob: float = 0.0,
+    top_k_preview: int = 0,
     progress_every: int = 0,
     seed_base: int = 1,
 ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], dict[str, float]]:
@@ -601,6 +638,8 @@ def collect_search_wave(
                         audit.get("all_candidates") or [],
                         pv_group_ids,
                         temperature=preview_temp,
+                        min_preview_prob=min_preview_prob,
+                        top_k_preview=top_k_preview,
                     )
                     if rec is not None:
                         game_previews[s_idx].append(rec)
@@ -666,6 +705,8 @@ def collect_search_wave(
                         res.value,
                         root_slot_moves=root_moves,
                         root_team_species=root_species,
+                        min_target_prob=min_target_prob,
+                        top_k_actions=top_k_actions,
                     )
                     if rec is not None:
                         game_turns[s_idx].append(rec)
@@ -768,6 +809,10 @@ def train_search_distill_wave(
     ref_kl_coef: float,
     target_kl: float,
     max_grad_norm: float,
+    disagreement_alpha: float = 0.0,
+    max_sample_weight: float = 4.0,
+    value_ref_coef: float = 0.0,
+    freeze_value_head: bool = False,
 ) -> dict[str, float]:
     """Distill search targets `(turn_data, preview_data)` into `student` with KL anchor & guard."""
     dev = student.device
@@ -776,6 +821,10 @@ def train_search_distill_wave(
     n_pv = len(preview_data["obs"])
     if n_turn == 0 and n_pv == 0:
         return {"updates": 0.0, "kl_stopped": 0.0}
+
+    if freeze_value_head:
+        for p in student.value_head.parameters():
+            p.requires_grad_(False)
 
     ref_policy.eval()
     old_policy = copy.deepcopy(student).to(dev).eval()
@@ -810,7 +859,9 @@ def train_search_distill_wave(
     ref_kl_sum = 0.0
     old_kl_sum = 0.0
     val_bce_sum = 0.0
+    val_ref_bce_sum = 0.0
     val_mae_sum = 0.0
+    disagreement_kl_sum = 0.0
     s0_agree_sum = 0.0
     joint_agree_sum = 0.0
     pv_agree_sum = 0.0
@@ -856,7 +907,7 @@ def train_search_distill_wave(
                         and p_z_t is not None
                         and p_topg_t is not None
                     )
-                    mb_loss = mb_kl = mb_ref = mb_old = mb_vbce = mb_vmae = mb_ag = 0.0
+                    mb_loss = mb_kl = mb_ref = mb_old = mb_vbce = mb_vref = mb_vmae = mb_ag = mb_dis = 0.0
                     for sub_start in range(0, bsz, pv_micro):
                         sub = rows[sub_start : sub_start + pv_micro]
                         w = len(sub) / bsz
@@ -867,14 +918,21 @@ def train_search_distill_wave(
                         with torch.no_grad():
                             r_enc = ref_policy.encode_board(xb)
                             r_pvl = ref_policy.preview_logits(r_enc)
+                            _, r_vlog = ref_policy.value_from_context(r_enc.context)
                             o_enc = old_policy.encode_board(xb)
                             o_pvl = old_policy.preview_logits(o_enc)
+                            dis_pv = _kl_categorical(tgt_p, r_pvl, pvm)
+                            if disagreement_alpha > 0.0:
+                                sw_pv = (1.0 + disagreement_alpha * dis_pv).clamp(1.0, max_sample_weight)
+                                sw_pv = sw_pv / sw_pv.mean().clamp_min(1e-8)
+                            else:
+                                sw_pv = torch.ones_like(dis_pv)
 
                         s_enc = student.encode_board(xb)
                         s_val, s_vlog = student.value_from_context(s_enc.context)
                         s_pvl = student.preview_logits(s_enc)
 
-                        kl_pv = _kl_categorical(tgt_p, s_pvl, pvm).mean()
+                        kl_pv = (_kl_categorical(tgt_p, s_pvl, pvm) * sw_pv).mean()
                         ref_kl = _kl_logits_masked(r_pvl, s_pvl, pvm).mean()
                         with torch.no_grad():
                             old_kl = _kl_logits_masked(o_pvl, s_pvl, pvm).mean()
@@ -883,13 +941,23 @@ def train_search_distill_wave(
                             ]
                             mb_ag += float((s_g == p_topg_t[idx_t]).float().mean().item()) * w
                             mb_vmae += float((s_val - p_vs_t[idx_t]).abs().mean().item()) * w
+                            mb_dis += float(dis_pv.mean().item()) * w
 
                         y_v = (
                             value_search_blend * (p_vs_t[idx_t] + 1.0) * 0.5
                             + (1.0 - value_search_blend) * (p_z_t[idx_t] + 1.0) * 0.5
                         ).clamp(0.0, 1.0)
                         vbce = F.binary_cross_entropy_with_logits(s_vlog, y_v)
-                        loss = preview_loss_weight * (kl_pv + ref_kl_coef * ref_kl) + value_weight * vbce
+                        vref = (
+                            F.binary_cross_entropy_with_logits(s_vlog, torch.sigmoid(r_vlog))
+                            if value_ref_coef > 0.0
+                            else torch.zeros((), device=dev)
+                        )
+                        loss = (
+                            preview_loss_weight * (kl_pv + ref_kl_coef * ref_kl)
+                            + value_weight * vbce
+                            + value_ref_coef * vref
+                        )
                         if not torch.isfinite(loss):
                             raise RuntimeError("Phase D preview loss was not finite")
                         (loss * w).backward()
@@ -899,6 +967,7 @@ def train_search_distill_wave(
                         mb_ref += float(ref_kl.detach().item()) * w
                         mb_old += float(old_kl.item()) * w
                         mb_vbce += float(vbce.detach().item()) * w
+                        mb_vref += float(vref.detach().item()) * w
 
                     torch.nn.utils.clip_grad_norm_(
                         student.parameters(), max_grad_norm, error_if_nonfinite=True
@@ -913,8 +982,10 @@ def train_search_distill_wave(
                     old_kl_sum += mb_old
                     epoch_old_kl += mb_old
                     val_bce_sum += mb_vbce
+                    val_ref_bce_sum += mb_vref
                     val_mae_sum += mb_vmae
                     pv_agree_sum += mb_ag
+                    disagreement_kl_sum += mb_dis
                 else:
                     assert (
                         t_obs_t is not None
@@ -952,24 +1023,36 @@ def train_search_distill_wave(
                     with torch.no_grad():
                         r_enc = ref_policy.encode_board(xb)
                         r_l0 = ref_policy.slot0_logits(r_enc)
+                        _, r_vlog = ref_policy.value_from_context(r_enc.context)
                         o_enc = old_policy.encode_board(xb)
                         o_l0 = old_policy.slot0_logits(o_enc)
+                        dis_turn = _kl_categorical(pi0, r_l0, m0)
                         if has_cond:
                             r_l1 = ref_policy.slot1_logits(r_enc.index(loc_t), sub_a0_t)
                             o_l1 = old_policy.slot1_logits(o_enc.index(loc_t), sub_a0_t)
+                            r_dis1 = _kl_categorical(sub_pi1_t, r_l1, sub_m1_t) * sub_w_t
+                            dis_turn = dis_turn.clone()
+                            dis_turn.scatter_add_(0, loc_t, r_dis1)
+                        if disagreement_alpha > 0.0:
+                            sw = (1.0 + disagreement_alpha * dis_turn).clamp(1.0, max_sample_weight)
+                            sw = sw / sw.mean().clamp_min(1e-8)
+                        else:
+                            sw = torch.ones_like(dis_turn)
 
                     s_enc = student.encode_board(xb)
                     s_val, s_vlog = student.value_from_context(s_enc.context)
                     s_l0 = student.slot0_logits(s_enc)
 
-                    kl0 = _kl_categorical(pi0, s_l0, m0).mean()
+                    kl0 = (_kl_categorical(pi0, s_l0, m0) * sw).mean()
                     ref_kl0 = _kl_logits_masked(r_l0, s_l0, m0).mean()
                     with torch.no_grad():
                         old_kl0 = _kl_logits_masked(o_l0, s_l0, m0).mean()
 
                     if has_cond:
                         s_l1 = student.slot1_logits(s_enc.index(loc_t), sub_a0_t)
-                        kl1 = (_kl_categorical(sub_pi1_t, s_l1, sub_m1_t) * sub_w_t).sum() / bsz
+                        kl1 = (
+                            _kl_categorical(sub_pi1_t, s_l1, sub_m1_t) * sub_w_t * sw[loc_t]
+                        ).sum() / bsz
                         ref_kl1 = (
                             _kl_logits_masked(r_l1, s_l1, sub_m1_t) * sub_w_t
                         ).sum() / bsz
@@ -991,7 +1074,12 @@ def train_search_distill_wave(
                         + (1.0 - value_search_blend) * (t_z_t[idx_t] + 1.0) * 0.5
                     ).clamp(0.0, 1.0)
                     vbce = F.binary_cross_entropy_with_logits(s_vlog, y_v)
-                    loss = turn_kl + ref_kl_coef * ref_kl + value_weight * vbce
+                    vref = (
+                        F.binary_cross_entropy_with_logits(s_vlog, torch.sigmoid(r_vlog))
+                        if value_ref_coef > 0.0
+                        else torch.zeros((), device=dev)
+                    )
+                    loss = turn_kl + ref_kl_coef * ref_kl + value_weight * vbce + value_ref_coef * vref
                     if not torch.isfinite(loss):
                         raise RuntimeError("Phase D turn loss was not finite")
                     loss.backward()
@@ -1025,6 +1113,8 @@ def train_search_distill_wave(
                     old_kl_sum += float(old_kl.item())
                     epoch_old_kl += float(old_kl.item())
                     val_bce_sum += float(vbce.detach().item())
+                    val_ref_bce_sum += float(vref.detach().item())
+                    disagreement_kl_sum += float(dis_turn.mean().item())
 
                 if target_kl > 0.0 and epoch_updates > 0 and (epoch_old_kl / epoch_updates) > 1.5 * target_kl:
                     kl_stopped = True
@@ -1053,7 +1143,9 @@ def train_search_distill_wave(
         "ref_kl": round(ref_kl_sum / max(updates, 1), 5),
         "old_kl": round(old_kl_sum / max(updates, 1), 5),
         "value_bce": round(val_bce_sum / max(updates, 1), 5),
+        "value_ref_bce": round(val_ref_bce_sum / max(updates, 1), 5),
         "value_mae_vs_search": round(val_mae_sum / max(updates, 1), 5),
+        "mean_disagreement_kl": round(disagreement_kl_sum / max(updates, 1), 5),
         "slot0_top1_agree": round(s0_agree_sum / max(turn_updates, 1), 4),
         "joint_top1_agree": round(joint_agree_sum / max(turn_updates, 1), 4),
         "preview_top1_agree": round(pv_agree_sum / max(pv_updates, 1), 4),
@@ -1134,6 +1226,9 @@ def run_distillation(args: argparse.Namespace) -> Path:
     ref_policy.eval()
 
     student = _align_dex_sizes(load_rust_policy(init_ckpt, device=device), device)
+    if args.freeze_value_head:
+        for p in student.value_head.parameters():
+            p.requires_grad_(False)
     optimizer = build_optimizer(student, lr=args.learning_rate, weight_decay=args.weight_decay)
 
     start_wave = 1
@@ -1240,6 +1335,10 @@ def run_distillation(args: argparse.Namespace) -> Path:
                 preview_seeds=args.preview_seeds,
                 preview_rollout_turns=args.preview_rollout_turns,
                 preview_temp=args.preview_temp,
+                min_target_prob=args.min_target_prob,
+                top_k_actions=args.top_k_actions,
+                min_preview_prob=args.min_preview_prob,
+                top_k_preview=args.top_k_preview,
                 progress_every=args.progress_every,
                 seed_base=args.seed + wave_idx * 100003,
             )
@@ -1279,6 +1378,10 @@ def run_distillation(args: argparse.Namespace) -> Path:
                 ref_kl_coef=args.ref_kl_coef,
                 target_kl=args.target_kl,
                 max_grad_norm=args.max_grad_norm,
+                disagreement_alpha=args.disagreement_alpha,
+                max_sample_weight=args.max_sample_weight,
+                value_ref_coef=args.value_ref_coef,
+                freeze_value_head=args.freeze_value_head,
             )
 
             ckpt_path = out / f"policy_wave_{wave_idx:04d}.pt"
@@ -1388,14 +1491,22 @@ def main() -> int:
     parser.add_argument("--preview-seeds", type=int, default=3)
     parser.add_argument("--preview-rollout-turns", type=int, default=3)
     parser.add_argument("--preview-temp", type=float, default=0.08)
+    parser.add_argument("--min-target-prob", type=float, default=0.03)
+    parser.add_argument("--top-k-actions", type=int, default=4)
+    parser.add_argument("--min-preview-prob", type=float, default=0.03)
+    parser.add_argument("--top-k-preview", type=int, default=6)
     parser.add_argument("--epochs", type=int, default=3)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--learning-rate", type=float, default=5e-6)
     parser.add_argument("--min-learning-rate", type=float, default=1e-6)
     parser.add_argument("--lr-schedule", default="cosine", choices=("cosine", "constant"))
     parser.add_argument("--weight-decay", type=float, default=0.01)
-    parser.add_argument("--value-weight", type=float, default=0.5)
+    parser.add_argument("--value-weight", type=float, default=0.05)
     parser.add_argument("--value-search-blend", type=float, default=0.5)
+    parser.add_argument("--value-ref-coef", type=float, default=0.25)
+    parser.add_argument("--freeze-value-head", action="store_true")
+    parser.add_argument("--disagreement-alpha", type=float, default=1.5)
+    parser.add_argument("--max-sample-weight", type=float, default=4.0)
     parser.add_argument("--preview-loss-weight", type=float, default=1.0)
     parser.add_argument("--ref-kl-coef", type=float, default=0.08)
     parser.add_argument("--target-kl", type=float, default=0.03)
