@@ -379,3 +379,95 @@ def test_branch_sensitivity_audit_populates_flip_mass_on_a_real_position() -> No
     assert "flipping_branches" in audit
     assert 0.0 <= float(audit["flipping_mass"]) <= 1.0
     assert audit["excluded_branches_checked"] == result["excluded_branches_checked"]
+
+
+def test_live_item_deduction_promotes_scarf_from_speed_and_no_recoil() -> None:
+    from vgc.opponent_belief import build_opponent_beliefs
+
+    mem = BattleMemory("deduce-scarf")
+    mem.our_role = "p1"
+    mem.observe_protocol(
+        [
+            ["", "switch", "p1a: Froslass", "Froslass, L50, F", "100/100"],
+            ["", "switch", "p2a: Regidrago", "Regidrago, L50", "100/100"],
+            ["", "turn", "1"],
+            ["", "move", "p2a: Regidrago", "Dragon Energy", "p1a: Froslass"],
+            ["", "-damage", "p1a: Froslass", "40/100"],
+            # Move 2 starts with NO |-damage|...|from item: Life Orb on Regidrago!
+            ["", "move", "p1a: Froslass", "Shadow Ball", "p2a: Regidrago"],
+            ["", "-damage", "p2a: Regidrago", "60/100"],
+            ["", "upkeep"],
+            ["", "turn", "2"],
+        ]
+    )
+    # Also Regidrago outsped our 178-Spe Froslass without Tailwind/Trick Room!
+    mem.speed_observations.append(SpeedObservation("regidrago", threshold=178.0, relation="at_least"))
+
+    assert "regidrago" in mem.opponent_no_lifeorb_recoil
+    assert "regidrago" in mem.opponent_no_leftovers_upkeep
+
+    battle = _battle_with_preview("regidrago")
+    bel = build_opponent_beliefs(battle, mem, PolicyConfig())[0]
+    assert bel.set_hypotheses[0].item == "choicescarf"
+    assert bel.item_probabilities["choicescarf"] > 0.50
+    assert bel.item_probabilities["lifeorb"] < 0.05
+
+
+def test_live_protocol_tracks_multi_move_stint_and_downweights_choice_and_av() -> None:
+    from vgc.opponent_belief import _set_hypotheses
+
+    mem = BattleMemory("multi-move")
+    mem.our_role = "p1"
+    mem.observe_protocol(
+        [
+            ["", "switch", "p2a: Gholdengo", "Gholdengo, L50", "100/100"],
+            ["", "turn", "1"],
+            ["", "move", "p2a: Gholdengo", "Make It Rain", "p1a: Froslass"],
+            ["", "turn", "2"],
+            ["", "move", "p2a: Gholdengo", "Protect", "p2a: Gholdengo"],
+            ["", "turn", "3"],
+        ]
+    )
+    assert "gholdengo" in mem.opponent_multi_move_stint
+
+    entry = {
+        "appearances": 100,
+        "moves": {"makeitrain": 95, "shadowball": 90, "protect": 60, "nastyplot": 50},
+        "items": {"choicespecs": 60, "assaultvest": 30, "lifeorb": 10},
+        "abilities": {"goodasgold": 100},
+        "configurations": [
+            {"moves": ["makeitrain", "protect"], "item": "choicespecs", "ability": "goodasgold", "count": 60},
+            {"moves": ["makeitrain", "protect"], "item": "assaultvest", "ability": "goodasgold", "count": 30},
+            {"moves": ["makeitrain", "nastyplot", "protect", "shadowball"], "item": "lifeorb", "ability": "goodasgold", "count": 10},
+        ],
+    }
+    hyps = _set_hypotheses(
+        entry,
+        revealed_moves={"makeitrain", "protect"},
+        known_item=None,
+        known_ability=None,
+        species_id="gholdengo",
+        memory=mem,
+    )
+    assert hyps[0].item == "lifeorb"
+    assert hyps[0].probability > 0.65
+
+
+def test_set_hypotheses_keeps_three_distinct_items_without_move_clone_crowding() -> None:
+    from vgc.opponent_belief import _set_hypotheses
+
+    entry = {
+        "appearances": 1000,
+        "moves": {"dragonenergy": 950, "dracometeor": 900, "earthpower": 850, "protect": 700, "dragonpulse": 300, "ancientpower": 120},
+        "items": {"lifeorb": 400, "dragonfang": 300, "choicespecs": 300},
+        "abilities": {"dragonsmaw": 1000},
+        "configurations": [
+            {"moves": ["dracometeor", "dragonenergy", "earthpower", "protect"], "item": "lifeorb", "ability": "dragonsmaw", "count": 350},
+            {"moves": ["dracometeor", "dragonenergy", "dragonpulse", "earthpower"], "item": "lifeorb", "ability": "dragonsmaw", "count": 200},
+            {"moves": ["dracometeor", "dragonenergy", "earthpower", "protect"], "item": "dragonfang", "ability": "dragonsmaw", "count": 180},
+            {"moves": ["dracometeor", "dragonenergy", "dragonpulse", "earthpower"], "item": "choicespecs", "ability": "dragonsmaw", "count": 170},
+        ],
+    }
+    hyps = _set_hypotheses(entry, revealed_moves=set(), known_item=None, known_ability=None)
+    assert len(hyps) == 3
+    assert {h.item for h in hyps} == {"lifeorb", "dragonfang", "choicespecs"}

@@ -287,6 +287,131 @@ def _initial_hypotheses(
     return _normalize_hypotheses(entries)
 
 
+def _physics_evidence_weight(
+    species_id: str,
+    hypothesis: SpreadHypothesis,
+    memory: BattleMemory,
+    *,
+    status: str | None,
+    item: str | None,
+    ability: str | None,
+    use_defensive_evidence: bool = True,
+) -> float:
+    evidence_weight = 1.0
+    speed_evidence = [
+        observation
+        for observation in memory.speed_observations
+        if observation.opponent_species == species_id
+    ]
+    damage_evidence = [
+        observation
+        for observation in memory.damage_observations
+        if observation.opponent_species == species_id
+    ]
+    defensive_evidence = (
+        [
+            observation
+            for observation in getattr(memory, "defensive_damage_observations", [])
+            if observation.opponent_species == species_id
+        ]
+        if use_defensive_evidence
+        else []
+    )
+    for observation in speed_evidence:
+        state = PokemonState(
+            species_id=species_id,
+            sp_spread=hypothesis.sp,
+            nature=hypothesis.nature,
+            status=observation.status or status,
+            item=item or observation.item,
+            ability=ability or observation.ability,
+        )
+        speed = field_effective_speed(
+            state,
+            weather=observation.weather,
+            tailwind=observation.tailwind,
+        )
+        matches = (
+            speed >= observation.threshold
+            if observation.relation == "at_least"
+            else speed <= observation.threshold
+        )
+        if not matches:
+            evidence_weight *= _EVIDENCE_MISMATCH_WEIGHT
+
+    for observation in damage_evidence:
+        if observation.crit:
+            continue
+        attacker = PokemonState(
+            species_id=species_id,
+            sp_spread=hypothesis.sp,
+            nature=hypothesis.nature,
+            item=item or observation.item,
+            ability=ability or observation.ability,
+        )
+        result = damage_range(
+            attacker,
+            observation.target_state,
+            observation.move_id,
+            FieldState(
+                weather=observation.weather,
+                terrain=observation.terrain,
+                screens=observation.screens,
+                is_doubles=True,
+                num_targets=observation.num_targets,
+            ),
+        )
+        if not result.breakdown.get("move_supported", False):
+            continue
+        observed_percent = observation.damage_fraction * 100.0
+        matches = (
+            result.min_percent - _DAMAGE_TOLERANCE_PERCENT
+            <= observed_percent
+            <= result.max_percent + _DAMAGE_TOLERANCE_PERCENT
+        )
+        if not matches:
+            evidence_weight *= _EVIDENCE_MISMATCH_WEIGHT
+
+    for observation in defensive_evidence:
+        if observation.crit:
+            continue
+        defender = PokemonState(
+            species_id=species_id,
+            sp_spread=hypothesis.sp,
+            nature=hypothesis.nature,
+            boosts=dict(getattr(observation, "boosts", {}) or {}),
+            status=getattr(observation, "status", None) or status,
+            item=item or observation.item,
+            ability=ability or observation.ability,
+        )
+        hp_before = float(getattr(observation, "hp_fraction_before", 1.0) or 1.0)
+        if hp_before < 1.0:
+            defender.current_hp = round(defender.max_hp() * hp_before)
+        result = damage_range(
+            observation.attacker_state,
+            defender,
+            observation.move_id,
+            FieldState(
+                weather=observation.weather,
+                terrain=observation.terrain,
+                screens=observation.screens,
+                is_doubles=True,
+                num_targets=observation.num_targets,
+            ),
+        )
+        if not result.breakdown.get("move_supported", False):
+            continue
+        observed_percent = observation.damage_fraction * 100.0
+        matches = (
+            result.min_percent - _DAMAGE_TOLERANCE_PERCENT
+            <= observed_percent
+            <= result.max_percent + _DAMAGE_TOLERANCE_PERCENT
+        )
+        if not matches:
+            evidence_weight *= _EVIDENCE_MISMATCH_WEIGHT
+    return evidence_weight
+
+
 def _reweight(
     species_id: str,
     hypotheses: list[SpreadHypothesis],
@@ -298,115 +423,16 @@ def _reweight(
     use_defensive_evidence: bool = True,
 ) -> tuple[SpreadHypothesis, ...]:
     weighted: list[tuple[dict[str, int], str, float]] = []
-    speed_evidence = [
-        observation
-        for observation in memory.speed_observations
-        if observation.opponent_species == species_id
-    ]
-    damage_evidence = [
-        observation
-        for observation in memory.damage_observations
-        if observation.opponent_species == species_id
-    ]
-    defensive_evidence = [
-        observation
-        for observation in getattr(memory, "defensive_damage_observations", [])
-        if observation.opponent_species == species_id
-    ] if use_defensive_evidence else []
     for hypothesis in hypotheses:
-        evidence_weight = 1.0
-        for observation in speed_evidence:
-            state = PokemonState(
-                species_id=species_id,
-                sp_spread=hypothesis.sp,
-                nature=hypothesis.nature,
-                status=observation.status or status,
-                item=observation.item or item,
-                ability=observation.ability or ability,
-            )
-            speed = field_effective_speed(
-                state,
-                weather=observation.weather,
-                tailwind=observation.tailwind,
-            )
-            matches = (
-                speed >= observation.threshold
-                if observation.relation == "at_least"
-                else speed <= observation.threshold
-            )
-            if not matches:
-                evidence_weight *= _EVIDENCE_MISMATCH_WEIGHT
-
-        for observation in damage_evidence:
-            if observation.crit:
-                continue
-            attacker = PokemonState(
-                species_id=species_id,
-                sp_spread=hypothesis.sp,
-                nature=hypothesis.nature,
-                item=observation.item or item,
-                ability=observation.ability or ability,
-            )
-            result = damage_range(
-                attacker,
-                observation.target_state,
-                observation.move_id,
-                FieldState(
-                    weather=observation.weather,
-                    terrain=observation.terrain,
-                    screens=observation.screens,
-                    is_doubles=True,
-                    num_targets=observation.num_targets,
-                ),
-            )
-            if not result.breakdown.get("move_supported", False):
-                continue
-            observed_percent = observation.damage_fraction * 100.0
-            matches = (
-                result.min_percent - _DAMAGE_TOLERANCE_PERCENT
-                <= observed_percent
-                <= result.max_percent + _DAMAGE_TOLERANCE_PERCENT
-            )
-            if not matches:
-                evidence_weight *= _EVIDENCE_MISMATCH_WEIGHT
-
-        for observation in defensive_evidence:
-            if observation.crit:
-                continue
-            defender = PokemonState(
-                species_id=species_id,
-                sp_spread=hypothesis.sp,
-                nature=hypothesis.nature,
-                boosts=dict(getattr(observation, "boosts", {}) or {}),
-                status=getattr(observation, "status", None) or status,
-                item=observation.item or item,
-                ability=observation.ability or ability,
-            )
-            hp_before = float(getattr(observation, "hp_fraction_before", 1.0) or 1.0)
-            if hp_before < 1.0:
-                defender.current_hp = round(defender.max_hp() * hp_before)
-            result = damage_range(
-                observation.attacker_state,
-                defender,
-                observation.move_id,
-                FieldState(
-                    weather=observation.weather,
-                    terrain=observation.terrain,
-                    screens=observation.screens,
-                    is_doubles=True,
-                    num_targets=observation.num_targets,
-                ),
-            )
-            if not result.breakdown.get("move_supported", False):
-                continue
-            observed_percent = observation.damage_fraction * 100.0
-            matches = (
-                result.min_percent - _DAMAGE_TOLERANCE_PERCENT
-                <= observed_percent
-                <= result.max_percent + _DAMAGE_TOLERANCE_PERCENT
-            )
-            if not matches:
-                evidence_weight *= _EVIDENCE_MISMATCH_WEIGHT
+        evidence_weight = _physics_evidence_weight(
+            species_id,
+            hypothesis,
+            memory,
+            status=status,
+            item=item,
+            ability=ability,
+            use_defensive_evidence=use_defensive_evidence,
+        )
         weighted.append(
             (hypothesis.sp, hypothesis.nature, hypothesis.probability * evidence_weight)
         )
@@ -432,6 +458,68 @@ def _frequency_probabilities(
 _UNBURDEN_ITEMS = frozenset(
     {"psychicseed", "grassyseed", "electricseed", "mistyseed", "whiteherb", "focussash"}
 )
+_CHOICE_ITEM_SET = frozenset({"choiceband", "choicespecs", "choicescarf"})
+
+
+def _item_negative_evidence_weight(
+    species_id: str,
+    item_id: str | None,
+    ability_id: str | None,
+    revealed_moves: set[str],
+    memory: BattleMemory | None,
+    moves_db: dict[str, Any],
+) -> float:
+    """Soft-penalize item hypotheses contradicted by public battle events."""
+    if not item_id or memory is None:
+        return 1.0
+    weight = 1.0
+    ab = to_id(ability_id) or ""
+    if (
+        item_id == "lifeorb"
+        and species_id in getattr(memory, "opponent_no_lifeorb_recoil", ())
+        and ab not in {"magicguard", "sheerforce"}
+    ):
+        weight *= _EVIDENCE_MISMATCH_WEIGHT
+    if item_id in _CHOICE_ITEM_SET and species_id in getattr(memory, "opponent_multi_move_stint", ()):
+        weight *= _EVIDENCE_MISMATCH_WEIGHT
+    if item_id == "assaultvest" and any(
+        (moves_db.get(mv) or {}).get("category") == "Status" for mv in revealed_moves
+    ):
+        weight *= _EVIDENCE_MISMATCH_WEIGHT
+    if item_id == "leftovers" and species_id in getattr(memory, "opponent_no_leftovers_upkeep", ()):
+        weight *= _EVIDENCE_MISMATCH_WEIGHT
+    if item_id == "sitrusberry" and species_id in getattr(
+        memory, "opponent_survived_half_hp_no_berry", ()
+    ):
+        weight *= _EVIDENCE_MISMATCH_WEIGHT
+    return weight
+
+
+def _has_live_evidence(
+    species_id: str | None,
+    memory: BattleMemory | None,
+    revealed_moves: set[str],
+    moves_db: dict[str, Any],
+) -> bool:
+    if not species_id or memory is None:
+        return False
+    if any(obs.opponent_species == species_id for obs in memory.speed_observations):
+        return True
+    if any(obs.opponent_species == species_id for obs in memory.damage_observations):
+        return True
+    if any(
+        obs.opponent_species == species_id
+        for obs in getattr(memory, "defensive_damage_observations", ())
+    ):
+        return True
+    if (
+        species_id in getattr(memory, "opponent_no_lifeorb_recoil", ())
+        or species_id in getattr(memory, "opponent_multi_move_stint", ())
+        or species_id in getattr(memory, "opponent_no_leftovers_upkeep", ())
+        or species_id in getattr(memory, "opponent_survived_half_hp_no_berry", ())
+    ):
+        return True
+    return any((moves_db.get(mv) or {}).get("category") == "Status" for mv in revealed_moves)
 
 
 def _set_hypotheses(
@@ -440,10 +528,16 @@ def _set_hypotheses(
     revealed_moves: set[str],
     known_item: str | None,
     known_ability: str | None,
+    species_id: str | None = None,
+    memory: BattleMemory | None = None,
+    spread_hypotheses: tuple[SpreadHypothesis, ...] | list[SpreadHypothesis] | None = None,
+    status: str | None = None,
+    use_defensive_evidence: bool = True,
 ) -> tuple[OpponentSetHypothesis, ...]:
-    """Compatible joint public-replay configurations, deduplicated and diversified."""
+    """Compatible joint public-replay configurations, reweighted by live evidence and diversified."""
 
     entry = entry or {}
+    moves_db = load_moves()
     move_counts_raw = entry.get("moves") or {}
     move_counts = {to_id(k): float(v) for k, v in move_counts_raw.items() if to_id(k)}
     item_counts_raw = entry.get("items") or {}
@@ -506,6 +600,51 @@ def _set_hypotheses(
         key = (moves, item, ability)
         old_weight, old_source = merged.get(key, (0.0, source))
         merged[key] = (old_weight + weight, old_source)
+
+    # Ensure any plausible marginal item in `entry["items"]` (>= 1%) has a representative
+    # candidate before evidence reweighting, so Turn-1 Scarf/Vest clues can elevate it.
+    item_total = sum(item_counts.values())
+    if known_item is None and item_total > 0.0 and len(ranked_items) >= 2:
+        represented_items = {k[1] for k in merged}
+        merged_total = max(1.0, sum(w for w, _ in merged.values()))
+        rep_moves = max(merged.items(), key=lambda r: r[1][0])[0][0]
+        for it in ranked_items:
+            if it not in represented_items and (item_counts[it] / item_total) >= 0.01:
+                compat_ab = known_ability or (
+                    "unburden"
+                    if it in _UNBURDEN_ITEMS and "unburden" in ranked_abilities
+                    else default_ability
+                )
+                rep_w = merged_total * (item_counts[it] / item_total)
+                merged[(rep_moves, it, compat_ab)] = (rep_w, "public_replay_item_diversity_v1")
+
+    live_evidence = _has_live_evidence(species_id, memory, revealed_moves, moves_db)
+    if live_evidence and species_id and memory is not None:
+        reweighted: dict[tuple[tuple[str, ...], str | None, str | None], tuple[float, str]] = {}
+        for key, (prior_w, src) in merged.items():
+            _moves, c_item, c_ab = key
+            neg_w = _item_negative_evidence_weight(
+                species_id, c_item, c_ab, revealed_moves, memory, moves_db
+            )
+            if spread_hypotheses:
+                phys_w = sum(
+                    h.probability
+                    * _physics_evidence_weight(
+                        species_id,
+                        h,
+                        memory,
+                        status=status,
+                        item=known_item or c_item,
+                        ability=known_ability or c_ab,
+                        use_defensive_evidence=use_defensive_evidence,
+                    )
+                    for h in spread_hypotheses
+                )
+            else:
+                phys_w = 1.0
+            reweighted[key] = (prior_w * neg_w * phys_w, src)
+        merged = reweighted
+
     ranked_all = sorted(merged.items(), key=lambda row: (-row[1][0], str(row[0])))
 
     selected: list[tuple[tuple[tuple[str, ...], str | None, str | None], tuple[float, str]]] = [
@@ -514,16 +653,29 @@ def _set_hypotheses(
     selected_keys = {ranked_all[0][0]}
     seen_move_sets = {ranked_all[0][0][0]}
     seen_items = {ranked_all[0][0][1]}
-    top_weight = max(1.0, ranked_all[0][1][0])
+    top_weight = max(1e-12, ranked_all[0][1][0])
 
-    # Admit candidates that broaden move or item coverage before ability-only variants.
+    # Prioritize distinct items before move-only variants so 4th-move clones never crowd out Scarf/Specs.
+    if known_item is None:
+        for row in ranked_all[1:]:
+            if len(selected) >= MAX_SET_HYPOTHESES:
+                break
+            key, (weight, _src) = row
+            if weight < 0.05 * top_weight:
+                continue
+            if key[1] not in seen_items and key not in selected_keys:
+                selected.append(row)
+                selected_keys.add(key)
+                seen_move_sets.add(key[0])
+                seen_items.add(key[1])
+
     for row in ranked_all[1:]:
         if len(selected) >= MAX_SET_HYPOTHESES:
             break
         key, (weight, _src) = row
         if weight < 0.05 * top_weight:
             continue
-        if key[0] not in seen_move_sets or (known_item is None and key[1] not in seen_items):
+        if key[0] not in seen_move_sets and key not in selected_keys:
             selected.append(row)
             selected_keys.add(key)
             seen_move_sets.add(key[0])
@@ -538,10 +690,19 @@ def _set_hypotheses(
             seen_move_sets.add(row[0][0])
             seen_items.add(row[0][1])
 
+    def _duplicate_item_slot() -> int | None:
+        item_freq: dict[str | None, int] = {}
+        for k, _ in selected:
+            item_freq[k[1]] = item_freq.get(k[1], 0) + 1
+        for idx in range(len(selected) - 1, 0, -1):
+            if item_freq.get(selected[idx][0][1], 0) >= 2:
+                return idx
+        return None
+
     def _replace_or_append(
         new_row: tuple[tuple[tuple[str, ...], str | None, str | None], tuple[float, str]],
         *,
-        protect_alt_item: bool = False,
+        never_evict_unique_item: bool = False,
     ) -> None:
         if new_row[0] in selected_keys:
             return
@@ -549,46 +710,18 @@ def _set_hypotheses(
             selected.append(new_row)
             selected_keys.add(new_row[0])
             return
-        replace_idx = len(selected) - 1
-        if protect_alt_item and len(selected) >= 3:
-            primary_item = selected[0][0][1]
-            # Keep the unique alt-item hypothesis if slot 2 holds it and slot 1 shares primary item.
-            if selected[replace_idx][0][1] != primary_item and selected[replace_idx - 1][0][1] == primary_item:
-                replace_idx -= 1
+        dup_idx = _duplicate_item_slot()
+        if dup_idx is not None:
+            replace_idx = dup_idx
+        elif never_evict_unique_item:
+            return
+        else:
+            replace_idx = len(selected) - 1
         selected_keys.discard(selected[replace_idx][0])
         selected[replace_idx] = new_row
         selected_keys.add(new_row[0])
 
-    # Ensure meaningful #2 items (e.g. Sitrus Berry, Choice Scarf, White Herb) appear.
-    item_total = sum(item_counts.values())
-    added_alt_item = False
-    if known_item is None and item_total > 0.0 and len(ranked_items) >= 2:
-        missing_items = [
-            it
-            for it in ranked_items
-            if (item_counts[it] / item_total) >= 0.15
-            and all(it != k[1] for k, _ in selected)
-        ]
-        if missing_items:
-            alt_item = missing_items[0]
-            existing = next((r for r in ranked_all if r[0][1] == alt_item), None)
-            if existing is not None:
-                _replace_or_append(existing)
-                added_alt_item = True
-            else:
-                compat_ab = known_ability or (
-                    "unburden"
-                    if alt_item in _UNBURDEN_ITEMS and "unburden" in ranked_abilities
-                    else default_ability
-                )
-                top_item_cnt = max(1e-6, item_counts.get(selected[0][0][1] or "", item_total))
-                alt_w = top_weight * min(0.5, item_counts[alt_item] / top_item_cnt)
-                _replace_or_append(
-                    ((selected[0][0][0], alt_item, compat_ab), (alt_w, "public_replay_item_diversity_v1"))
-                )
-                added_alt_item = True
-
-    # Ensure high-impact #5..#8 coverage moves (e.g. Draco Meteor) appear when < 4 moves revealed.
+    # Ensure high-impact #5..#8 coverage moves (e.g. Draco Meteor) appear without evicting unique items.
     if len(revealed_moves) < 4 and move_counts:
         max_move_count = max(move_counts.values())
         covered_moves = set().union(*(k[0] for k, _ in selected))
@@ -598,7 +731,6 @@ def _set_hypotheses(
             if mv not in covered_moves and (move_counts[mv] / max_move_count) >= 0.025
         ]
         if uncovered:
-            moves_db = load_moves()
             cov_mv = max(
                 uncovered,
                 key=lambda mv: (
@@ -616,7 +748,7 @@ def _set_hypotheses(
                 cov_key = (cov_moves, selected[0][0][1], selected[0][0][2])
                 _replace_or_append(
                     (cov_key, (cov_w, "public_replay_coverage_diversity_v1")),
-                    protect_alt_item=added_alt_item,
+                    never_evict_unique_item=True,
                 )
 
     ranked = sorted(selected, key=lambda row: (-row[1][0], str(row[0])))[:MAX_SET_HYPOTHESES]
@@ -698,31 +830,101 @@ def build_opponent_beliefs(
         prior_entry = (set_priors.get("species") or {}).get(species_id) if set_priors else None
         move_probabilities = _frequency_probabilities(prior_entry, "moves")
         move_probabilities.update({move_id: 1.0 for move_id in revealed_moves})
-        hypotheses = _reweight(
-            species_id,
-            _initial_hypotheses(
-                species_id, usage, honest_fallback=config.use_fallback_spread_hypotheses
-            ),
-            memory,
+        initial_spreads = _initial_hypotheses(
+            species_id, usage, honest_fallback=config.use_fallback_spread_hypotheses
+        )
+        set_hyps = _set_hypotheses(
+            prior_entry,
+            revealed_moves=revealed_moves,
+            known_item=known_item,
+            known_ability=known_ability,
+            species_id=species_id,
+            memory=memory,
+            spread_hypotheses=initial_spreads,
             status=status,
-            item=known_item,
-            ability=known_ability,
             use_defensive_evidence=config.use_defensive_damage_evidence,
         )
+        moves_db = load_moves()
+        if (
+            known_item is None
+            and set_hyps
+            and _has_live_evidence(species_id, memory, revealed_moves, moves_db)
+        ):
+            hypotheses = tuple(
+                _normalize_hypotheses(
+                    [
+                        (
+                            h.sp,
+                            h.nature,
+                            h.probability
+                            * sum(
+                                sh.probability
+                                * _physics_evidence_weight(
+                                    species_id,
+                                    h,
+                                    memory,
+                                    status=status,
+                                    item=sh.item,
+                                    ability=known_ability or sh.ability,
+                                    use_defensive_evidence=config.use_defensive_damage_evidence,
+                                )
+                                for sh in set_hyps
+                            ),
+                        )
+                        for h in initial_spreads
+                    ]
+                )
+            )
+            raw_item_counts = (prior_entry or {}).get("items") or {}
+            if raw_item_counts:
+                post_items: dict[str, float] = {}
+                for raw_it, cnt in raw_item_counts.items():
+                    it_id = to_id(raw_it)
+                    if not it_id or float(cnt) <= 0.0:
+                        continue
+                    neg_w = _item_negative_evidence_weight(
+                        species_id, it_id, known_ability, revealed_moves, memory, moves_db
+                    )
+                    phys_w = sum(
+                        h.probability
+                        * _physics_evidence_weight(
+                            species_id,
+                            h,
+                            memory,
+                            status=status,
+                            item=it_id,
+                            ability=known_ability,
+                            use_defensive_evidence=config.use_defensive_damage_evidence,
+                        )
+                        for h in initial_spreads
+                    )
+                    post_items[it_id] = float(cnt) * neg_w * phys_w
+                it_sum = sum(post_items.values())
+                item_probs = (
+                    {k: v / it_sum for k, v in post_items.items()}
+                    if it_sum > 0.0
+                    else _frequency_probabilities(prior_entry, "items", known=known_item)
+                )
+            else:
+                item_probs = _frequency_probabilities(prior_entry, "items", known=known_item)
+        else:
+            hypotheses = _reweight(
+                species_id,
+                initial_spreads,
+                memory,
+                status=status,
+                item=known_item,
+                ability=known_ability,
+                use_defensive_evidence=config.use_defensive_damage_evidence,
+            )
+            item_probs = _frequency_probabilities(prior_entry, "items", known=known_item)
         beliefs.append(
             PokemonBelief(
                 species_id=species_id,
                 hypotheses=hypotheses,
-                set_hypotheses=_set_hypotheses(
-                    prior_entry,
-                    revealed_moves=revealed_moves,
-                    known_item=known_item,
-                    known_ability=known_ability,
-                ),
+                set_hypotheses=set_hyps,
                 move_probabilities=move_probabilities,
-                item_probabilities=_frequency_probabilities(
-                    prior_entry, "items", known=known_item
-                ),
+                item_probabilities=item_probs,
                 ability_probabilities=_frequency_probabilities(
                     prior_entry, "abilities", known=known_ability
                 ),

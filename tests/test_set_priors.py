@@ -18,7 +18,12 @@ import vgc.evaluator as evaluator_module
 from vgc.evaluator import build_context
 from vgc.models import PolicyConfig
 from vgc.sets import load_set_priors, opponent_move_ids
-from tools.build_set_priors import _aggregate_replay
+from tools.build_set_priors import (
+    _aggregate_replay,
+    _build_global_item_category_counts,
+    _estimate_true_counts_ht_bayes,
+    _rebalance_configurations,
+)
 
 # --- tools/build_set_priors.py: aggregation over synthetic parsed records ------------
 
@@ -370,3 +375,84 @@ def test_set_hypotheses_deduplicates_move_order_clones_and_diversifies() -> None
     all_moves = set().union(*(h.moves for h in hyps))
     assert "dracometeor" in all_moves or "flashcannon" in all_moves
     assert any(h.item == "sitrusberry" for h in hyps)
+
+
+def test_ht_bayes_observation_model_debiases_loud_items() -> None:
+    # 1,000 closed-sheet appearances revealing 350 Life Orbs (76% reveal rate -> ~46% true
+    # share) vs silent Choice Specs (1% reveal rate) should let unbiased OTS + Bayes fill
+    # silent Choice Specs cleanly without letting loud Life Orb logs drown it out.
+    merged = _estimate_true_counts_ht_bayes(
+        1000,
+        Counter({"lifeorb": 350, "dragonfang": 2}),
+        Counter({"lifeorb": 12, "choicespecs": 10}),
+        {"lifeorb": 0.85, "choicescarf": 0.15},
+        obs_rates={"lifeorb": 0.76, "choicespecs": 0.01, "dragonfang": 0.02},
+        chaos_prior_strength=1.5,
+    )
+    total = sum(merged.values())
+    assert merged["choicespecs"] / total >= 0.35
+    assert merged["lifeorb"] / total <= 0.55
+
+
+def test_rebalance_configurations_empirical_naive_bayes_imputes_silent_items() -> None:
+    from vgc.data import load_moves
+    from vgc.opponent_belief import _set_hypotheses
+
+    moves_db = load_moves()
+    # Learn empirical P(move category | item) purely from OTS configs (no hardcoded rules).
+    ots_pool = {
+        "rillaboom": Counter(
+            {
+                (("fakeout", "grassyglide", "highhorsepower", "woodhammer"), "assaultvest", "grassysurge"): 30,
+            }
+        ),
+        "gholdengo": Counter(
+            {
+                (("makeitrain", "nastyplot", "protect", "shadowball"), "lifeorb", "goodasgold"): 12,
+                (("makeitrain", "powergem", "shadowball", "thunderbolt"), "choicespecs", "goodasgold"): 12,
+            }
+        ),
+    }
+    global_cats = _build_global_item_category_counts(ots_pool, moves_db)
+    replay_configs: Counter[tuple[tuple[str, ...], str, str]] = Counter(
+        {
+            (("makeitrain", "nastyplot", "protect", "shadowball"), "lifeorb", "goodasgold"): 400,
+            (("makeitrain", "nastyplot", "protect", "shadowball"), "", "goodasgold"): 300,
+            (("makeitrain", "powergem", "shadowball", "thunderbolt"), "", "goodasgold"): 300,
+        }
+    )
+    merged_items = {"lifeorb": 550, "choicespecs": 400, "choicescarf": 50}
+
+    rebalanced = _rebalance_configurations(
+        replay_configs,
+        ots_pool["gholdengo"],
+        merged_items,
+        1000,
+        moves_db,
+        global_item_cat_counts=global_cats,
+    )
+
+    assert all(item_id != "" for _mv, item_id, _ab in rebalanced)
+    # Empirical Bayes routes the Status-move set overwhelmingly to Life Orb, not Choice Specs.
+    specs_status_cnt = sum(
+        cnt
+        for (mv, it, _ab), cnt in rebalanced.items()
+        if it == "choicespecs" and ("protect" in mv or "nastyplot" in mv)
+    )
+    specs_total = sum(cnt for (_mv, it, _ab), cnt in rebalanced.items() if it == "choicespecs")
+    assert 395 <= specs_total <= 405
+    assert specs_status_cnt == 0
+
+    entry = {
+        "appearances": 1000,
+        "moves": {"makeitrain": 950, "shadowball": 900, "protect": 600, "nastyplot": 500, "powergem": 200, "thunderbolt": 200},
+        "items": merged_items,
+        "abilities": {"goodasgold": 1000},
+        "configurations": [
+            {"moves": list(mv), "item": it, "ability": ab, "count": cnt}
+            for (mv, it, ab), cnt in rebalanced.most_common()
+        ],
+    }
+    hyps = _set_hypotheses(entry, revealed_moves=set(), known_item=None, known_ability=None)
+    specs_prob = sum(h.probability for h in hyps if h.item == "choicespecs")
+    assert specs_prob >= 0.30

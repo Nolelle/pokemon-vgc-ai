@@ -1,6 +1,6 @@
 # Rust VecEnv RL & Live Lookahead Search Architecture
 
-*Last updated: 2026-12-05*
+*Last updated: 2026-12-06*
 
 This document describes the active playing and training architecture of `pokemon-vgc-ai`
 for **Pokemon Showdown Champions VGC 2026 Reg M-D** (`gen9championsvgc2026regmd`, Showdown
@@ -70,10 +70,16 @@ Key characteristics:
   - Semantic move/switch action heads with **Slot 0 -> Slot 1 conditioning**.
   - Calibrated scalar win-probability value head (BCE loss).
 
-### 2. Self-play trainer & distillation (`selfplay/train_rust_vec.py`, `selfplay/distill_rust_policy.py`)
-- **Streaming knowledge distillation (`selfplay/distill_rust_policy.py`):** trains a larger
+### 2. Self-play & distillation trainers (`selfplay/train_rust_vec.py`, `distill_rust_policy.py`, `distill_search_rust.py`)
+- **Streaming neural distillation (`selfplay/distill_rust_policy.py`):** trains a larger
   student (`256×6`) on live Rust self-play positions from a `192×6` teacher (used for `v4b`:
   reached full 15M-game `v3d` parity in 13.9 minutes before PPO Game #1).
+- **Phase D search-to-policy distillation (`selfplay/distill_search_rust.py`):** AlphaZero-
+  style Expert Iteration loop that uses fog-safe 2-turn regularized `"matrix"` search
+  (`search_public_rust`) and Team Preview search (`search_teampreview_rust`) as teachers to
+  distill sharper Slot 0 / conditional Slot 1 policies, Team Preview distributions, and
+  blended search/outcome values back into `v4d` (`KL(pi_search || p_theta)` + frozen
+  `ref_policy` KL anchor + sliding replay buffer).
 - **Vectorized PPO self-play (`selfplay/train_rust_vec.py`):** plays against a **PFSP
   (Prioritized Fictitious Self-Play)** pool of historical checkpoints plus native Rust
   `simple_heuristics` anchors, with `--init-from`, `--upgrade-to-v3`/`--upgrade-to-v4`,
@@ -121,58 +127,54 @@ Key characteristics:
     Matrix's `36.0/48 = 75.0%`). `"matrix"` remains the production default while `"mcts"` and
     `"hybrid"` stay available as opt-in flags.
 
-## Measured progression (`v1` -> `v4c`)
+## Measured progression (`v1` -> `v4d`)
 
 Full per-generation reports live in [`docs/transformers/README.md`](transformers/README.md).
-All Reg M-C live ladder runs below used `teams/mc_ladder_01.packed.txt`, rejected Open Team
-Sheets, and logged `0` crashes/errors:
+All live ladder runs below rejected Open Team Sheets and logged `0` crashes/errors:
 
-| Generation | Training | Live Search | Public Reg M-C Ladder | Peak Elo | Notes |
+| Generation | Training | Live Search | Public Ladder | Peak Elo | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `v1` | 500k Python replica (`128×4`) | 1-turn `rust-search` | 17–13 | **1255** | First live neural baseline |
-| `v3` | 3.0M Rust (`192×6`, `v2`, 379 teams) | 1-turn `rust-search` | 16–14 (30g, avg opp 1282) | **1346** | Native Rust `VecEnv` breakthrough |
-| `v3b` | 7.0M total (696 Nov teams) | `10w` + Preview + 88-col counters | 14–16 (30g, avg opp 1443) | **1477** | `10–2 (83.3%)` vs non-clones |
-| `v3c` | 11.0M total (`192×6`, 88-col counters) | Track A `10w` + Preview Search | — | **1593** | **All-time live peak**; `58.8%` vs `v3b` |
-| `v3d` | 15.0M total (`192×6`, `v3` head) | Track A `10w` + Preview Search | 23–37 (60g, avg opp 1411) | **1490** | Proved `192×6` ceiling; `v4b` teacher |
+| `v1` | 500k Python replica (`128×4`) | 1-turn `rust-search` | 17–13 (M-C) | **1255** | First live neural baseline |
+| `v3` | 3.0M Rust (`192×6`, `v2`, 379 teams) | 1-turn `rust-search` | 16–14 (30g, M-C) | **1346** | Native Rust `VecEnv` breakthrough |
+| `v3b` | 7.0M total (696 Nov teams) | `10w` + Preview + 88-col counters | 14–16 (30g, M-C) | **1477** | `10–2 (83.3%)` vs non-clones |
+| `v3c` | 11.0M total (`192×6`, 88-col counters) | Track A `10w` + Preview Search | — (M-C) | **1593** | **All-time M-C live peak**; `58.8%` vs `v3b` |
+| `v3d` | 15.0M total (`192×6`, `v3` head) | Track A `10w` + Preview Search | 23–37 (60g, M-C) | **1490** | Proved `192×6` ceiling; `v4b` teacher |
 | `v4` | 4.0M scratch (`256×6`, `v3`) | *Not deployed* | — | — | Post-mortem fixed 5 trainer bugs |
-| `v4b` | Distill (`v3d`) + 15M PPO (`256×6`) | Phase 1–2 `10w` + Preview Search | 30–30 (60g) + 16–14 (30g) | **1501** | Beat `v3c` `58.3%` offline; upset `1735` |
-| **`v4c`** | **+5M PPO (`256×6`, `v4`, 95-col obs)** | **Default `10w` Matrix + PR #60** | **42–18 (70.0%, 60g)** | **1573** | **`36.0/48 (75%)` gauntlet; `59.4%` search vs `v4b`** |
+| `v4b` | Distill (`v3d`) + 15M PPO (`256×6`) | Phase 1–2 `10w` + Preview Search | 30–30 + 16–14 (M-C) | **1501** | Beat `v3c` `58.3%` offline; upset `1735` |
+| `v4c` | +5M PPO (`256×6`, `v4`, 95-col obs) | Default `10w` Matrix + PR #60 | **42–18** (M-C) / **10–2** (M-D) | **1573** | `75.0%` M-C gauntlet; Day-0 M-D probe |
+| **`v4d`** | **+3M M-D PPO (`256×6`, `v4`, `319` ab.)** | **Default `10w` Matrix (`md_ladder_01`)** | **38–22 (63.3%, 60g M-D)** | **1456** | **`+109..+163` Elo vs `v4c`; `0` fallbacks** |
 
 ## Common commands
 
 ```bash
 # 1. Local smoke test (requires local Showdown server on port 8000)
 .venv/bin/python ladder/run_ladder.py --local-smoke --n 2 \
-  --policy-mode rust-search \
-  --rust-checkpoint runs/rust_v4c_m256_l6_5m/policy_5000000.pt \
+  --policy-mode rust-search --rust-search-mode matrix \
+  --policy-checkpoint runs/rust_v4d_m256_l6_regmd/policy_3000001.pt \
   --team teams/md_ladder_01.packed.txt
 
 # 2. Public Reg M-D ladder session
-.venv/bin/python ladder/run_ladder.py --n 10 \
-  --policy-mode rust-search \
-  --rust-checkpoint runs/rust_v4c_m256_l6_5m/policy_5000000.pt \
+.venv/bin/python ladder/run_ladder.py --n 30 \
+  --policy-mode rust-search --rust-search-mode matrix \
+  --policy-checkpoint runs/rust_v4d_m256_l6_regmd/policy_3000001.pt \
   --team teams/md_ladder_01.packed.txt
 
 # 3. Mirror fidelity & fuzz checks (Reg M-D)
 .venv/bin/python offline/audit_rust_mirror_fidelity.py --battles 100 --random-teams 60 --fail-on-unexplained
 .venv/bin/python offline/fuzz_rust_stack.py --battles 40 --workers 4
 
-# 4. Launch v4d Reg M-D warm-start PPO from expanded v4c
-.venv/bin/python selfplay/train_rust_vec.py \
-  --init-from runs/rust_v4c_m256_l6_5m/policy_5000000.pt \
-  --team-manifest data/selfplay/v4d_regmd_weighted_manifest.json \
-  --use-manifest-weights \
-  --games 5000000 --width 256 --layers 6 --ffn-mult 3 --policy-version 4 \
-  --gamma 1.0 --lr 2e-5 --out runs/rust_v4d_m256_l6_5m
+# 4. Launch Phase D search-to-policy distillation from promoted v4d
+.venv/bin/python selfplay/distill_search_rust.py \
+  --init-from runs/rust_v4d_m256_l6_regmd/policy_3000001.pt \
+  --team-manifest data/selfplay/v4d_regmd_weighted_manifest.json --use-manifest-weights \
+  --holdout-manifest data/selfplay/md_holdout_manifest.json \
+  --out runs/rust_v4e_phase_d_distill
 ```
 
 ## Next steps toward 1700+ Elo (Reg M-D)
 
-1. **Stamp Reg M-D gates & run Day-0 `v4c` Reg M-D ladder probe:** verify local Showdown
-   gates outside sandbox proxy, run `--local-smoke` + 12-game Day-0 probe on
-   `teams/md_ladder_01.packed.txt` / `md_ladder_02.packed.txt`.
-2. **Train `v4d` on Reg M-D:** warm-start from `expand_dex_embeddings(v4c)` on
-   `v4d_regmd_weighted_manifest.json` and evaluate on unseen `md_holdout_manifest.json`.
-3. **Phase D (AlphaZero-style search-to-policy distillation):** distill `v4d` + 2-turn
-   regularized search decisions back into the policy/value network and iterate toward
-   1700+ live Reg M-D Elo.
+1. **Re-stamp Reg M-D gates on latest `main` & run Phase D distillation (`v4e`):** distill
+   `v4d` + 2-turn regularized `"matrix"` lookahead and Team Preview search back into `v4d` via
+   `selfplay/distill_search_rust.py` and verify holdout improvement against `v4d`.
+2. **A/B validate & deploy `v4e` on public Reg M-D:** compare `v4e` vs `v4d` (both raw neural
+   and search-vs-search), promote if positive, and push toward 1700+ live Reg M-D Elo.

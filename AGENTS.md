@@ -33,6 +33,14 @@ Run the checks affected by a change; broaden testing when a failure or material 
 justifies it. Preserve critical readiness checks and honest strength measurements.
 This preference does not require deleting existing tests or relaxing release criteria.
 
+## Root-cause engineering (general, non-rule-based solutions)
+
+When diagnosing any bug, loss pattern, or blind spot:
+
+- **Fix the underlying root cause, not the surface symptom.** Never stop at patching a specific replay, species, or edge case after seeing one failure.
+- **Keep fixes general and mechanism- or data-driven.** Solutions must work across arbitrary Pokémon, items, moves, abilities, and future formats — never hardcode species/move rule lists, ad-hoc tuning constants, or replay-specific band-aids when a general statistical or engine-level deduction solves the whole class of failures.
+- **Lock fixes with an automated check.** Pair structural changes with an invariant, ground-truth oracle, or calibration check so regressions fail loudly instead of silently degrading live ladder play.
+
 ## Conventions
 
 - `uv` for the environment (`uv sync --extra dev`); `.venv/bin/python`, never a bare

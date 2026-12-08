@@ -211,6 +211,24 @@ class BattleMemory:
     _damage_buffer: list[DamageObservation] = field(default_factory=list, repr=False)
     _defensive_buffer: list[DefensiveDamageObservation] = field(default_factory=list, repr=False)
     _pending_crit_targets: set[tuple[str, str]] = field(default_factory=set, repr=False)
+    # Public universal item-deduction evidence (never leaks hidden info; excluded from summary()):
+    opponent_multi_move_stint: set[str] = field(default_factory=set, repr=False)
+    opponent_no_lifeorb_recoil: set[str] = field(default_factory=set, repr=False)
+    opponent_no_leftovers_upkeep: set[str] = field(default_factory=set, repr=False)
+    opponent_survived_half_hp_no_berry: set[str] = field(default_factory=set, repr=False)
+    _opponent_stint_distinct_moves: dict[tuple[str, str], set[str]] = field(
+        default_factory=dict, repr=False
+    )
+    _opponent_item_swapped_stint: set[tuple[str, str]] = field(default_factory=set, repr=False)
+    _opponent_heal_block: set[str] = field(default_factory=set, repr=False)
+    _opponent_healed_leftovers_this_turn: set[str] = field(default_factory=set, repr=False)
+    _opponent_upkeep_occurred: bool = field(default=False, repr=False)
+    _active_opponent_species: set[str] = field(default_factory=set, repr=False)
+    _pending_lifeorb_attacker: tuple[tuple[str, str], str] | None = field(
+        default=None, repr=False
+    )
+    _pending_lifeorb_armed: bool = field(default=False, repr=False)
+    _pending_sitrus_species: set[str] = field(default_factory=set, repr=False)
 
     @property
     def opponent_role(self) -> str | None:
@@ -237,7 +255,23 @@ class BattleMemory:
             if kind in {"turn", "upkeep"}:
                 self._finalize_damage_buffer()
                 self._finalize_defensive_buffer()
+                self._flush_pending_item_checks()
+                if kind == "upkeep":
+                    self._opponent_upkeep_occurred = True
                 if kind == "turn" and len(message) > 2:
+                    if self._opponent_upkeep_occurred and self.current_turn >= 1:
+                        for opp_sp in list(self._active_opponent_species):
+                            hp_frac = self._protocol_hp.get((self.opponent_role or "", opp_sp))
+                            if (
+                                hp_frac is not None
+                                and 0.0 < hp_frac < 0.99
+                                and opp_sp not in self._opponent_heal_block
+                                and opp_sp not in self._opponent_healed_leftovers_this_turn
+                                and opp_sp not in self.opponent_items
+                            ):
+                                self.opponent_no_leftovers_upkeep.add(opp_sp)
+                    self._opponent_healed_leftovers_this_turn.clear()
+                    self._opponent_upkeep_occurred = False
                     try:
                         self.current_turn = int(message[2])
                     except (TypeError, ValueError):
@@ -248,14 +282,14 @@ class BattleMemory:
             if kind == "move" and len(message) > 3:
                 self._finalize_damage_buffer()
                 self._finalize_defensive_buffer()
+                self._flush_pending_item_checks()
                 actor_role = _side(message[2])
                 actor_name_key = (actor_role, to_id(_display_name(message[2]))) if actor_role else None
                 self._last_move_actor_key = actor_name_key
+                is_external_move = any(str(part).startswith("[from]") for part in message[4:])
                 if actor_name_key:
                     self._acted.add(actor_name_key)
-                    if to_id(message[3]) and not any(
-                        str(part).startswith("[from]") for part in message[4:]
-                    ):
+                    if to_id(message[3]) and not is_external_move:
                         self._used_this_stint.setdefault(actor_name_key, set()).add(
                             to_id(message[3])
                         )
@@ -270,6 +304,24 @@ class BattleMemory:
                 move_id = to_id(message[3]) or "unknown"
                 self._last_move = (actor_role or "", actor, move_id)
                 self._observe_action_order(actor_role, actor, move_id)
+                if (
+                    actor_role == self.opponent_role
+                    and actor not in self._transformed_species
+                    and not is_external_move
+                    and move_id not in ("", "unknown", "struggle")
+                ):
+                    if actor_name_key is not None and actor_name_key not in self._opponent_item_swapped_stint:
+                        seen_mv = self._opponent_stint_distinct_moves.setdefault(actor_name_key, set())
+                        seen_mv.add(move_id)
+                        if len(seen_mv) >= 2:
+                            self.opponent_multi_move_stint.add(actor)
+                    try:
+                        mv_cat = (load_moves().get(move_id) or {}).get("category")
+                    except (AttributeError, KeyError, TypeError, ValueError):
+                        mv_cat = None
+                    if mv_cat in ("Physical", "Special") and actor not in self.opponent_items and actor_name_key is not None:
+                        self._pending_lifeorb_attacker = (actor_name_key, actor)
+                        self._pending_lifeorb_armed = False
                 if actor not in self._transformed_species:
                     if self.opponent_role is not None and actor_role == self.opponent_role:
                         self.opponent_moves[actor][move_id] += 1
@@ -327,6 +379,12 @@ class BattleMemory:
             if kind in {"-item", "item"} and len(message) > 3:
                 it_role = _side(message[2])
                 it_id = to_id(message[3]) or "unknown"
+                if any("[from]" in str(part) for part in message[4:]):
+                    if it_role == self.opponent_role:
+                        self._opponent_item_swapped_stint.add(
+                            (it_role, to_id(_display_name(message[2])))
+                        )
+                        self._pending_lifeorb_attacker = None
                 if it_role == self.opponent_role:
                     self.opponent_items[self._species_for_ident(message[2])] = it_id
                 elif it_role == self.our_role:
@@ -355,6 +413,17 @@ class BattleMemory:
                 if faint_role:
                     self._fainted_turn[faint_role] = self.current_turn
                     self._faint_count[faint_role] = self._faint_count.get(faint_role, 0) + 1
+                    if faint_role == self.opponent_role:
+                        faint_sp = self._species_for_ident(message[2])
+                        self._active_opponent_species.discard(faint_sp)
+                        self._pending_sitrus_species.discard(faint_sp)
+                        self._protocol_hp[(faint_role, faint_sp)] = 0.0
+                        if (
+                            self._pending_lifeorb_attacker is not None
+                            and self._pending_lifeorb_attacker[1] == faint_sp
+                        ):
+                            self._pending_lifeorb_attacker = None
+                            self._pending_lifeorb_armed = False
                 continue
             if kind == "-mustrecharge" and len(message) > 2:
                 role = _side(message[2])
@@ -373,20 +442,36 @@ class BattleMemory:
                         (stint_role, self._stint_species(message[2]))
                     )
                 if _side(message[2]) == self.opponent_role:
+                    end_sp = self._species_for_ident(message[2])
+                    self._pending_sitrus_species.discard(end_sp)
+                    if (
+                        self._pending_lifeorb_attacker is not None
+                        and self._pending_lifeorb_attacker[1] == end_sp
+                    ):
+                        self._pending_lifeorb_attacker = None
+                        self._pending_lifeorb_armed = False
                     # Keep the revealed original item as knowledge even after consumption.
                     self.opponent_items.setdefault(
-                        self._species_for_ident(message[2]), to_id(message[3]) or "unknown"
+                        end_sp, to_id(message[3]) or "unknown"
                     )
                 elif _side(message[2]) == self.our_role:
                     self.our_revealed_items.setdefault(
                         self._species_for_ident(message[2]), to_id(message[3]) or "unknown"
                     )
                 continue
+            if kind == "-start" and len(message) > 3 and to_id(message[3]) == "healblock":
+                if _side(message[2]) == self.opponent_role:
+                    self._opponent_heal_block.add(self._species_for_ident(message[2]))
+                continue
             if kind == "-start" and len(message) > 4 and to_id(message[3]) == "disable":
                 role = _side(message[2])
                 move_id = to_id(message[4])
                 if role and move_id:
                     self.disabled_moves[(role, self._species_for_ident(message[2]))] = move_id
+                continue
+            if kind == "-end" and len(message) > 3 and to_id(message[3]) == "healblock":
+                if _side(message[2]) == self.opponent_role:
+                    self._opponent_heal_block.discard(self._species_for_ident(message[2]))
                 continue
             if kind == "-end" and len(message) > 3 and to_id(message[3]) == "disable":
                 role = _side(message[2])
@@ -401,6 +486,16 @@ class BattleMemory:
                     self._pending_crit_targets.add(
                         (target_role or "", self._species_for_ident(message[2]))
                     )
+                continue
+            if kind == "-heal" and len(message) > 3:
+                if _side(message[2]) == self.opponent_role:
+                    h_sp = self._species_for_ident(message[2])
+                    h_frac = self._hp_fraction(message[3])
+                    if h_frac is not None:
+                        self._protocol_hp[(self.opponent_role or "", h_sp)] = h_frac
+                    self._pending_sitrus_species.discard(h_sp)
+                    if any("[from] item: leftovers" in str(p).lower() for p in message[4:]):
+                        self._opponent_healed_leftovers_this_turn.add(h_sp)
                 continue
             if kind == "-damage" and len(message) > 3:
                 self._observe_damage(message)
@@ -422,20 +517,30 @@ class BattleMemory:
                     # ident mapped to when the Disable started.
                     self._forget_disable(stint_role, stint_species, _display_name(message[2]))
                     if kind in {"switch", "drag"}:
-                        self._used_this_stint.pop(
-                            (stint_role, to_id(_display_name(message[2]))), None
-                        )
-                        self._transform_target.pop(
-                            (stint_role, to_id(_display_name(message[2]))), None
-                        )
-                        self._stint_start_turn[(stint_role, to_id(_display_name(message[2])))] = (
-                            self.current_turn
-                        )
+                        nkey = (stint_role, to_id(_display_name(message[2])))
+                        self._used_this_stint.pop(nkey, None)
+                        self._transform_target.pop(nkey, None)
+                        self._stint_start_turn[nkey] = self.current_turn
+                        if stint_role == self.opponent_role:
+                            self._opponent_stint_distinct_moves.pop(nkey, None)
+                            self._opponent_item_swapped_stint.discard(nkey)
+                            self._opponent_heal_block.discard(stint_species)
+                            self._pending_sitrus_species.discard(stint_species)
+                            if (
+                                self._pending_lifeorb_attacker is not None
+                                and self._pending_lifeorb_attacker[0] == nkey
+                            ):
+                                self._pending_lifeorb_attacker = None
+                                self._pending_lifeorb_armed = False
                 if _side(message[2]) == self.opponent_role:
                     self._transformed_species.discard(self._species_for_ident(message[2]))
                     species_text = message[3] if len(message) > 3 else _display_name(message[2])
                     species = to_id(str(species_text).split(",", 1)[0]) or "unknown"
                     self._ident_species[str(message[2])] = species
+                    self._active_opponent_species.add(species)
+                    hp_frac = self._hp_fraction(message[4]) if len(message) > 4 else None
+                    if hp_frac is not None:
+                        self._protocol_hp[(self.opponent_role or "", species)] = hp_frac
                     self.opponent_switches[species] += 1
                 elif _side(message[2]) == self.our_role:
                     self._transformed_species.discard(self._species_for_ident(message[2]))
@@ -491,6 +596,13 @@ class BattleMemory:
 
         if from_item:
             item_owner = of_ident if (tag == "-damage" and of_ident is not None) else subject_ident
+            if tag == "-damage" and from_item == "lifeorb":
+                if (
+                    self._pending_lifeorb_attacker is not None
+                    and self._pending_lifeorb_attacker[1] == self._species_for_ident(item_owner)
+                ):
+                    self._pending_lifeorb_attacker = None
+                    self._pending_lifeorb_armed = False
             role = _side(item_owner)
             if role in {self.our_role, self.opponent_role}:
                 species = self._species_for_ident(item_owner)
@@ -499,6 +611,19 @@ class BattleMemory:
                         self.our_revealed_items.setdefault(species, from_item)
                     elif role == self.opponent_role:
                         self.opponent_items.setdefault(species, from_item)
+
+    def _flush_pending_item_checks(self) -> None:
+        if self._pending_lifeorb_attacker is not None and self._pending_lifeorb_armed:
+            _key, lo_sp = self._pending_lifeorb_attacker
+            if lo_sp not in self.opponent_items:
+                self.opponent_no_lifeorb_recoil.add(lo_sp)
+        self._pending_lifeorb_attacker = None
+        self._pending_lifeorb_armed = False
+        if self._pending_sitrus_species:
+            for sit_sp in list(self._pending_sitrus_species):
+                if sit_sp not in self.opponent_items:
+                    self.opponent_survived_half_hp_no_berry.add(sit_sp)
+            self._pending_sitrus_species.clear()
 
     def locked_move(self, role: str | None, name: str | None, turn: int) -> str | None:
         """The Outrage-family move ``name`` used last turn (so it is locked into it now)."""
@@ -715,11 +840,35 @@ class BattleMemory:
         self._defensive_buffer.clear()
 
     def _observe_damage(self, message: list[object]) -> None:
-        if self._last_move is None or any("[from]" in str(part) for part in message[4:]):
+        if any("[from]" in str(part) for part in message[4:]):
+            target_role = _side(message[2])
+            if target_role == self.opponent_role:
+                opp_sp = self._species_for_ident(message[2])
+                new_f = self._hp_fraction(message[3])
+                if new_f is not None:
+                    self._protocol_hp[(target_role or "", opp_sp)] = new_f
+                    if 0.0 < new_f <= 0.50 and opp_sp not in self._opponent_heal_block:
+                        self._pending_sitrus_species.add(opp_sp)
+            return
+        if self._last_move is None:
             return
         target_role = _side(message[2])
         attacker_role, attacker_species, move_id = self._last_move
+        if target_role == self.opponent_role:
+            opp_sp = self._species_for_ident(message[2])
+            new_opp_f = self._hp_fraction(message[3])
+            if new_opp_f is not None:
+                self._protocol_hp[(target_role or "", opp_sp)] = new_opp_f
+                if 0.0 < new_opp_f <= 0.50 and opp_sp not in self._opponent_heal_block:
+                    self._pending_sitrus_species.add(opp_sp)
         if not self.turns:
+            if (
+                attacker_role == self.opponent_role
+                and target_role == self.our_role
+                and self._pending_lifeorb_attacker is not None
+                and self._pending_lifeorb_attacker[1] == attacker_species
+            ):
+                self._pending_lifeorb_armed = True
             return
         if attacker_role == self.our_role and target_role == self.opponent_role:
             self._observe_defensive_damage(message, attacker_species, move_id, target_role)
@@ -737,6 +886,12 @@ class BattleMemory:
             old_fraction = (prior_percent if prior_percent is not None else 100.0) / 100.0
         self._protocol_hp[key] = new_fraction
         lost = old_fraction - new_fraction
+        if (
+            lost > 0.0
+            and self._pending_lifeorb_attacker is not None
+            and self._pending_lifeorb_attacker[1] == attacker_species
+        ):
+            self._pending_lifeorb_armed = True
         target_state = self.turns[-1].our_states.get(target_species)
         if lost <= 0.0 or target_state is None:
             return
