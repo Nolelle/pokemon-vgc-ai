@@ -94,6 +94,14 @@ for the current playing/training stack (historical audits and pre-Rust plans now
   `7aa073fb2` Commander spread-target exclusion). Avoid overwriting `.venv` with `uv sync`
   without reinstalling `/Users/edmundyu/code/projects/pikapro-engine/crates/pikapro-py`.
 
+## Root-cause engineering (general, non-rule-based solutions)
+
+When fixing bugs, blind spots, or live-ladder losses:
+
+- **Address the underlying root cause, not the symptom:** Don't patch just one replay, species, or isolated edge case.
+- **General, non-rule-based solutions only:** Fixes must derive from universal game mechanics or statistical/data models across all Pokémon, items, moves, abilities, and future formats — never hardcoded species lists, move exceptions, or ad-hoc tuning constants when a structural solution exists.
+- **Verify with an invariant or calibration check:** Every structural fix must ship with an automated check (oracle, negative-evidence boundary, or calibration check such as `offline/check_prior_calibration.py`) that fails loudly if the gap returns.
+
 ## Regulation M-D (2026-12-02 – present)
 
 Live format id is `vgc.config.FORMAT_ID` (`gen9championsvgc2026regmd`). Champions v1.3.0
