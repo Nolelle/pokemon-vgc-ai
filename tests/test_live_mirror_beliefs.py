@@ -769,3 +769,129 @@ def test_rust_search_trims_optional_rollouts_under_tight_deadline(
             assert sum(res.probabilities) == pytest.approx(1.0, abs=1e-5)
         finally:
             live.close()
+
+
+def test_set_beliefs_penalizes_multi_mega_and_post_mega_stone_worlds() -> None:
+    import vgc.poke_env_compat  # noqa: F401
+    from poke_env.battle.double_battle import DoubleBattle
+    from poke_env.battle.pokemon import Pokemon
+    from vgc.rl.live_mirror import _set_beliefs
+
+    battle = DoubleBattle("mega-coherence", "laplacestheorems", logging.getLogger("test"), gen=9)
+    battle._player_role = "p1"
+    glim = Pokemon(gen=9, details="Glimmora, L50, F")
+    glim._active = True
+    meta = Pokemon(gen=9, details="Metagross, L50")
+    meta._active = True
+    battle._opponent_team = {"p2a: Glimmora": glim, "p2b: Metagross": meta}
+    battle._opponent_active_pokemon = {"p2a": glim, "p2b": meta}
+    battle._teampreview_opponent_team = [
+        glim,
+        meta,
+        *[Pokemon(gen=9, details=f"{sp}, L50") for sp in ("Kingambit", "Garchomp", "Primarina", "Sneasler")],
+    ]
+    battle._turn = 1
+
+    mem = BattleMemory("mega-coherence", our_role="p1")
+    mem.observe_protocol(
+        [
+            ["", "switch", "p2a: Glimmora", "Glimmora, L50, F", "100/100"],
+            ["", "switch", "p2b: Metagross", "Metagross, L50", "100/100"],
+            ["", "turn", "1"],
+        ]
+    )
+    cfg = PolicyConfig(exact_search_set_hypotheses=6)
+    pre_worlds = _set_beliefs(battle, cfg, mem)
+    single_mega_weights = [
+        w
+        for w, sets in pre_worlds
+        if ((sets["glimmora"]["item"] == "glimmoranite") != (sets["metagross"]["item"] == "metagrossite"))
+    ]
+    double_mega_weights = [
+        w
+        for w, sets in pre_worlds
+        if sets["glimmora"]["item"] == "glimmoranite" and sets["metagross"]["item"] == "metagrossite"
+    ]
+    assert single_mega_weights
+    assert max(single_mega_weights) > (max(double_mega_weights) if double_mega_weights else 0.0)
+
+    # Once Metagross Mega Evolves, Glimmora cannot hold an active unrevealed Mega Stone over non-Mega items.
+    mem.observe_protocol(
+        [
+            ["", "-mega", "p2b: Metagross", "Metagross", "Metagrossite"],
+            ["", "detailschange", "p2b: Metagross", "Metagross-Mega, L50"],
+        ]
+    )
+    post_worlds = _set_beliefs(battle, cfg, mem)
+    assert post_worlds[0][1]["glimmora"]["item"] != "glimmoranite"
+
+
+def test_select_search_action_index_deterministic_above_60_and_mixes_close_lines() -> None:
+    import numpy as np
+    from vgc.rl.replica_search import ReplicaSearchResult
+    from vgc.rl.rust_search import select_search_action_index
+
+    res_clear = ReplicaSearchResult(
+        actions=("move 2 1 mega, move 2 2", "move 1 mega, move 2 2", "switch 4, move 2 2"),
+        probabilities=(0.647, 0.352, 0.001),
+        value=0.5,
+        opponent_probabilities=((1.0,),),
+        opponent_actions=(("<wait>",),),
+        exploitability=0.0,
+    )
+    picks_clear = {
+        select_search_action_index(res_clear, np.random.default_rng(seed))
+        for seed in range(50)
+    }
+    assert picks_clear == {0}
+
+    res_close = ReplicaSearchResult(
+        actions=("move 4, move 2 1", "move 1 mega, move 2 1"),
+        probabilities=(0.55, 0.45),
+        value=0.2,
+        opponent_probabilities=((1.0,),),
+        opponent_actions=(("<wait>",),),
+        exploitability=0.0,
+    )
+    picks_close = {
+        select_search_action_index(res_close, np.random.default_rng(seed))
+        for seed in range(50)
+    }
+    assert picks_close == {0, 1}
+
+
+def test_opponent_rank_for_side_preserves_slot_diversity() -> None:
+    import asyncio
+    import json
+    from vgc.battle_state_replay import messages_through_decision_cutoff, replay_battle_at_cutoff
+    from vgc.rl.rust_policy import load_rust_policy
+    from vgc.rl.rust_search import search_public_rust
+
+    ckpt = REPO_ROOT / "runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt"
+    sr_path = REPO_ROOT / "runs/ladder/state-replays/battle-gen9championsvgc2026regmd-2726798024.json"
+    if not ckpt.exists() or not sr_path.exists():
+        pytest.skip("checkpoint or G16 state_replay unavailable")
+    bundle = json.loads(sr_path.read_text())
+    di = next(i for i, d in enumerate(bundle["decisions"]) if d["phase"] == "move" and d["turn"] == 2)
+
+    async def _run():
+        battle = await replay_battle_at_cutoff(bundle, di)
+        mem = BattleMemory(bundle["battle_tag"], our_role=bundle["player_side"])
+        for msg in messages_through_decision_cutoff(bundle, di):
+            mem.observe_protocol(msg)
+        policy = load_rust_policy(ckpt, device="cpu")
+        res, _ = search_public_rust(
+            battle,
+            bundle["own_packed_team"],
+            policy,
+            worlds=4,
+            actions=8,
+            seeds=2,
+            iterations=400,
+            seed=1,
+            memory=mem,
+        )
+        opp_slot0_plans = {a.split(",")[0].strip() for a in res.opponent_actions[0] if "," in a}
+        assert len(opp_slot0_plans) >= 2
+
+    asyncio.run(_run())

@@ -520,21 +520,27 @@ def _spread_beliefs(battle, config: PolicyConfig, memory=None) -> list[tuple[flo
     return [(weight / total, assignment) for weight, assignment in combined]
 
 
+def _is_mega_stone(item_id: str | None) -> bool:
+    if not item_id:
+        return False
+    entry = load_items().get(to_id(item_id))
+    return bool(entry and entry.get("megaStone"))
+
+
 def _set_beliefs(battle, config: PolicyConfig, memory=None) -> list[tuple[float, dict]]:
     """Joint move/item/ability possibilities for the active opponent Pokemon."""
 
     limit = int(config.exact_search_set_hypotheses)
     if limit < 1:
         raise ValueError("exact_search_set_hypotheses must be at least 1")
+    mem = (
+        memory
+        or getattr(battle, "_vgc_battle_memory", None)
+        or BattleMemory("live-mirror")
+    )
     beliefs = {
         belief.species_id: belief
-        for belief in build_opponent_beliefs(
-            battle,
-            memory
-            or getattr(battle, "_vgc_battle_memory", None)
-            or BattleMemory("live-mirror"),
-            config,
-        )
+        for belief in build_opponent_beliefs(battle, mem, config)
     }
     axes: list[tuple[str, list]] = []
     for species_id in _active_opponent_species(battle):
@@ -545,33 +551,69 @@ def _set_beliefs(battle, config: PolicyConfig, memory=None) -> list[tuple[float,
         axes.append((species_id, entries[:limit]))
     if not axes:
         return [(1.0, {})]
-    combined_entries: list[tuple[tuple[int, ...], float, dict[str, dict[str, object]]]] = []
+
+    known = _known_opponent_by_species(battle)
+    evolved_mega_species: set[str] = set()
+    revealed_mega_species: set[str] = set()
+    for species_id, mon in known.items():
+        if _evolved_mega_stone(mon) or (
+            mem.opponent_role and mem.mega_forme(mem.opponent_role, species_id)
+        ):
+            evolved_mega_species.add(species_id)
+        elif _is_mega_stone(getattr(mon, "item", None)):
+            revealed_mega_species.add(species_id)
+    has_non_mega = {
+        sp: any(not _is_mega_stone(entry.item) for entry in entries)
+        for sp, entries in axes
+    }
+
+    raw_entries: list[tuple[tuple[int, ...], float, dict[str, dict[str, object]], list[str]]] = []
     for index_tuple in itertools.product(*(range(len(entries)) for _species, entries in axes)):
         weight = 1.0
         assignment: dict[str, dict[str, object]] = {}
+        unrev_mega_holders: list[str] = []
         for (species_id, entries), entry_idx in zip(axes, index_tuple, strict=True):
             entry = entries[entry_idx]
             weight *= entry.probability
+            if (
+                _is_mega_stone(entry.item)
+                and species_id not in evolved_mega_species
+                and species_id not in revealed_mega_species
+            ):
+                unrev_mega_holders.append(species_id)
             assignment[species_id] = {
                 "moves": entry.moves,
                 "item": entry.item,
                 "ability": entry.ability,
                 "source": entry.source,
             }
+        raw_entries.append((index_tuple, weight, assignment, unrev_mega_holders))
+
+    has_single_mega_world = any(len(holders) <= 1 for _, _, _, holders in raw_entries)
+    combined_entries: list[tuple[tuple[int, ...], float, dict[str, dict[str, object]]]] = []
+    for index_tuple, weight, assignment, unrev_mega_holders in raw_entries:
+        if evolved_mega_species:
+            for sp in unrev_mega_holders:
+                if has_non_mega.get(sp):
+                    weight *= 0.05
+        elif has_single_mega_world and len(unrev_mega_holders) >= 2:
+            weight *= 0.05
         combined_entries.append((index_tuple, weight, assignment))
 
     by_idx = {idx_t: (weight, assignment) for idx_t, weight, assignment in combined_entries}
-    base_idx = (0,) * len(axes)
+    base_idx = max(combined_entries, key=lambda row: (row[1], -sum(row[0])))[0]
     picked_indices: list[tuple[int, ...]] = [base_idx]
     seen_indices: set[tuple[int, ...]] = {base_idx}
 
     max_rank = max(len(entries) for _species, entries in axes)
-    for rank in range(1, max_rank):
+    for rank in range(max_rank):
         for axis_k, (_species, entries) in enumerate(axes):
             if len(picked_indices) >= limit:
                 break
             if rank < len(entries):
-                cand_idx = tuple(rank if j == axis_k else 0 for j in range(len(axes)))
+                cand_idx = tuple(
+                    rank if j == axis_k else base_idx[j] for j in range(len(axes))
+                )
                 if cand_idx not in seen_indices and cand_idx in by_idx:
                     picked_indices.append(cand_idx)
                     seen_indices.add(cand_idx)
