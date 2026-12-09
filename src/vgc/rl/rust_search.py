@@ -21,6 +21,7 @@ except ImportError:  # pragma: no cover - optional replica extra
 
 from vgc.action_sanity import CHOICE_ITEMS
 from vgc.actions import locked_move_ids
+from vgc.clock import cancelled as clock_cancelled, time_left as clock_time_left
 from vgc.damage import to_id
 from vgc.data import load_items, load_species
 from vgc.mechanics_state import snapshot_battle
@@ -1166,6 +1167,79 @@ def _choice_str_from_slots(
     return str(choice)
 
 
+_GPU_EVAL_CHUNK_SIZE = 1024
+_SOFT_DEADLINE_RESERVE_S = 2.0
+_PERISH_EXT_RESERVE_S = 2.4
+_PREVIEW_SOFT_RESERVE_S = 3.0
+
+
+class _SearchCancelled(Exception):
+    """Raised internally when the outer clock guard cancels a timed-out search."""
+
+
+def _check_cancelled() -> None:
+    if clock_cancelled():
+        raise _SearchCancelled()
+
+
+def _batched_argmax_actions(
+    policy: RustFactoredPolicy,
+    space: pikapro.ActionSpace,
+    obs_np: np.ndarray,
+    masks_np: np.ndarray,
+    ms_np: np.ndarray,
+    *,
+    chunk_size: int = _GPU_EVAL_CHUNK_SIZE,
+) -> tuple[list[int], list[int]]:
+    """Compute greedy factored ``(a0, a1)`` indices in cancel-checked chunks."""
+    import torch
+
+    n = len(obs_np)
+    if n == 0:
+        return [], []
+    s = policy.slot_size
+    dev = policy.device
+    a0_out: list[int] = []
+    a1_out: list[int] = []
+    with torch.no_grad():
+        for start in range(0, n, chunk_size):
+            _check_cancelled()
+            end = min(start + chunk_size, n)
+            x = torch.from_numpy(np.ascontiguousarray(obs_np[start:end], dtype=np.float32)).to(dev)
+            enc = policy.encode_board(x)
+            m0_t = torch.from_numpy(np.ascontiguousarray(masks_np[start:end, :s], dtype=bool)).to(dev)
+            l0 = policy.slot0_logits(enc).masked_fill(~m0_t, -1e9)
+            a0_t = l0.argmax(dim=-1)
+            a0_chunk = a0_t.cpu().numpy()
+
+            m1_np = space.pair_mask(masks_np[start:end], ms_np[start:end], a0_chunk)
+            m1_t = torch.from_numpy(np.ascontiguousarray(m1_np, dtype=bool)).to(dev)
+            l1 = policy.slot1_logits(enc, a0_t).masked_fill(~m1_t, -1e9)
+            a1_chunk = l1.argmax(dim=-1).cpu().numpy()
+
+            a0_out.extend(int(v) for v in a0_chunk.tolist())
+            a1_out.extend(int(v) for v in a1_chunk.tolist())
+    return a0_out, a1_out
+
+
+def _batched_values_from_obs(
+    policy: RustFactoredPolicy,
+    obs_np: np.ndarray,
+    *,
+    chunk_size: int = _GPU_EVAL_CHUNK_SIZE,
+) -> np.ndarray:
+    """Evaluate board values in cancel-checked chunks."""
+    n = len(obs_np)
+    if n == 0:
+        return np.empty(0, dtype=np.float32)
+    parts: list[np.ndarray] = []
+    for start in range(0, n, chunk_size):
+        _check_cancelled()
+        end = min(start + chunk_size, n)
+        parts.append(policy.values_from_obs(obs_np[start:end]))
+    return parts[0] if len(parts) == 1 else np.concatenate(parts, axis=0)
+
+
 def _batch_resolve_forced_switches(
     clones: list[pikapro.Battle],
     start_turns: list[int],
@@ -1174,17 +1248,14 @@ def _batch_resolve_forced_switches(
     space: pikapro.ActionSpace,
 ) -> None:
     """Resolve all mid-turn forced switches (KOs, Parting Shot, U-turn, etc.) via batched GPU policy."""
-    import torch
-
     if not clones:
         return
     roots: Sequence[RustWorldRoot] = (
         [root] * len(clones) if isinstance(root, RustWorldRoot) else root
     )
-    s = policy.slot_size
-    dev = policy.device
 
     for _ in range(8):
+        _check_cancelled()
         jobs: list[tuple[int, int, dict[int, int]]] = []
         obs_list: list[np.ndarray] = []
         mask_list: list[np.ndarray] = []
@@ -1227,20 +1298,9 @@ def _batch_resolve_forced_switches(
         obs_np = np.stack(obs_list, axis=0)
         masks_np = np.stack(mask_list, axis=0)
         ms_np = np.asarray(ms_list, dtype=np.uint8)
-        with torch.no_grad():
-            x = torch.from_numpy(np.ascontiguousarray(obs_np, dtype=np.float32)).to(dev)
-            enc = policy.encode_board(x)
-            m0_t = torch.from_numpy(np.ascontiguousarray(masks_np[:, :s], dtype=bool)).to(dev)
-            l0 = policy.slot0_logits(enc).masked_fill(~m0_t, -1e9)
-            a0_t = l0.argmax(dim=-1)
-            a0_np = a0_t.cpu().numpy()
+        a0_list, a1_list = _batched_argmax_actions(policy, space, obs_np, masks_np, ms_np)
 
-            m1_np = space.pair_mask(masks_np, ms_np, a0_np)
-            m1_t = torch.from_numpy(np.ascontiguousarray(m1_np, dtype=bool)).to(dev)
-            l1 = policy.slot1_logits(enc, a0_t).masked_fill(~m1_t, -1e9)
-            a1_np = l1.argmax(dim=-1).cpu().numpy()
-
-        for (ci, s_idx, obs_to_req), a0, a1 in zip(jobs, a0_np.tolist(), a1_np.tolist(), strict=True):
+        for (ci, s_idx, obs_to_req), a0, a1 in zip(jobs, a0_list, a1_list, strict=True):
             clone = clones[ci]
             if clone.over or clone.request_kind(s_idx) != "force_switch":
                 continue
@@ -1260,15 +1320,12 @@ def _batch_step_policy_rollout(
     space: pikapro.ActionSpace,
 ) -> None:
     """Advance a batch of non-terminal battles by 1 full turn using batched GPU policy."""
-    import torch
-
     if not clones:
         return
+    _check_cancelled()
     roots: Sequence[RustWorldRoot] = (
         [root] * len(clones) if isinstance(root, RustWorldRoot) else root
     )
-    s = policy.slot_size
-    dev = policy.device
 
     # Collect (clone_idx, side_idx, obs, fmask, min_sw, obs_to_req) for every acting side.
     jobs: list[tuple[int, int, dict[int, int]]] = []
@@ -1296,23 +1353,11 @@ def _batch_step_policy_rollout(
     obs_np = np.stack(obs_list, axis=0)
     masks_np = np.stack(mask_list, axis=0)
     ms_np = np.asarray(ms_list, dtype=np.uint8)
-
-    with torch.no_grad():
-        x = torch.from_numpy(np.ascontiguousarray(obs_np, dtype=np.float32)).to(dev)
-        enc = policy.encode_board(x)
-        m0_t = torch.from_numpy(np.ascontiguousarray(masks_np[:, :s], dtype=bool)).to(dev)
-        l0 = policy.slot0_logits(enc).masked_fill(~m0_t, -1e9)
-        a0_t = l0.argmax(dim=-1)
-        a0_np = a0_t.cpu().numpy()
-
-        m1_np = space.pair_mask(masks_np, ms_np, a0_np)
-        m1_t = torch.from_numpy(np.ascontiguousarray(m1_np, dtype=bool)).to(dev)
-        l1 = policy.slot1_logits(enc, a0_t).masked_fill(~m1_t, -1e9)
-        a1_np = l1.argmax(dim=-1).cpu().numpy()
+    a0_list, a1_list = _batched_argmax_actions(policy, space, obs_np, masks_np, ms_np)
 
     # Group choices per clone and submit 1 full turn.
     per_clone: dict[int, dict[int, str]] = {}
-    for (ci, s_idx, obs_to_req), a0, a1 in zip(jobs, a0_np.tolist(), a1_np.tolist(), strict=True):
+    for (ci, s_idx, obs_to_req), a0, a1 in zip(jobs, a0_list, a1_list, strict=True):
         cstr = _choice_str_from_slots(int(a0), int(a1), space, obs_to_req)
         per_clone.setdefault(ci, {})[s_idx] = cstr
 
@@ -1584,7 +1629,7 @@ def _eval_turn2_minigame(
             eval_keys.append((ci, ai, bi))
 
     if eval_obs:
-        pred = policy.values_from_obs(np.stack(eval_obs, axis=0))
+        pred = _batched_values_from_obs(policy, np.stack(eval_obs, axis=0))
         for (ci, ai, bi), v in zip(eval_keys, pred.tolist(), strict=True):
             vals_by_clone.setdefault(ci, {})[(ai, bi)] = float(v)
 
@@ -1740,6 +1785,17 @@ def search_public_rust(
     )
     if reviving_res is not None:
         return reviving_res
+
+    budget_trimmed = False
+    rem_start = clock_time_left()
+    if rem_start is not None and rem_start <= 5.0:
+        if worlds > 6:
+            worlds = 6
+            budget_trimmed = True
+        if seeds > 2:
+            seeds = 2
+            budget_trimmed = True
+
     config = dataclasses.replace(PolicyConfig(), exact_search_total_hypotheses=worlds)
     space = pikapro.ActionSpace("championsvgc")
     rng = np.random.default_rng(seed)
@@ -1753,11 +1809,14 @@ def search_public_rust(
     if mirror is None:
         mirror = RustExactMirror(packed_team, config)
 
+    world_roots: list[RustWorldRoot] = []
+    our_orders_tuple: tuple[str, ...] = ()
     try:
+        _check_cancelled()
         hypotheses = mirror.hypotheses(battle, memory=memory, worlds=worlds)
-        world_roots: list[RustWorldRoot] = []
         sampled: list[SampledWorld[RustWorldRoot, tuple[RustWorldRoot, int] | None]] = []
         for hyp in hypotheses:
+            _check_cancelled()
             root = mirror.build(battle, hyp, memory=memory)
             world_roots.append(root)
             opp_obs = (
@@ -1928,6 +1987,7 @@ def search_public_rust(
         cached_orders: dict[int, list[str]] = {id(root_obs): list(our_orders_tuple)}
         opp_orders_by_world: list[tuple[str, ...]] = []
         for sw in sampled:
+            _check_cancelled()
             obs_handle = sw.opponent_observation
             if obs_handle is None:
                 opp_orders_by_world.append(("<wait>",))
@@ -1951,6 +2011,7 @@ def search_public_rust(
         all_roots: list[RustWorldRoot] = []
 
         for wi, root in enumerate(world_roots):
+            _check_cancelled()
             our_idx = root.our_side_idx
             opp_idx = root.opp_side_idx
             for i, our_c in enumerate(our_orders_tuple):
@@ -1998,7 +2059,12 @@ def search_public_rust(
 
         # Multi-turn batched GPU rollout across ALL worlds simultaneously.
         for _ in range(rollout_turns):
+            _check_cancelled()
             if not pending_clones:
+                break
+            rem = clock_time_left()
+            if rem is not None and rem <= _SOFT_DEADLINE_RESERVE_S:
+                budget_trimmed = True
                 break
             _batch_step_policy_rollout(pending_clones, pending_roots, policy, space)
             next_meta: list[tuple[int, int, int, bool]] = []
@@ -2039,7 +2105,7 @@ def search_public_rust(
             perish_idx = np.flatnonzero(has_perish_mask).tolist()
 
             if normal_idx:
-                vals = policy.values_from_obs(pending_obs_arr[normal_idx])
+                vals = _batched_values_from_obs(policy, pending_obs_arr[normal_idx])
                 for idx_pos, v in zip(normal_idx, vals.tolist(), strict=True):
                     wi, i, j, is_saved = pending_meta[idx_pos]
                     fv = float(v)
@@ -2052,8 +2118,17 @@ def search_public_rust(
                 ext_clones = [pending_clones[idx_pos] for idx_pos in perish_idx]
                 ext_roots = [pending_roots[idx_pos] for idx_pos in perish_idx]
                 extra_perish_turns = 3 if rollout_turns == 0 else 2
+                rem_perish = clock_time_left()
+                if rem_perish is not None and len(ext_clones) > 2048 and rem_perish <= 4.5:
+                    extra_perish_turns = min(extra_perish_turns, 1)
+                    budget_trimmed = True
                 for _ in range(extra_perish_turns):
+                    _check_cancelled()
                     if not ext_clones:
+                        break
+                    rem_loop = clock_time_left()
+                    if rem_loop is not None and rem_loop <= _PERISH_EXT_RESERVE_S:
+                        budget_trimmed = True
                         break
                     _batch_step_policy_rollout(ext_clones, ext_roots, policy, space)
                     next_ext_meta: list[tuple[int, int, int, bool]] = []
@@ -2080,7 +2155,7 @@ def search_public_rust(
                         root.encode_obs(clone, root.our_side_idx)
                         for clone, root in zip(ext_clones, ext_roots, strict=True)
                     ]
-                    ext_vals = policy.values_from_obs(np.stack(ext_obs, axis=0))
+                    ext_vals = _batched_values_from_obs(policy, np.stack(ext_obs, axis=0))
                     for (wi, i, j, is_saved), v in zip(ext_meta, ext_vals.tolist(), strict=True):
                         fv = float(v)
                         cells_by_world[wi][i][j].append(fv)
@@ -2089,10 +2164,15 @@ def search_public_rust(
 
         # Assemble per-world payoff matrices (with optional Turn-2 Nash refinement & prior bonus).
         precomputed_matrices: dict[int, np.ndarray] = {}
+        rem_t2 = clock_time_left()
+        allow_t2 = rem_t2 is None or rem_t2 > _SOFT_DEADLINE_RESERVE_S
+        if need_t2_check and not allow_t2:
+            budget_trimmed = True
         for wi, root in enumerate(world_roots):
+            _check_cancelled()
             cells = cells_by_world[wi]
             opp_orders = opp_orders_by_world[wi]
-            if need_t2_check and saved_turn1_by_world[wi]:
+            if need_t2_check and allow_t2 and saved_turn1_by_world[wi]:
                 refine_clones: list[pikapro.Battle] = []
                 refine_keys: list[tuple[int, int]] = []
                 for (i, j), c_list in saved_turn1_by_world[wi].items():
@@ -2213,6 +2293,12 @@ def search_public_rust(
         )
         hybrid_audit: dict[str, Any] | None = None
         if hybrid_mcts is not None:
+            rem_hybrid = clock_time_left()
+            if rem_hybrid is not None and rem_hybrid <= _SOFT_DEADLINE_RESERVE_S:
+                budget_trimmed = True
+            else:
+                _check_cancelled()
+        if hybrid_mcts is not None and (clock_time_left() is None or clock_time_left() > _SOFT_DEADLINE_RESERVE_S):
             top_prob = float(max(result.probabilities)) if result.probabilities else 1.0
             action_to_idx = {a: idx for idx, a in enumerate(our_orders_tuple)}
             our_scores = np.zeros(len(our_orders_tuple), dtype=np.float64)
@@ -2371,6 +2457,7 @@ def search_public_rust(
         audit = dict(mirror.last_hypothesis_audit)
         audit["root_slot_moves"] = root_slot_moves
         audit["root_team_species"] = root_team_species
+        audit["budget_trimmed"] = budget_trimmed
         if hybrid_audit is not None:
             audit["search_mode"] = "hybrid"
             audit["hybrid"] = hybrid_audit
@@ -2381,6 +2468,30 @@ def search_public_rust(
         if clamped != result.value:
             result = dataclasses.replace(result, value=clamped)
         return result, audit
+    except _SearchCancelled:
+        if world_roots:
+            root_slot_moves, root_team_species = _extract_rust_request_meta(
+                world_roots[0].battle.request(world_roots[0].our_side_idx)
+            )
+        else:
+            root_slot_moves, root_team_species = _extract_battle_request_meta(battle)
+        acts = tuple(our_orders_tuple) if our_orders_tuple else ("<wait>",)
+        p = 1.0 / float(len(acts))
+        cancelled_result = ReplicaSearchResult(
+            actions=acts,
+            probabilities=tuple(p for _ in acts),
+            value=0.0,
+            opponent_probabilities=((1.0,),),
+            opponent_actions=(("<wait>",),),
+            exploitability=0.0,
+        )
+        cancelled_audit: dict[str, Any] = {
+            "cancelled": True,
+            "budget_trimmed": budget_trimmed,
+            "root_slot_moves": root_slot_moves,
+            "root_team_species": root_team_species,
+        }
+        return cancelled_result, cancelled_audit
     finally:
         vars(battle).update(private)
 
@@ -2709,12 +2820,9 @@ def _batch_step_log_rollout(
     space: pikapro.ActionSpace,
 ) -> None:
     """Advance a batch of `log=True` Rust battles by 1 full turn using fog-safe `encode_rich`."""
-    import torch
-
     if not clones:
         return
-    s = policy.slot_size
-    dev = policy.device
+    _check_cancelled()
 
     jobs: list[tuple[int, int, dict[int, int]]] = []
     obs_list: list[np.ndarray] = []
@@ -2738,21 +2846,10 @@ def _batch_step_log_rollout(
     obs_np = np.stack(obs_list, axis=0)
     masks_np = np.stack(mask_list, axis=0)
     ms_np = np.asarray(ms_list, dtype=np.uint8)
-    with torch.no_grad():
-        x = torch.from_numpy(np.ascontiguousarray(obs_np, dtype=np.float32)).to(dev)
-        enc = policy.encode_board(x)
-        m0_t = torch.from_numpy(np.ascontiguousarray(masks_np[:, :s], dtype=bool)).to(dev)
-        l0 = policy.slot0_logits(enc).masked_fill(~m0_t, -1e9)
-        a0_t = l0.argmax(dim=-1)
-        a0_np = a0_t.cpu().numpy()
-
-        m1_np = space.pair_mask(masks_np, ms_np, a0_np)
-        m1_t = torch.from_numpy(np.ascontiguousarray(m1_np, dtype=bool)).to(dev)
-        l1 = policy.slot1_logits(enc, a0_t).masked_fill(~m1_t, -1e9)
-        a1_np = l1.argmax(dim=-1).cpu().numpy()
+    a0_list, a1_list = _batched_argmax_actions(policy, space, obs_np, masks_np, ms_np)
 
     per_clone: dict[int, dict[int, str]] = {}
-    for (ci, s_idx, obs_to_req), a0, a1 in zip(jobs, a0_np.tolist(), a1_np.tolist(), strict=True):
+    for (ci, s_idx, obs_to_req), a0, a1 in zip(jobs, a0_list, a1_list, strict=True):
         per_clone.setdefault(ci, {})[s_idx] = _choice_str_from_slots(int(a0), int(a1), space, obs_to_req)
 
     stepped: list[pikapro.Battle] = []
@@ -2778,6 +2875,7 @@ def _batch_step_log_rollout(
 
     # Resolve mid-turn forced switches with batched GPU policy (using fog-safe `encode_rich`).
     for _ in range(8):
+        _check_cancelled()
         fs_jobs: list[tuple[int, int, dict[int, int]]] = []
         fs_obs: list[np.ndarray] = []
         fs_masks: list[np.ndarray] = []
@@ -2810,18 +2908,8 @@ def _batch_step_log_rollout(
         obs_np = np.stack(fs_obs, axis=0)
         masks_np = np.stack(fs_masks, axis=0)
         ms_np = np.asarray(fs_ms, dtype=np.uint8)
-        with torch.no_grad():
-            x = torch.from_numpy(np.ascontiguousarray(obs_np, dtype=np.float32)).to(dev)
-            enc = policy.encode_board(x)
-            m0_t = torch.from_numpy(np.ascontiguousarray(masks_np[:, :s], dtype=bool)).to(dev)
-            l0 = policy.slot0_logits(enc).masked_fill(~m0_t, -1e9)
-            a0_t = l0.argmax(dim=-1)
-            a0_np = a0_t.cpu().numpy()
-            m1_np = space.pair_mask(masks_np, ms_np, a0_np)
-            m1_t = torch.from_numpy(np.ascontiguousarray(m1_np, dtype=bool)).to(dev)
-            l1 = policy.slot1_logits(enc, a0_t).masked_fill(~m1_t, -1e9)
-            a1_np = l1.argmax(dim=-1).cpu().numpy()
-        for (ci, s_idx, obs_to_req), a0, a1 in zip(fs_jobs, a0_np.tolist(), a1_np.tolist(), strict=True):
+        a0_list, a1_list = _batched_argmax_actions(policy, space, obs_np, masks_np, ms_np)
+        for (ci, s_idx, obs_to_req), a0, a1 in zip(fs_jobs, a0_list, a1_list, strict=True):
             clone = stepped[ci]
             if clone.over or clone.request_kind(s_idx) != "force_switch":
                 continue
@@ -2916,42 +3004,58 @@ def search_teampreview_rust(
         return f"/team {top_digits}", {"fallback": "no_opp_worlds"}
 
     future_seeds = [tuple(map(int, rng.integers(0, 2**16, size=4))) for _ in range(max(1, seeds))]
+    budget_trimmed = False
+    try:
+        _check_cancelled()
+        clones: list[pikapro.Battle] = []
+        meta: list[tuple[int, int]] = []  # (our_cand_i, opp_world_j)
+        for ci, (_pv_idx, our_order, _prior, _inj) in enumerate(our_cands):
+            _check_cancelled()
+            our_cmd = "team " + "".join(str(k + 1) for k in our_order)
+            for wj, (opp_packed, opp_cmd, _w) in enumerate(opp_worlds):
+                teams = [packed_team, opp_packed] if our_idx == 0 else [opp_packed, packed_team]
+                for fseed in future_seeds:
+                    b = pikapro.Battle("championsvgc", teams, seed=fseed, log=True)
+                    b.submit(our_idx, our_cmd)
+                    b.submit(opp_idx, opp_cmd)
+                    clones.append(b)
+                    meta.append((ci, wj))
 
-    clones: list[pikapro.Battle] = []
-    meta: list[tuple[int, int]] = []  # (our_cand_i, opp_world_j)
-    for ci, (_pv_idx, our_order, _prior, _inj) in enumerate(our_cands):
-        our_cmd = "team " + "".join(str(k + 1) for k in our_order)
-        for wj, (opp_packed, opp_cmd, _w) in enumerate(opp_worlds):
-            teams = [packed_team, opp_packed] if our_idx == 0 else [opp_packed, packed_team]
-            for fseed in future_seeds:
-                b = pikapro.Battle("championsvgc", teams, seed=fseed, log=True)
-                b.submit(our_idx, our_cmd)
-                b.submit(opp_idx, opp_cmd)
-                clones.append(b)
-                meta.append((ci, wj))
+        for _ in range(max(1, rollout_turns)):
+            _check_cancelled()
+            rem = clock_time_left()
+            if rem is not None and rem <= _PREVIEW_SOFT_RESERVE_S:
+                budget_trimmed = True
+                break
+            active = [b for b in clones if not b.over]
+            if not active:
+                break
+            _batch_step_log_rollout(active, our_idx, opp_idx, policy, space)
 
-    for _ in range(max(1, rollout_turns)):
-        active = [b for b in clones if not b.over]
-        if not active:
-            break
-        _batch_step_log_rollout(active, our_idx, opp_idx, policy, space)
+        # Batch-evaluate all leaves using fog-safe `encode_rich(our_idx)`.
+        cell_vals: dict[tuple[int, int], list[float]] = {}
+        eval_obs: list[np.ndarray] = []
+        eval_keys: list[tuple[int, int]] = []
+        for (ci, wj), b in zip(meta, clones, strict=True):
+            if b.over:
+                v = 0.0 if b.winner is None else (1.0 if b.winner == our_idx else -1.0)
+                cell_vals.setdefault((ci, wj), []).append(v)
+            else:
+                eval_obs.append(b.encode_rich(our_idx))
+                eval_keys.append((ci, wj))
 
-    # Batch-evaluate all leaves using fog-safe `encode_rich(our_idx)`.
-    cell_vals: dict[tuple[int, int], list[float]] = {}
-    eval_obs: list[np.ndarray] = []
-    eval_keys: list[tuple[int, int]] = []
-    for (ci, wj), b in zip(meta, clones, strict=True):
-        if b.over:
-            v = 0.0 if b.winner is None else (1.0 if b.winner == our_idx else -1.0)
-            cell_vals.setdefault((ci, wj), []).append(v)
-        else:
-            eval_obs.append(b.encode_rich(our_idx))
-            eval_keys.append((ci, wj))
-
-    if eval_obs:
-        preds = policy.values_from_obs(np.stack(eval_obs, axis=0))
-        for key, v in zip(eval_keys, preds.tolist(), strict=True):
-            cell_vals.setdefault(key, []).append(float(v))
+        if eval_obs:
+            preds = _batched_values_from_obs(policy, np.stack(eval_obs, axis=0))
+            for key, v in zip(eval_keys, preds.tolist(), strict=True):
+                cell_vals.setdefault(key, []).append(float(v))
+    except _SearchCancelled:
+        return f"/team {top_digits}", {
+            "chosen": top_digits,
+            "neural_top1": top_digits,
+            "overturned": False,
+            "cancelled": True,
+            "budget_trimmed": budget_trimmed,
+        }
 
     scored_rows: list[dict[str, Any]] = []
     scored_by_ci: list[float] = []
@@ -3006,6 +3110,7 @@ def search_teampreview_rust(
         "neural_top1": top_digits,
         "overturned": chosen_digits != top_digits,
         "margin_blocked": margin_blocked,
+        "budget_trimmed": budget_trimmed,
         "required_margin": round(req_margin, 4),
         "candidates_tested": len(our_cands),
         "opp_worlds": len(opp_worlds),

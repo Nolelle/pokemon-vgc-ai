@@ -1191,7 +1191,7 @@ def parse_args() -> argparse.Namespace:
         "--replica-seeds",
         type=int,
         default=None,
-        help="RNG rollouts per action pairing (defaults: 8 for rust-search, 2 for replica-search)",
+        help="RNG rollouts per action pairing (defaults: 4 for rust-search, 2 for replica-search)",
     )
     parser.add_argument(
         "--replica-iterations",
@@ -1273,7 +1273,7 @@ def main() -> int:
     is_rust_search = args.policy_mode == "rust-search"
     eff_worlds = args.replica_worlds if args.replica_worlds is not None else (10 if is_rust_search else 4)
     eff_actions = args.replica_actions if args.replica_actions is not None else (8 if is_rust_search else 4)
-    eff_seeds = args.replica_seeds if args.replica_seeds is not None else (8 if is_rust_search else 2)
+    eff_seeds = args.replica_seeds if args.replica_seeds is not None else (4 if is_rust_search else 2)
     eff_iters = args.replica_iterations if args.replica_iterations is not None else (2000 if is_rust_search else 400)
     rust_preview_search = not args.no_rust_preview_search
 

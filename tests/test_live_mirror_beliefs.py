@@ -673,3 +673,99 @@ def test_rank_for_side_preserves_slot1_diversity_under_crowding() -> None:
         assert len(slot1_plans) >= 2
 
     asyncio.run(_run())
+
+
+def test_rust_search_aborts_immediately_when_clock_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
+    import contextvars
+    import threading
+    import time
+
+    pikapro = pytest.importorskip("pikapro")
+    assert pikapro is not None
+    from vgc.clock import bind_cancel
+    from vgc.rl.env import DirectBattle
+    from vgc.rl.rust_policy import RustFactoredPolicy
+    import vgc.rl.rust_search as rs
+    from vgc.rl.replica_engine import ReplicaRustWorker
+
+    team = (REPO_ROOT / "teams/md_ladder_01.packed.txt").read_text().strip()
+    policy = RustFactoredPolicy(width=32, layers=1).eval()
+
+    def _forbid_rollout(*_args, **_kwargs):
+        raise AssertionError("GPU rollout should not execute when clock is already cancelled")
+
+    monkeypatch.setattr(rs, "_batch_step_policy_rollout", _forbid_rollout)
+
+    with ReplicaRustWorker() as worker:
+        live = DirectBattle.start(worker, "cancel-test", team, team, seed=[1, 2, 3, 4])
+        try:
+            live.step({"p1": "team 1234", "p2": "team 1234"})
+            battle = live.battles["p1"]
+            sentinel = object()
+            battle._vgc_direct_root = sentinel
+            mirror = rs.RustExactMirror(team)
+            cancel_event = threading.Event()
+            cancel_event.set()
+
+            def _run():
+                bind_cancel(cancel_event)
+                t0 = time.monotonic()
+                res, audit = rs.search_public_rust(
+                    battle, team, policy, worlds=4, actions=4, seeds=2, iterations=200, mirror=mirror
+                )
+                return res, audit, time.monotonic() - t0
+
+            res, audit, elapsed = contextvars.copy_context().run(_run)
+            assert elapsed < 0.5
+            assert audit.get("cancelled") is True
+            assert len(res.actions) >= 1
+            assert vars(battle).get("_vgc_direct_root") is sentinel
+        finally:
+            live.close()
+
+
+def test_rust_search_trims_optional_rollouts_under_tight_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import contextvars
+    import time
+
+    pikapro = pytest.importorskip("pikapro")
+    assert pikapro is not None
+    from vgc.clock import bind_deadline
+    from vgc.rl.env import DirectBattle
+    from vgc.rl.rust_policy import RustFactoredPolicy
+    import vgc.rl.rust_search as rs
+    from vgc.rl.replica_engine import ReplicaRustWorker
+
+    team = (REPO_ROOT / "teams/md_ladder_01.packed.txt").read_text().strip()
+    policy = RustFactoredPolicy(width=32, layers=1).eval()
+    rollout_calls = 0
+
+    def _count_rollout(*_args, **_kwargs):
+        nonlocal rollout_calls
+        rollout_calls += 1
+
+    monkeypatch.setattr(rs, "_batch_step_policy_rollout", _count_rollout)
+
+    with ReplicaRustWorker() as worker:
+        live = DirectBattle.start(worker, "deadline-trim-test", team, team, seed=[5, 6, 7, 8])
+        try:
+            live.step({"p1": "team 1234", "p2": "team 1234"})
+            battle = live.battles["p1"]
+            mirror = rs.RustExactMirror(team)
+
+            def _run():
+                bind_deadline(time.monotonic() + 1.5)
+                return rs.search_public_rust(
+                    battle, team, policy, worlds=8, actions=4, seeds=4, iterations=400, mirror=mirror
+                )
+
+            res, audit = contextvars.copy_context().run(_run)
+            assert audit.get("budget_trimmed") is True
+            assert audit.get("cancelled") is not True
+            assert rollout_calls == 0
+            assert len(res.actions) >= 1
+            assert sum(res.probabilities) == pytest.approx(1.0, abs=1e-5)
+        finally:
+            live.close()
