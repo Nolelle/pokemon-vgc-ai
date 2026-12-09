@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 from vgc.battle_memory import BattleMemory
@@ -238,6 +239,27 @@ def information_boundary_summary(
     }
 
 
+@lru_cache(maxsize=1)
+def _mega_forme_map() -> dict[tuple[str, str], str]:
+    """Map ``(base_species_id, required_item_id)`` -> Mega forme ID from species data."""
+    mapping: dict[tuple[str, str], str] = {}
+    for forme_id, entry in load_species().items():
+        if not isinstance(entry, dict):
+            continue
+        base = to_id(entry.get("baseSpecies"))
+        req = to_id(entry.get("requiredItem"))
+        forme = str(entry.get("forme") or "")
+        if base and req and forme.startswith("Mega"):
+            mapping[(base, req)] = forme_id
+    return mapping
+
+
+def _mega_forme_for_item(species_id: str, item_id: str | None) -> str | None:
+    if not species_id or not item_id:
+        return None
+    return _mega_forme_map().get((to_id(species_id), to_id(item_id)))
+
+
 def _normalize_hypotheses(
     entries: list[tuple[dict[str, int], str, float]],
 ) -> list[SpreadHypothesis]:
@@ -252,13 +274,17 @@ def _normalize_hypotheses(
 
 
 def _initial_hypotheses(
-    species_id: str, usage: dict[str, list[dict[str, Any]]], *, honest_fallback: bool = True
-) -> list:
+    species_id: str,
+    usage: dict[str, list[dict[str, Any]]],
+    *,
+    honest_fallback: bool = True,
+    limit: int = MAX_SPREAD_HYPOTHESES,
+) -> list[SpreadHypothesis]:
     rows = sorted(
         usage.get(species_id) or [],
         key=lambda entry: float(entry.get("weight", 0.0)),
         reverse=True,
-    )[:MAX_SPREAD_HYPOTHESES]
+    )[:limit]
     if rows:
         entries = [
             (dict(row.get("sp") or {}), str(row.get("nature") or "serious"), float(row.get("weight", 0.0)))
@@ -269,7 +295,7 @@ def _initial_hypotheses(
 
         entries = [
             (dict(sp), nature, weight)
-            for sp, nature, weight in fallback_spread_hypotheses(species_id)
+            for sp, nature, weight in fallback_spread_hypotheses(species_id)[:limit]
         ]
     else:
         from vgc.stats import default_opponent_nature, default_opponent_spread
@@ -285,6 +311,24 @@ def _initial_hypotheses(
             sp, nature, _weight = fallback_spread_hypotheses(species_id)[0]
             entries = [(dict(sp), nature, 1.0)]
     return _normalize_hypotheses(entries)
+
+
+def _spread_candidates_for_species(
+    species_id: str,
+    usage: dict[str, list[dict[str, Any]]],
+    *,
+    resolved_mega: str | None = None,
+    honest_fallback: bool = True,
+    limit: int = MAX_SPREAD_HYPOTHESES,
+) -> list[SpreadHypothesis]:
+    """Select spread hypotheses for a species, switching to Mega-forme spreads when known."""
+    if resolved_mega and (usage.get(resolved_mega) or []):
+        return _initial_hypotheses(
+            resolved_mega, usage, honest_fallback=honest_fallback, limit=limit
+        )
+    return _initial_hypotheses(
+        species_id, usage, honest_fallback=honest_fallback, limit=limit
+    )
 
 
 def _physics_evidence_weight(
@@ -318,8 +362,9 @@ def _physics_evidence_weight(
         else []
     )
     for observation in speed_evidence:
+        eval_species = getattr(observation, "opponent_forme", None) or species_id
         state = PokemonState(
-            species_id=species_id,
+            species_id=eval_species,
             sp_spread=hypothesis.sp,
             nature=hypothesis.nature,
             status=observation.status or status,
@@ -342,8 +387,9 @@ def _physics_evidence_weight(
     for observation in damage_evidence:
         if observation.crit:
             continue
+        eval_species = getattr(observation, "opponent_forme", None) or species_id
         attacker = PokemonState(
-            species_id=species_id,
+            species_id=eval_species,
             sp_spread=hypothesis.sp,
             nature=hypothesis.nature,
             item=item or observation.item,
@@ -375,8 +421,9 @@ def _physics_evidence_weight(
     for observation in defensive_evidence:
         if observation.crit:
             continue
+        eval_species = getattr(observation, "opponent_forme", None) or species_id
         defender = PokemonState(
-            species_id=species_id,
+            species_id=eval_species,
             sp_spread=hypothesis.sp,
             nature=hypothesis.nature,
             boosts=dict(getattr(observation, "boosts", {}) or {}),
@@ -814,24 +861,33 @@ def build_opponent_beliefs(
             )
         known_item = memory.opponent_items.get(species_id)
         known_ability = memory.opponent_abilities.get(species_id)
+        observed_mega = memory.mega_forme(memory.opponent_role, species_id) if memory is not None else None
         status = None
         if pokemon is not None:
             known_item = known_item or normalize_item(getattr(pokemon, "item", None))
-            if not known_item:
-                mega_forme = _mega_forme_id(
-                    to_id(getattr(pokemon, "species", None)),
-                    to_id(getattr(pokemon, "forme_change_ability", None)) or None,
-                )
-                if mega_forme:
-                    known_item = to_id((load_species().get(mega_forme) or {}).get("requiredItem")) or None
+            mega_forme = observed_mega or _mega_forme_id(
+                to_id(getattr(pokemon, "species", None)),
+                to_id(getattr(pokemon, "forme_change_ability", None)) or None,
+            )
+            if mega_forme and not observed_mega:
+                observed_mega = mega_forme
+            if not known_item and mega_forme:
+                known_item = to_id((load_species().get(mega_forme) or {}).get("requiredItem")) or None
             known_ability = known_ability or to_id(getattr(pokemon, "ability", None)) or None
             status = normalize_status(getattr(pokemon, "status", None))
 
+        resolved_mega = observed_mega or _mega_forme_for_item(species_id, known_item)
         prior_entry = (set_priors.get("species") or {}).get(species_id) if set_priors else None
         move_probabilities = _frequency_probabilities(prior_entry, "moves")
         move_probabilities.update({move_id: 1.0 for move_id in revealed_moves})
-        initial_spreads = _initial_hypotheses(
-            species_id, usage, honest_fallback=config.use_fallback_spread_hypotheses
+        moves_db = load_moves()
+        has_live = _has_live_evidence(species_id, memory, revealed_moves, moves_db)
+        initial_spreads = _spread_candidates_for_species(
+            species_id,
+            usage,
+            resolved_mega=resolved_mega,
+            honest_fallback=config.use_fallback_spread_hypotheses,
+            limit=6 if has_live else MAX_SPREAD_HYPOTHESES,
         )
         set_hyps = _set_hypotheses(
             prior_entry,
@@ -844,36 +900,33 @@ def build_opponent_beliefs(
             status=status,
             use_defensive_evidence=config.use_defensive_damage_evidence,
         )
-        moves_db = load_moves()
-        if (
-            known_item is None
-            and set_hyps
-            and _has_live_evidence(species_id, memory, revealed_moves, moves_db)
-        ):
+        if known_item is None and set_hyps and has_live:
+            reweighted_spreads = _normalize_hypotheses(
+                [
+                    (
+                        h.sp,
+                        h.nature,
+                        h.probability
+                        * sum(
+                            sh.probability
+                            * _physics_evidence_weight(
+                                species_id,
+                                h,
+                                memory,
+                                status=status,
+                                item=sh.item,
+                                ability=known_ability or sh.ability,
+                                use_defensive_evidence=config.use_defensive_damage_evidence,
+                            )
+                            for sh in set_hyps
+                        ),
+                    )
+                    for h in initial_spreads
+                ]
+            )
+            top_spreads = sorted(reweighted_spreads, key=lambda h: -h.probability)[:MAX_SPREAD_HYPOTHESES]
             hypotheses = tuple(
-                _normalize_hypotheses(
-                    [
-                        (
-                            h.sp,
-                            h.nature,
-                            h.probability
-                            * sum(
-                                sh.probability
-                                * _physics_evidence_weight(
-                                    species_id,
-                                    h,
-                                    memory,
-                                    status=status,
-                                    item=sh.item,
-                                    ability=known_ability or sh.ability,
-                                    use_defensive_evidence=config.use_defensive_damage_evidence,
-                                )
-                                for sh in set_hyps
-                            ),
-                        )
-                        for h in initial_spreads
-                    ]
-                )
+                _normalize_hypotheses([(h.sp, h.nature, h.probability) for h in top_spreads])
             )
             raw_item_counts = (prior_entry or {}).get("items") or {}
             if raw_item_counts:
@@ -908,7 +961,7 @@ def build_opponent_beliefs(
             else:
                 item_probs = _frequency_probabilities(prior_entry, "items", known=known_item)
         else:
-            hypotheses = _reweight(
+            reweighted_spreads = _reweight(
                 species_id,
                 initial_spreads,
                 memory,
@@ -916,6 +969,10 @@ def build_opponent_beliefs(
                 item=known_item,
                 ability=known_ability,
                 use_defensive_evidence=config.use_defensive_damage_evidence,
+            )
+            top_spreads = sorted(reweighted_spreads, key=lambda h: -h.probability)[:MAX_SPREAD_HYPOTHESES]
+            hypotheses = tuple(
+                _normalize_hypotheses([(h.sp, h.nature, h.probability) for h in top_spreads])
             )
             item_probs = _frequency_probabilities(prior_entry, "items", known=known_item)
         beliefs.append(

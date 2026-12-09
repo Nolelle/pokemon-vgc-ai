@@ -10,7 +10,8 @@ in :class:`vgc.models.PolicyConfig` and position scoring stays in ``vgc.search``
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any, Iterable
 
 from vgc.clock import cancelled
@@ -31,6 +32,7 @@ class SpeedObservation:
     status: str | None = None
     item: str | None = None
     ability: str | None = None
+    opponent_forme: str | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,7 @@ class DefensiveDamageObservation:
     boosts: dict[str, int] = field(default_factory=dict)
     status: str | None = None
     hp_fraction_before: float = 1.0
+    opponent_forme: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,7 @@ class DamageObservation:
     ability: str | None = None
     num_targets: int = 1
     crit: bool = False
+    opponent_forme: str | None = None
 
 
 # Moves that lock their user in for 2-3 turns (`lockedmove`), then confuse it.
@@ -83,6 +87,45 @@ def _side(token: object) -> str | None:
 def _display_name(token: object) -> str:
     text = str(token or "")
     return text.split(":", 1)[-1].strip()
+
+
+_PRIORITY_STATUS_ABILITIES = frozenset({"prankster", "myceliummight"})
+
+
+@lru_cache(maxsize=1)
+def _species_ability_sets() -> dict[str, frozenset[str]]:
+    out: dict[str, frozenset[str]] = {}
+    for sid, entry in load_species().items():
+        if not isinstance(entry, dict):
+            continue
+        abs_set = frozenset(
+            ab for raw in (entry.get("abilities") or {}).values() if (ab := to_id(raw))
+        )
+        out[sid] = abs_set
+    return out
+
+
+def _can_have_dynamic_priority(
+    species_id: str, forme_id: str | None, move_id: str, known_ability: str | None
+) -> bool:
+    """Whether ``species_id`` (or ``forme_id``) can alter ``move_id``'s priority bracket via its ability."""
+    move = load_moves().get(move_id) or {}
+    category = move.get("category")
+    known = to_id(known_ability) if known_ability else None
+    if known:
+        possible: frozenset[str] = frozenset({known})
+    else:
+        ab_map = _species_ability_sets()
+        possible = ab_map.get(forme_id or "") or ab_map.get(species_id) or frozenset()
+    if not possible:
+        return category == "Status"
+    if category == "Status":
+        return bool(possible & _PRIORITY_STATUS_ABILITIES)
+    if to_id(move.get("type")) == "flying" and "galewings" in possible:
+        return True
+    if (move.get("flags") or {}).get("heal") and "triage" in possible:
+        return True
+    return False
 
 
 @dataclass
@@ -105,6 +148,7 @@ class TurnMemory:
     our_screens: frozenset[str] = frozenset()
     opponent_boosts: dict[str, dict[str, int]] = field(default_factory=dict)
     opponent_screens: frozenset[str] = frozenset()
+    our_tailwind: bool = False
 
 
 def _revealed_base_ability(message: list[object]) -> str | None:
@@ -406,8 +450,37 @@ class BattleMemory:
             if kind == "detailschange" and len(message) > 3:
                 mega_role = _side(message[2])
                 forme = to_id(str(message[3]).split(",", 1)[0])
-                if mega_role and "mega" in forme:
-                    self._mega_formes[(mega_role, to_id(_display_name(message[2])))] = forme
+                forme_entry = load_species().get(forme) or {}
+                if mega_role and str(forme_entry.get("forme") or "").startswith("Mega"):
+                    sp_key = self._species_for_ident(message[2])
+                    nick_key = to_id(_display_name(message[2]))
+                    self._mega_formes[(mega_role, sp_key)] = forme
+                    if nick_key:
+                        self._mega_formes[(mega_role, nick_key)] = forme
+                    mega_ab = to_id((forme_entry.get("abilities") or {}).get("0")) or None
+                    if mega_role == self.opponent_role and mega_ab:
+                        self.opponent_abilities[sp_key] = mega_ab
+                    if self.turns and self.turns[-1].turn == self.current_turn:
+                        snapshot = self.turns[-1]
+                        if mega_role == self.opponent_role and mega_ab:
+                            snapshot.opponent_ability[sp_key] = mega_ab
+                        elif mega_role == self.our_role and sp_key in snapshot.our_states:
+                            from vgc.evaluator import field_effective_speed
+
+                            new_state = replace(
+                                snapshot.our_states[sp_key],
+                                species_id=forme,
+                                ability=mega_ab or snapshot.our_states[sp_key].ability,
+                            )
+                            snapshot.our_states[sp_key] = new_state
+                            snapshot.our_effective_speed[sp_key] = field_effective_speed(
+                                new_state,
+                                weather=snapshot.weather[0] if snapshot.weather else None,
+                                tailwind=snapshot.our_tailwind,
+                                terrain=snapshot.terrain,
+                            )
+                    elif mega_role == self.our_role and mega_ab:
+                        self.our_revealed_abilities[sp_key] = mega_ab
             if kind == "faint" and len(message) > 2:
                 faint_role = _side(message[2])
                 if faint_role:
@@ -730,12 +803,28 @@ class BattleMemory:
         if actor_role not in {self.our_role, self.opponent_role}:
             return
         try:
-            from vgc.data import load_moves
-
             move = load_moves().get(move_id) or {}
-            # Status moves can have hidden dynamic priority (for example Prankster), so
-            # they are not safe evidence from the public log alone.
-            if move.get("category") == "Status":
+            if actor in self._transformed_species and move.get("category") == "Status":
+                return
+            snapshot_now = (
+                self.turns[-1]
+                if self.turns and self.turns[-1].turn == self.current_turn
+                else None
+            )
+            actor_forme = self.mega_forme(actor_role, actor)
+            if actor_role == self.opponent_role:
+                known_ab = (
+                    (snapshot_now.opponent_ability.get(actor) if snapshot_now else None)
+                    or self.opponent_abilities.get(actor)
+                )
+            else:
+                st = snapshot_now.our_states.get(actor) if snapshot_now else None
+                known_ab = (
+                    to_id(getattr(st, "ability", None))
+                    if st is not None
+                    else self.our_revealed_abilities.get(actor)
+                )
+            if _can_have_dynamic_priority(actor, actor_forme, move_id, known_ab):
                 return
             priority = int(move.get("priority", 0))
         except (TypeError, ValueError):
@@ -780,6 +869,7 @@ class BattleMemory:
                 status=snapshot.opponent_status.get(opponent_species),
                 item=snapshot.opponent_item.get(opponent_species),
                 ability=snapshot.opponent_ability.get(opponent_species),
+                opponent_forme=self.mega_forme(self.opponent_role, opponent_species),
             )
         )
 
@@ -809,6 +899,7 @@ class BattleMemory:
                     ability=observation.ability,
                     num_targets=num_targets,
                     crit=observation.crit,
+                    opponent_forme=observation.opponent_forme,
                 )
             )
         self._damage_buffer.clear()
@@ -835,6 +926,7 @@ class BattleMemory:
                     boosts=observation.boosts,
                     status=observation.status,
                     hp_fraction_before=observation.hp_fraction_before,
+                    opponent_forme=observation.opponent_forme,
                 )
             )
         self._defensive_buffer.clear()
@@ -911,6 +1003,7 @@ class BattleMemory:
                 item=snapshot.opponent_item.get(attacker_species),
                 ability=snapshot.opponent_ability.get(attacker_species),
                 crit=crit,
+                opponent_forme=self.mega_forme(self.opponent_role, attacker_species),
             )
         )
 
@@ -949,6 +1042,7 @@ class BattleMemory:
                 boosts=dict(snapshot.opponent_boosts.get(target_species) or {}),
                 status=snapshot.opponent_status.get(target_species),
                 hp_fraction_before=old_fraction,
+                opponent_forme=self.mega_forme(self.opponent_role, target_species),
             )
         )
 
@@ -992,6 +1086,7 @@ class BattleMemory:
         weather_id: str | None = None
         terrain_id: str | None = None
         trick_room = False
+        our_tailwind = False
         opponent_tailwind = False
         our_screens: frozenset[str] = frozenset()
         try:
@@ -1071,6 +1166,7 @@ class BattleMemory:
             our_screens=our_screens,
             opponent_boosts=opponent_boosts,
             opponent_screens=opponent_screens,
+            our_tailwind=our_tailwind,
         )
         if self.turns and self.turns[-1].turn == turn:
             previous_choice = self.turns[-1].chosen_order

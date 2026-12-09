@@ -10,6 +10,8 @@ starting a Showdown worker; the end-to-end behaviour is covered by
 from __future__ import annotations
 
 import itertools
+import logging
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -471,3 +473,203 @@ def test_set_hypotheses_keeps_three_distinct_items_without_move_clone_crowding()
     hyps = _set_hypotheses(entry, revealed_moves=set(), known_item=None, known_ability=None)
     assert len(hyps) == 3
     assert {h.item for h in hyps} == {"lifeorb", "dragonfang", "choicespecs"}
+
+
+def test_mega_forme_spreads_and_status_speed_observation() -> None:
+    from vgc.battle_memory import TurnMemory
+    from vgc.damage import PokemonState
+    from vgc.opponent_belief import build_opponent_beliefs
+
+    mem = BattleMemory("mega-status-speed")
+    mem.our_role = "p1"
+    froslass_state = PokemonState(
+        species_id="froslass",
+        sp_spread={"hp": 2, "atk": 0, "def": 0, "spa": 32, "spd": 0, "spe": 32},
+        nature="timid",
+        ability="cursedbody",
+        item="froslassite",
+    )
+    mem.turns.append(
+        TurnMemory(
+            turn=1,
+            our_active=("froslass",),
+            opponent_active=("gengar",),
+            our_hp={"froslass": 100.0},
+            opponent_hp={"gengar": 100.0},
+            weather=(),
+            our_effective_speed={"froslass": 178.0},
+            our_states={"froslass": froslass_state},
+        )
+    )
+    mem.observe_protocol(
+        [
+            ["", "switch", "p1a: Froslass", "Froslass, L50, F", "100/100"],
+            ["", "switch", "p2a: Gengar", "Gengar, L50, M", "100/100"],
+            ["", "turn", "1"],
+            ["", "detailschange", "p1a: Froslass", "Froslass-Mega, L50, F"],
+            ["", "-mega", "p1a: Froslass", "Froslass", "Froslassite"],
+            ["", "detailschange", "p2a: Gengar", "Gengar-Mega, L50, M"],
+            ["", "-mega", "p2a: Gengar", "Gengar", "Gengarite"],
+            # Mega Gengar uses status move Perish Song BEFORE Mega Froslass (189 Spe) moves.
+            ["", "move", "p2a: Gengar", "Perish Song", "p2a: Gengar"],
+            ["", "move", "p1a: Froslass", "Shadow Ball", "p2a: Gengar"],
+            ["", "turn", "2"],
+        ]
+    )
+
+    assert len(mem.speed_observations) == 1
+    obs = mem.speed_observations[0]
+    assert obs.opponent_species == "gengar"
+    assert obs.relation == "at_least"
+    assert obs.threshold == pytest.approx(189.0)
+    assert obs.opponent_forme == "gengarmega"
+
+    battle = _battle_with_preview("gengar")
+    bel = build_opponent_beliefs(battle, mem, PolicyConfig())[0]
+    assert len(bel.hypotheses) <= 3
+    # Must NOT fall back to 0-Spe Quiet pre-Mega Gengar spread.
+    assert bel.hypotheses[0].nature != "quiet"
+    assert bel.hypotheses[0].stats("gengarmega")["spe"] >= 189
+
+
+def test_prankster_status_move_does_not_record_speed_observation() -> None:
+    from vgc.battle_memory import TurnMemory
+    from vgc.damage import PokemonState
+
+    mem = BattleMemory("prankster-skip")
+    mem.our_role = "p1"
+    froslass_state = PokemonState(
+        species_id="froslassmega",
+        sp_spread={"hp": 2, "atk": 0, "def": 0, "spa": 32, "spd": 0, "spe": 32},
+        nature="timid",
+        ability="snowwarning",
+        item="froslassite",
+    )
+    mem.turns.append(
+        TurnMemory(
+            turn=1,
+            our_active=("froslass",),
+            opponent_active=("whimsicott",),
+            our_hp={"froslass": 100.0},
+            opponent_hp={"whimsicott": 100.0},
+            weather=(),
+            our_effective_speed={"froslass": 189.0},
+            our_states={"froslass": froslass_state},
+        )
+    )
+    mem.observe_protocol(
+        [
+            ["", "switch", "p1a: Froslass", "Froslass, L50, F", "100/100"],
+            ["", "switch", "p2a: Whimsicott", "Whimsicott, L50, M", "100/100"],
+            ["", "turn", "1"],
+            ["", "move", "p2a: Whimsicott", "Tailwind", "p2a: Whimsicott"],
+            ["", "move", "p1a: Froslass", "Shadow Ball", "p2a: Whimsicott"],
+            ["", "turn", "2"],
+        ]
+    )
+    assert mem.speed_observations == []
+
+
+def test_hypothesized_choice_item_locks_opponent_in_rust_mirror_and_worlds_sorted() -> None:
+    import vgc.poke_env_compat  # noqa: F401
+    from vgc.rl.rust_search import RustExactMirror
+
+    from poke_env.battle.double_battle import DoubleBattle
+    from poke_env.battle.pokemon import Pokemon
+    from poke_env.teambuilder.teambuilder import Teambuilder
+
+    packed = (Path(__file__).resolve().parents[1] / "teams/md_ladder_01.packed.txt").read_text().strip()
+    battle = DoubleBattle("tag", "laplacestheorems", logging.getLogger("test"), gen=9)
+    battle._player_role = "p1"
+    for idx, entry in enumerate(Teambuilder.parse_packed_team(packed)):
+        sp_name = entry.species or entry.nickname
+        mon = Pokemon(gen=9, details=f"{sp_name}, L50")
+        mon._active = idx < 2
+        battle._team[f"p1a: {idx}"] = mon
+    basc = Pokemon(gen=9, details="Basculegion, L50, M")
+    basc._active = True
+    basc.moved("wavecrash")
+    battle._opponent_team["p2a: Basculegion"] = basc
+    battle._opponent_active_pokemon = [basc, None]
+    battle._active_pokemon = list(battle._team.values())[:2]
+    battle._teampreview_opponent_team = [
+        basc,
+        *[Pokemon(gen=9, details=f"{sp}, L50") for sp in ("Froslass", "Heatran", "Rillaboom", "Staraptor", "Kingambit")],
+    ]
+    battle._turn = 2
+    battle._last_request = {
+        "active": [
+            {"moves": [{"move": "Blizzard", "id": "blizzard", "pp": 8, "maxpp": 8, "target": "allAdjacentFoes"}]},
+            {"moves": [{"move": "Shadow Ball", "id": "shadowball", "pp": 16, "maxpp": 16, "target": "normal"}]},
+        ],
+        "side": {"pokemon": [{"ident": f"p1a: {i}", "details": e.species or e.nickname, "condition": "100/100", "active": i < 2, "moves": e.moves} for i, e in enumerate(Teambuilder.parse_packed_team(packed))]},
+    }
+
+    mem = BattleMemory("choice-lock-hyp")
+    mem.our_role = "p1"
+    mem.observe_protocol(
+        [
+            ["", "switch", "p2a: Basculegion", "Basculegion, L50, M", "100/100"],
+            ["", "turn", "1"],
+            ["", "move", "p2a: Basculegion", "Wave Crash", "p1a: Froslass"],
+            ["", "turn", "2"],
+        ]
+    )
+    # Build two worlds: one Choice Scarf, one Focus Sash (non-Choice).
+    spread = ({"hp": 2, "atk": 32, "def": 0, "spa": 0, "spd": 0, "spe": 32}, "adamant")
+    hyp_scarf = MirrorHypothesis(
+        weight=0.7,
+        spreads={"basculegion": spread},
+        sets={"basculegion": {"item": "choicescarf", "ability": "adaptability", "moves": ["wavecrash", "lastrespects", "aquajet", "flipturn"]}},
+        brought=("basculegion",),
+    )
+    hyp_sash = MirrorHypothesis(
+        weight=0.3,
+        spreads={"basculegion": spread},
+        sets={"basculegion": {"item": "focussash", "ability": "adaptability", "moves": ["wavecrash", "lastrespects", "aquajet", "protect"]}},
+        brought=("basculegion",),
+    )
+    mirror = RustExactMirror(packed, PolicyConfig(exact_search_total_hypotheses=4))
+    hyps = mirror.hypotheses(battle, memory=mem, worlds=4)
+    assert hyps == sorted(hyps, key=lambda h: float(h.weight), reverse=True)
+
+    root_scarf = mirror.build(battle, hyp_scarf, memory=mem)
+    root_sash = mirror.build(battle, hyp_sash, memory=mem)
+    scarf_moves = {str(c).split(",")[0].strip() for c in root_scarf.battle.legal_choices(root_scarf.opp_side_idx)}
+    sash_moves = {str(c).split(",")[0].strip() for c in root_sash.battle.legal_choices(root_sash.opp_side_idx)}
+    scarf_move_slots = {m.split()[1] for m in scarf_moves if m.startswith("move ")}
+    sash_move_slots = {m.split()[1] for m in sash_moves if m.startswith("move ")}
+    # Choice Scarf locks Basculegion into the single move it just used; Sash keeps all 4 unlocked.
+    assert len(scarf_move_slots) == 1
+    assert len(sash_move_slots) >= 3
+
+
+def test_rank_for_side_preserves_slot1_diversity_under_crowding() -> None:
+    import asyncio
+    import json
+    from vgc.battle_state_replay import _feed_messages, _replay_player, messages_through_decision_cutoff
+    from vgc.rl.rust_policy import load_rust_policy
+    from vgc.rl.rust_search import search_public_rust
+
+    ckpt = Path(__file__).resolve().parents[1] / "runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt"
+    replay = Path(__file__).resolve().parents[1] / "runs/ladder.jsonl"
+    if not ckpt.exists() or not replay.exists():
+        pytest.skip("checkpoint or ladder replay unavailable")
+    rows = [json.loads(ln) for ln in replay.read_text().splitlines() if ln.strip()]
+    g19 = next((r for r in rows if r.get("session_id") == "20261209T060948Z" and str(r.get("battle_tag", "")).endswith("2726473604")), None)
+    if g19 is None or not Path(g19["state_replay_path"]).exists():
+        pytest.skip("G19 state_replay unavailable")
+    bundle = json.loads(Path(g19["state_replay_path"]).read_text())
+    di = next(i for i, d in enumerate(bundle["decisions"]) if d["phase"] == "move" and d["turn"] == 5)
+
+    async def _run():
+        player, tag = _replay_player(bundle)
+        battle = await _feed_messages(player, tag, messages_through_decision_cutoff(bundle, di))
+        policy = load_rust_policy(ckpt)
+        res, _ = search_public_rust(
+            battle, bundle["own_packed_team"], policy, worlds=4, actions=8, seeds=2, iterations=400, seed=1, memory=player._memory_for(battle)
+        )
+        slot1_plans = {a.split(",")[1].strip() for a in res.actions if "," in a}
+        assert len(slot1_plans) >= 2
+
+    asyncio.run(_run())

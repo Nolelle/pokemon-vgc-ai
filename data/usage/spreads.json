@@ -1910,7 +1910,7 @@
         "spd": 2,
         "spe": 0
       },
-      "weight": 0.804924
+      "weight": 0.913698
     },
     {
       "nature": "modest",
@@ -1922,7 +1922,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.160985
+      "weight": 0.052211
     },
     {
       "nature": "calm",
@@ -2784,7 +2784,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.55
+      "weight": 0.926431
     },
     {
       "nature": "modest",
@@ -2796,7 +2796,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.35
+      "weight": 0.057221
     },
     {
       "nature": "calm",
@@ -2808,7 +2808,7 @@
         "spd": 18,
         "spe": 0
       },
-      "weight": 0.1
+      "weight": 0.016349
     }
   ],
   "decidueye": [
@@ -3088,7 +3088,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.7
+      "weight": 0.666667
     },
     {
       "nature": "impish",
@@ -3100,7 +3100,7 @@
         "spd": 16,
         "spe": 0
       },
-      "weight": 0.2
+      "weight": 0.25
     },
     {
       "nature": "jolly",
@@ -3112,7 +3112,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.1
+      "weight": 0.083333
     }
   ],
   "dragalge": [
@@ -4333,18 +4333,6 @@
   ],
   "froslass": [
     {
-      "nature": "modest",
-      "sp": {
-        "atk": 0,
-        "def": 0,
-        "hp": 2,
-        "spa": 32,
-        "spd": 0,
-        "spe": 32
-      },
-      "weight": 0.862333
-    },
-    {
       "nature": "timid",
       "sp": {
         "atk": 0,
@@ -4354,7 +4342,19 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.120326
+      "weight": 0.743105
+    },
+    {
+      "nature": "modest",
+      "sp": {
+        "atk": 0,
+        "def": 0,
+        "hp": 2,
+        "spa": 32,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.239554
     },
     {
       "nature": "calm",
@@ -5976,7 +5976,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.972603
+      "weight": 0.982979
     },
     {
       "nature": "timid",
@@ -5988,7 +5988,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.013699
+      "weight": 0.008511
     },
     {
       "nature": "quiet",
@@ -6000,7 +6000,7 @@
         "spd": 2,
         "spe": 0
       },
-      "weight": 0.013699
+      "weight": 0.008511
     }
   ],
   "heliolisk": [
@@ -6651,18 +6651,6 @@
   ],
   "kecleon": [
     {
-      "nature": "adamant",
-      "sp": {
-        "atk": 32,
-        "def": 0,
-        "hp": 32,
-        "spa": 0,
-        "spd": 0,
-        "spe": 2
-      },
-      "weight": 0.5
-    },
-    {
       "nature": "brave",
       "sp": {
         "atk": 32,
@@ -6672,7 +6660,19 @@
         "spd": 0,
         "spe": 0
       },
-      "weight": 0.3
+      "weight": 0.890052
+    },
+    {
+      "nature": "adamant",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 32,
+        "spa": 0,
+        "spd": 0,
+        "spe": 2
+      },
+      "weight": 0.078534
     },
     {
       "nature": "impish",
@@ -6684,7 +6684,7 @@
         "spd": 16,
         "spe": 0
       },
-      "weight": 0.2
+      "weight": 0.031414
     }
   ],
   "kingambit": [
@@ -6879,18 +6879,6 @@
   ],
   "latias": [
     {
-      "nature": "calm",
-      "sp": {
-        "atk": 0,
-        "def": 16,
-        "hp": 32,
-        "spa": 0,
-        "spd": 18,
-        "spe": 0
-      },
-      "weight": 0.5
-    },
-    {
       "nature": "timid",
       "sp": {
         "atk": 0,
@@ -6900,7 +6888,19 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.4
+      "weight": 0.5
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.416667
     },
     {
       "nature": "bold",
@@ -6912,7 +6912,7 @@
         "spd": 16,
         "spe": 0
       },
-      "weight": 0.1
+      "weight": 0.083333
     }
   ],
   "latios": [
@@ -7040,19 +7040,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.755839
-    },
-    {
-      "nature": "jolly",
-      "sp": {
-        "atk": 32,
-        "def": 1,
-        "hp": 1,
-        "spa": 0,
-        "spd": 0,
-        "spe": 32
-      },
-      "weight": 0.164115
+      "weight": 0.926431
     },
     {
       "nature": "adamant",
@@ -7064,7 +7052,19 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.080046
+      "weight": 0.057221
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.016349
     }
   ],
   "lopunnymega": [
@@ -7677,6 +7677,18 @@
   ],
   "mausholdfour": [
     {
+      "nature": "bold",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.862944
+    },
+    {
       "nature": "jolly",
       "sp": {
         "atk": 32,
@@ -7686,7 +7698,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.55
+      "weight": 0.083756
     },
     {
       "nature": "adamant",
@@ -7698,19 +7710,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.35
-    },
-    {
-      "nature": "careful",
-      "sp": {
-        "atk": 0,
-        "def": 16,
-        "hp": 32,
-        "spa": 0,
-        "spd": 18,
-        "spe": 0
-      },
-      "weight": 0.1
+      "weight": 0.053299
     }
   ],
   "mawile": [
@@ -9396,31 +9396,31 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.637918
+      "weight": 0.926431
     },
     {
-      "nature": "timid",
-      "sp": {
-        "atk": 0,
-        "def": 1,
-        "hp": 4,
-        "spa": 32,
-        "spd": 2,
-        "spe": 27
-      },
-      "weight": 0.310022
-    },
-    {
-      "nature": "timid",
+      "nature": "modest",
       "sp": {
         "atk": 0,
         "def": 0,
-        "hp": 1,
+        "hp": 2,
         "spa": 32,
-        "spd": 1,
+        "spd": 0,
         "spe": 32
       },
-      "weight": 0.05206
+      "weight": 0.057221
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.016349
     }
   ],
   "pyroarmega": [
@@ -9738,7 +9738,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.5
+      "weight": 0.918919
     },
     {
       "nature": "quiet",
@@ -9750,7 +9750,7 @@
         "spd": 2,
         "spe": 0
       },
-      "weight": 0.3
+      "weight": 0.048649
     },
     {
       "nature": "calm",
@@ -9762,7 +9762,7 @@
         "spd": 18,
         "spe": 0
       },
-      "weight": 0.2
+      "weight": 0.032432
     }
   ],
   "regidrago": [
@@ -9776,7 +9776,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.523256
+      "weight": 0.538462
     },
     {
       "nature": "modest",
@@ -9788,7 +9788,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.47093
+      "weight": 0.45749
     },
     {
       "nature": "quiet",
@@ -9800,10 +9800,22 @@
         "spd": 2,
         "spe": 0
       },
-      "weight": 0.005814
+      "weight": 0.004049
     }
   ],
   "regieleki": [
+    {
+      "nature": "naughty",
+      "sp": {
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
+        "spa": 0,
+        "spd": 0,
+        "spe": 32
+      },
+      "weight": 0.686411
+    },
     {
       "nature": "timid",
       "sp": {
@@ -9814,7 +9826,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.727896
+      "weight": 0.271777
     },
     {
       "nature": "modest",
@@ -9826,19 +9838,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.254763
-    },
-    {
-      "nature": "calm",
-      "sp": {
-        "atk": 0,
-        "def": 16,
-        "hp": 32,
-        "spa": 0,
-        "spd": 18,
-        "spe": 0
-      },
-      "weight": 0.017341
+      "weight": 0.041812
     }
   ],
   "regigigas": [
@@ -9852,7 +9852,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.655106
+      "weight": 0.786127
     },
     {
       "nature": "adamant",
@@ -9864,7 +9864,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.327553
+      "weight": 0.196532
     },
     {
       "nature": "careful",
@@ -9881,6 +9881,18 @@
   ],
   "regirock": [
     {
+      "nature": "impish",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.876289
+    },
+    {
       "nature": "adamant",
       "sp": {
         "atk": 32,
@@ -9890,7 +9902,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.5
+      "weight": 0.07732
     },
     {
       "nature": "brave",
@@ -9902,19 +9914,7 @@
         "spd": 0,
         "spe": 0
       },
-      "weight": 0.3
-    },
-    {
-      "nature": "impish",
-      "sp": {
-        "atk": 0,
-        "def": 18,
-        "hp": 32,
-        "spa": 0,
-        "spd": 16,
-        "spe": 0
-      },
-      "weight": 0.2
+      "weight": 0.046392
     }
   ],
   "registeel": [
@@ -9928,7 +9928,19 @@
         "spd": 16,
         "spe": 0
       },
-      "weight": 0.973684
+      "weight": 0.949367
+    },
+    {
+      "nature": "careful",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.037975
     },
     {
       "nature": "bold",
@@ -9940,19 +9952,7 @@
         "spd": 16,
         "spe": 0
       },
-      "weight": 0.013158
-    },
-    {
-      "nature": "relaxed",
-      "sp": {
-        "atk": 0,
-        "def": 18,
-        "hp": 32,
-        "spa": 0,
-        "spd": 16,
-        "spe": 0
-      },
-      "weight": 0.013158
+      "weight": 0.012658
     }
   ],
   "reuniclus": [
@@ -10683,24 +10683,12 @@
       "sp": {
         "atk": 0,
         "def": 0,
-        "hp": 12,
-        "spa": 31,
-        "spd": 0,
-        "spe": 23
-      },
-      "weight": 0.450877
-    },
-    {
-      "nature": "timid",
-      "sp": {
-        "atk": 0,
-        "def": 0,
         "hp": 2,
         "spa": 32,
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.347251
+      "weight": 0.926431
     },
     {
       "nature": "modest",
@@ -10712,7 +10700,19 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.201871
+      "weight": 0.057221
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.016349
     }
   ],
   "sceptilemega": [
@@ -11325,6 +11325,18 @@
   ],
   "sinistchamasterpiece": [
     {
+      "nature": "bold",
+      "sp": {
+        "atk": 0,
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
+      },
+      "weight": 0.869565
+    },
+    {
       "nature": "modest",
       "sp": {
         "atk": 0,
@@ -11334,7 +11346,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.5
+      "weight": 0.076726
     },
     {
       "nature": "timid",
@@ -11346,19 +11358,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.35
-    },
-    {
-      "nature": "calm",
-      "sp": {
-        "atk": 0,
-        "def": 16,
-        "hp": 32,
-        "spa": 0,
-        "spd": 18,
-        "spe": 0
-      },
-      "weight": 0.15
+      "weight": 0.053708
     }
   ],
   "sirfetchd": [
@@ -12512,19 +12512,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.8
-    },
-    {
-      "nature": "calm",
-      "sp": {
-        "atk": 0,
-        "def": 16,
-        "hp": 32,
-        "spa": 0,
-        "spd": 18,
-        "spe": 0
-      },
-      "weight": 0.1
+      "weight": 0.666667
     },
     {
       "nature": "modest",
@@ -12536,7 +12524,19 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.1
+      "weight": 0.25
+    },
+    {
+      "nature": "calm",
+      "sp": {
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
+        "spa": 0,
+        "spd": 18,
+        "spe": 0
+      },
+      "weight": 0.083333
     }
   ],
   "tatsugiridroopy": [

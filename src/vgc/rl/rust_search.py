@@ -19,6 +19,7 @@ try:
 except ImportError:  # pragma: no cover - optional replica extra
     pikapro = None  # type: ignore[assignment]
 
+from vgc.action_sanity import CHOICE_ITEMS
 from vgc.actions import locked_move_ids
 from vgc.damage import to_id
 from vgc.data import load_items, load_species
@@ -138,10 +139,11 @@ def _remaining_volatile(eff: dict[str, Any] | None, default_duration: int) -> in
 def _is_choice_item(item_id: str | None) -> bool:
     if not item_id:
         return False
-    entry = load_items().get(item_id)
-    if entry is not None:
-        return bool(entry.get("isChoice"))
-    return item_id in ("choicescarf", "choiceband", "choicespecs")
+    norm = to_id(item_id)
+    if norm in CHOICE_ITEMS:
+        return True
+    entry = load_items().get(norm)
+    return bool(entry and entry.get("isChoice"))
 
 
 def _side_patch_from_snapshot(
@@ -152,6 +154,7 @@ def _side_patch_from_snapshot(
     hidden_timers: dict[str, Any],
     disabled_by_species: dict[str, dict[str, str]] | None = None,
     own_locked_by_species: dict[str, str] | None = None,
+    hypothesis_sets: dict[str, dict[str, Any]] | None = None,
     memory: Any = None,
     role: str | None = None,
     keep_hidden_items: bool = False,
@@ -318,12 +321,28 @@ def _side_patch_from_snapshot(
         if disabled_moves:
             entry["disabled_moves"] = disabled_moves
 
-        # Choice lock (revealed Choice item + acted + last_move, or own request hard-lock)
+        # Choice lock (revealed or hypothesized Choice item + acted + last_move, or own hard-lock).
+        # Note: never write hypothesized items into `entry["item"]` when `keep_hidden_items=True`
+        # so public observation features stay fog-safe.
+        lock_item = effective_item
+        hyp_moves: set[str] | None = None
+        if not is_own and effective_item is None and item_state not in ("none", "consumed"):
+            hyp_set = (hypothesis_sets or {}).get(sp_id) or (hypothesis_sets or {}).get(base_id) or {}
+            hyp_item = normalize_item(hyp_set.get("item"))
+            if hyp_item:
+                lock_item = hyp_item
+                hyp_moves = {to_id(mv) for mv in (hyp_set.get("moves") or ()) if to_id(mv)}
         req_lock = (own_locked_by_species or {}).get(sp_id) or (own_locked_by_species or {}).get(base_id)
-        if _is_choice_item(effective_item) and (acted or req_lock):
+        if _is_choice_item(lock_item) and (acted or req_lock):
             lock_mv = req_lock or last_move
             if lock_mv and lock_mv != "struggle":
-                entry["choice_lock"] = lock_mv
+                known_mvs = {
+                    to_id(mv.get("id"))
+                    for mv in (m.get("moves") or ())
+                    if isinstance(mv, dict) and mv.get("id")
+                }
+                if is_own or hyp_moves is None or lock_mv in hyp_moves or lock_mv in known_mvs:
+                    entry["choice_lock"] = lock_mv
 
         # Encore (move + remaining turns)
         if "encore" in effects:
@@ -549,6 +568,7 @@ def _build_rust_patch_dict(
         current_turn=turn,
         hidden_timers=hidden_opp,
         disabled_by_species=disabled_map.get("opponent"),
+        hypothesis_sets=getattr(hypothesis, "sets", None),
         memory=mem,
         role=opp_role,
         keep_hidden_items=True,
@@ -825,6 +845,7 @@ class RustExactMirror:
             exact_search_bring_hypotheses=bring_cap,
         )
         hyps, audit, _ = compute_mirror_hypotheses(battle, cfg, memory=memory)
+        hyps = sorted(hyps, key=lambda h: float(getattr(h, "weight", 0.0)), reverse=True)
         self.last_hypothesis_audit = dict(audit)
         return hyps
 
@@ -1748,13 +1769,23 @@ def search_public_rust(
 
         scored_priors: dict[int, dict[str, float]] = {}
 
-        def _slot0_plan_key(choice_str: str) -> str:
-            head = choice_str.split(",", 1)[0].strip()
+        def _slot_plan_key(part: str) -> str:
+            head = part.strip()
+            if not head or head == "pass":
+                return ""
             toks = head.split()
             if len(toks) >= 2 and toks[0] == "move":
                 mega = " mega" if "mega" in toks[2:] else ""
                 return f"move {toks[1]}{mega}"
             return head
+
+        def _slot0_plan_key(choice_str: str) -> str:
+            return _slot_plan_key(choice_str.split(",", 1)[0])
+
+        def _slot1_plan_key(choice_str: str) -> str:
+            if "," not in choice_str:
+                return ""
+            return _slot_plan_key(choice_str.split(",", 1)[1])
 
         def _rank_for_side(root: RustWorldRoot, side_idx: int) -> tuple[list[str], dict[str, float]]:
             if root.battle.request_kind(side_idx) == "wait":
@@ -1764,26 +1795,94 @@ def search_public_rust(
                 root.battle, side_idx, space, obs
             )
             is_our_root = side_idx == root.our_side_idx
-            fetch_limit = max(actions, 16) if is_our_root else actions
+            fetch_limit = max(actions * 3, 24) if is_our_root else actions
             pairs, probs, _ = policy.top_joint_actions(obs, fmask, min_sw, space, limit=fetch_limit)
             legal_strs = {str(c) for c in root.battle.legal_choices(side_idx)}
+            legal_pairs: list[tuple[str, float]] = []
+            seen_legal: set[str] = set()
+            for (a0, a1), prob in zip(pairs, probs, strict=True):
+                cstr = _choice_str_from_slots(a0, a1, space, obs_to_req)
+                if cstr in legal_strs and cstr not in seen_legal:
+                    legal_pairs.append((cstr, float(prob)))
+                    seen_legal.add(cstr)
+
             ranked: list[str] = []
             prior_map: dict[str, float] = {}
             seen_slot0: set[str] = set()
-            for (a0, a1), prob in zip(pairs, probs, strict=True):
+            seen_slot1: set[str] = set()
+            for cstr, prob_f in legal_pairs:
                 if len(ranked) >= actions:
                     break
-                cstr = _choice_str_from_slots(a0, a1, space, obs_to_req)
-                if cstr in legal_strs and cstr not in prior_map:
-                    s0_key = _slot0_plan_key(cstr)
-                    # Prune ultra-low-probability tail moves for our side (keep top 2, plus
-                    # up to 3 distinct Slot-0 move/switch plans so forced-bad priors are tested).
-                    if is_our_root and min_prior_prob > 0.0 and len(ranked) >= 2 and float(prob) < min_prior_prob:
-                        if not (s0_key not in seen_slot0 and len(seen_slot0) < 3 and float(prob) >= 1e-4):
-                            continue
-                    ranked.append(cstr)
-                    prior_map[cstr] = float(prob)
+                s0_key = _slot0_plan_key(cstr)
+                s1_key = _slot1_plan_key(cstr)
+                # Prune ultra-low-probability tail moves for our side (keep top 2, plus
+                # up to 3 distinct Slot-0 or Slot-1 plans so forced-bad priors are tested).
+                if is_our_root and min_prior_prob > 0.0 and len(ranked) >= 2 and prob_f < min_prior_prob:
+                    s0_new = bool(s0_key) and s0_key not in seen_slot0 and len(seen_slot0) < 3
+                    s1_new = bool(s1_key) and s1_key not in seen_slot1 and len(seen_slot1) < 3
+                    if not ((s0_new or s1_new) and prob_f >= 1e-4):
+                        continue
+                ranked.append(cstr)
+                prior_map[cstr] = prob_f
+                if s0_key:
                     seen_slot0.add(s0_key)
+                if s1_key:
+                    seen_slot1.add(s1_key)
+
+            # Anti-crowding reserve: never starve Slot-1 (or Slot-0) down to 1 action when
+            # a plausible >=1e-4 alternative exists in the fetched pairs.
+            if is_our_root and len(ranked) >= 3:
+                protected_indices = {0}
+                if len(seen_slot1) == 1:
+                    alt1 = next(
+                        (
+                            (cstr, p)
+                            for cstr, p in legal_pairs
+                            if cstr not in prior_map
+                            and p >= 1e-4
+                            and (k1 := _slot1_plan_key(cstr))
+                            and k1 not in seen_slot1
+                        ),
+                        None,
+                    )
+                    rep_idx = next(
+                        (i for i in range(len(ranked) - 1, 0, -1) if i not in protected_indices),
+                        None,
+                    )
+                    if alt1 is not None and rep_idx is not None:
+                        cstr, p = alt1
+                        del prior_map[ranked[rep_idx]]
+                        ranked[rep_idx] = cstr
+                        prior_map[cstr] = p
+                        protected_indices.add(rep_idx)
+                        seen_slot1.add(_slot1_plan_key(cstr))
+                        if s0k := _slot0_plan_key(cstr):
+                            seen_slot0.add(s0k)
+                if len(seen_slot0) == 1:
+                    alt0 = next(
+                        (
+                            (cstr, p)
+                            for cstr, p in legal_pairs
+                            if cstr not in prior_map
+                            and p >= 1e-4
+                            and (k0 := _slot0_plan_key(cstr))
+                            and k0 not in seen_slot0
+                        ),
+                        None,
+                    )
+                    rep_idx = next(
+                        (i for i in range(len(ranked) - 1, 0, -1) if i not in protected_indices),
+                        None,
+                    )
+                    if alt0 is not None and rep_idx is not None:
+                        cstr, p = alt0
+                        del prior_map[ranked[rep_idx]]
+                        ranked[rep_idx] = cstr
+                        prior_map[cstr] = p
+                        seen_slot0.add(_slot0_plan_key(cstr))
+                        if s1k := _slot1_plan_key(cstr):
+                            seen_slot1.add(s1k)
+
             if not ranked:
                 fallback = [str(c) for c in root.battle.legal_choices(side_idx)[:actions]]
                 if not fallback:
