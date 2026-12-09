@@ -1391,15 +1391,14 @@ def select_search_action_index(
     result: ReplicaSearchResult[Any],
     rng: np.random.Generator,
     *,
-    min_mix_prob: float = 0.10,
-    deterministic_threshold: float = 0.85,
+    min_mix_prob: float = 0.25,
+    deterministic_threshold: float = 0.60,
 ) -> int:
     """Choose a root action index from regret-matching probabilities without tail noise.
 
-    Regret matching over finite iterations can leave 2-6% residual probability on a
-    strictly dominated move. Pruning sub-`min_mix_prob` tails and taking the argmax when
-    one line dominates (`>= deterministic_threshold`) preserves genuine mixed bluffs while
-    eliminating random tail blunders.
+    In Bo1 VGC play we only mix when two lines are genuinely close (`>= 25%` each and top
+    `< 60%`). Pruning sub-`min_mix_prob` tails and taking the argmax whenever one line
+    reaches `deterministic_threshold` eliminates self-inflicted Turn-1 blunders.
     """
     probs = np.asarray(result.probabilities, dtype=np.float64)
     if len(probs) <= 1:
@@ -1854,7 +1853,7 @@ def search_public_rust(
                 root.battle, side_idx, space, obs
             )
             is_our_root = side_idx == root.our_side_idx
-            fetch_limit = max(actions * 3, 24) if is_our_root else actions
+            fetch_limit = max(actions * 3, 24)
             pairs, probs, _ = policy.top_joint_actions(obs, fmask, min_sw, space, limit=fetch_limit)
             legal_strs = {str(c) for c in root.battle.legal_choices(side_idx)}
             legal_pairs: list[tuple[str, float]] = []
@@ -1888,57 +1887,46 @@ def search_public_rust(
                 if s1_key:
                     seen_slot1.add(s1_key)
 
-            # Anti-crowding reserve: never starve Slot-1 (or Slot-0) down to 1 action when
-            # a plausible >=1e-4 alternative exists in the fetched pairs.
-            if is_our_root and len(ranked) >= 3:
+            # Anti-crowding reserve: never starve Slot-1 (or Slot-0) down to 1 action (or
+            # fewer than `target_div` counter-plans on the opponent side) when plausible
+            # alternatives exist in the fetched pairs.
+            if len(ranked) >= 3:
+                min_div_prob = 1e-4 if is_our_root else 1e-5
+                target_div = 2 if is_our_root else (3 if len(ranked) >= 5 else 2)
                 protected_indices = {0}
-                if len(seen_slot1) == 1:
-                    alt1 = next(
-                        (
-                            (cstr, p)
-                            for cstr, p in legal_pairs
-                            if cstr not in prior_map
-                            and p >= 1e-4
-                            and (k1 := _slot1_plan_key(cstr))
-                            and k1 not in seen_slot1
-                        ),
-                        None,
-                    )
-                    rep_idx = next(
-                        (i for i in range(len(ranked) - 1, 0, -1) if i not in protected_indices),
-                        None,
-                    )
-                    if alt1 is not None and rep_idx is not None:
-                        cstr, p = alt1
+                for slot_key_fn, seen_set in (
+                    (_slot1_plan_key, seen_slot1),
+                    (_slot0_plan_key, seen_slot0),
+                ):
+                    while len(seen_set) < target_div:
+                        alt = next(
+                            (
+                                (cstr, p)
+                                for cstr, p in legal_pairs
+                                if cstr not in prior_map
+                                and p >= min_div_prob
+                                and (k := slot_key_fn(cstr))
+                                and k not in seen_set
+                            ),
+                            None,
+                        )
+                        rep_idx = next(
+                            (
+                                i
+                                for i in range(len(ranked) - 1, 0, -1)
+                                if i not in protected_indices
+                            ),
+                            None,
+                        )
+                        if alt is None or rep_idx is None:
+                            break
+                        cstr, p = alt
                         del prior_map[ranked[rep_idx]]
                         ranked[rep_idx] = cstr
                         prior_map[cstr] = p
                         protected_indices.add(rep_idx)
-                        seen_slot1.add(_slot1_plan_key(cstr))
                         if s0k := _slot0_plan_key(cstr):
                             seen_slot0.add(s0k)
-                if len(seen_slot0) == 1:
-                    alt0 = next(
-                        (
-                            (cstr, p)
-                            for cstr, p in legal_pairs
-                            if cstr not in prior_map
-                            and p >= 1e-4
-                            and (k0 := _slot0_plan_key(cstr))
-                            and k0 not in seen_slot0
-                        ),
-                        None,
-                    )
-                    rep_idx = next(
-                        (i for i in range(len(ranked) - 1, 0, -1) if i not in protected_indices),
-                        None,
-                    )
-                    if alt0 is not None and rep_idx is not None:
-                        cstr, p = alt0
-                        del prior_map[ranked[rep_idx]]
-                        ranked[rep_idx] = cstr
-                        prior_map[cstr] = p
-                        seen_slot0.add(_slot0_plan_key(cstr))
                         if s1k := _slot1_plan_key(cstr):
                             seen_slot1.add(s1k)
 
