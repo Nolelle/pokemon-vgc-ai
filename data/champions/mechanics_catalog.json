@@ -4,7 +4,7 @@
     "format_id": "gen9championsvgc2026regmd",
     "mod": "champions",
     "showdown_repo": "/Users/edmundyu/code/projects/pokemon-showdown",
-    "showdown_commit": "59d1ddf8aa3d01bb54ad3a5a0721b8543f5ceeb4"
+    "showdown_commit": "dc3998805d849cbbe09aeb0ffbcf33e16e13e6b0"
   },
   "format": {
     "game_type": "doubles",
@@ -55,7 +55,7 @@
     "legal_species_and_formes": 422,
     "legal_base_species": 319,
     "legal_moves": 520,
-    "legal_abilities": 234,
+    "legal_abilities": 228,
     "legal_items": 178,
     "merged_conditions": 35
   },
@@ -1052,10 +1052,6 @@
       "effectspore",
       "electricsurge",
       "electromorphosis",
-      "embodyaspectcornerstone",
-      "embodyaspecthearthflame",
-      "embodyaspectteal",
-      "embodyaspectwellspring",
       "emergencyexit",
       "fairyaura",
       "filter",
@@ -1076,7 +1072,6 @@
       "grasspelt",
       "grassysurge",
       "guarddog",
-      "gulpmissile",
       "guts",
       "harvest",
       "healer",
@@ -1089,7 +1084,6 @@
       "hydration",
       "hypercutter",
       "icebody",
-      "iceface",
       "illuminate",
       "illusion",
       "immunity",
@@ -1181,7 +1175,6 @@
       "sheerforce",
       "shellarmor",
       "shielddust",
-      "shieldsdown",
       "skilllink",
       "slowstart",
       "slushrush",
@@ -1191,6 +1184,7 @@
       "solarpower",
       "solidrock",
       "soundproof",
+      "specialorder",
       "speedboost",
       "spicyspray",
       "stakeout",
@@ -2186,7 +2180,6 @@
           "electromorphosis",
           "flamebody",
           "gooey",
-          "gulpmissile",
           "illusion",
           "innardsout",
           "justified",
@@ -2219,10 +2212,6 @@
           "drizzle",
           "drought",
           "electricsurge",
-          "embodyaspectcornerstone",
-          "embodyaspecthearthflame",
-          "embodyaspectteal",
-          "embodyaspectwellspring",
           "fairyaura",
           "forecast",
           "forewarn",
@@ -2230,7 +2219,6 @@
           "gluttony",
           "grassysurge",
           "hospitality",
-          "iceface",
           "intimidate",
           "klutz",
           "mimicry",
@@ -2239,9 +2227,9 @@
           "psychicsurge",
           "sandstream",
           "screencleaner",
-          "shieldsdown",
           "slowstart",
           "snowwarning",
+          "specialorder",
           "supersweetsyrup",
           "supremeoverlord",
           "trace",
@@ -2294,7 +2282,6 @@
           "disguise",
           "gluttony",
           "heatproof",
-          "iceface",
           "magicguard",
           "poisonheal",
           "rockhead",
@@ -2402,7 +2389,6 @@
         "onUpdate": [
           "commander",
           "disguise",
-          "iceface",
           "immunity",
           "insomnia",
           "limber",
@@ -2437,7 +2423,6 @@
           "opportunist",
           "pickup",
           "shedskin",
-          "shieldsdown",
           "slowstart",
           "speedboost"
         ],
@@ -2448,12 +2433,10 @@
           "damp"
         ],
         "onCriticalHit": [
-          "disguise",
-          "iceface"
+          "disguise"
         ],
         "onEffectiveness": [
-          "disguise",
-          "iceface"
+          "disguise"
         ],
         "onSourceBasePower": [
           "dryskin"
@@ -2490,8 +2473,7 @@
           "flowerveil"
         ],
         "onWeatherChange": [
-          "forecast",
-          "iceface"
+          "forecast"
         ],
         "onAnyModifyDamage": [
           "friendguard"
@@ -2508,9 +2490,6 @@
         "onDragOut": [
           "guarddog",
           "suctioncups"
-        ],
-        "onSourceTryPrimaryHit": [
-          "gulpmissile"
         ],
         "onSourceModifyAtk": [
           "heatproof",
@@ -2550,7 +2529,6 @@
           "leafguard",
           "limber",
           "purifyingsalt",
-          "shieldsdown",
           "thermalexchange",
           "vitalspirit",
           "waterbubble",
@@ -2562,7 +2540,6 @@
           "leafguard",
           "owntempo",
           "purifyingsalt",
-          "shieldsdown",
           "vitalspirit"
         ],
         "onPrepareHit": [
@@ -6638,7 +6615,6 @@
         "heatproof",
         "heavymetal",
         "hypercutter",
-        "iceface",
         "illuminate",
         "immunity",
         "innerfocus",
@@ -6689,17 +6665,11 @@
         "battlebond",
         "commander",
         "disguise",
-        "embodyaspectcornerstone",
-        "embodyaspecthearthflame",
-        "embodyaspectteal",
-        "embodyaspectwellspring",
         "forecast",
         "hungerswitch",
-        "iceface",
         "illusion",
         "imposter",
         "receiver",
-        "shieldsdown",
         "stancechange",
         "trace",
         "zerotohero"
@@ -6708,17 +6678,11 @@
         "battlebond",
         "commander",
         "disguise",
-        "embodyaspectcornerstone",
-        "embodyaspecthearthflame",
-        "embodyaspectteal",
-        "embodyaspectwellspring",
         "forecast",
         "hungerswitch",
-        "iceface",
         "illusion",
         "imposter",
         "receiver",
-        "shieldsdown",
         "stancechange",
         "trace",
         "zerotohero"
@@ -6727,17 +6691,11 @@
         "battlebond",
         "commander",
         "disguise",
-        "embodyaspectcornerstone",
-        "embodyaspecthearthflame",
-        "embodyaspectteal",
-        "embodyaspectwellspring",
         "forecast",
         "hungerswitch",
-        "iceface",
         "illusion",
         "imposter",
         "receiver",
-        "shieldsdown",
         "stancechange",
         "trace",
         "zerotohero"
@@ -6746,17 +6704,11 @@
         "battlebond",
         "commander",
         "disguise",
-        "embodyaspectcornerstone",
-        "embodyaspecthearthflame",
-        "embodyaspectteal",
-        "embodyaspectwellspring",
         "forecast",
         "hungerswitch",
-        "iceface",
         "illusion",
         "imposter",
         "receiver",
-        "shieldsdown",
         "stancechange",
         "trace",
         "zerotohero"
@@ -6765,35 +6717,20 @@
         "battlebond",
         "commander",
         "disguise",
-        "embodyaspectcornerstone",
-        "embodyaspecthearthflame",
-        "embodyaspectteal",
-        "embodyaspectwellspring",
         "hungerswitch",
-        "iceface",
         "illusion",
-        "shieldsdown",
         "stancechange",
         "zerotohero"
       ],
       "cantsuppress": [
         "battlebond",
         "disguise",
-        "gulpmissile",
-        "iceface",
-        "shieldsdown",
         "stancechange",
         "zerotohero"
       ],
       "notransform": [
         "disguise",
-        "embodyaspectcornerstone",
-        "embodyaspecthearthflame",
-        "embodyaspectteal",
-        "embodyaspectwellspring",
-        "gulpmissile",
         "hungerswitch",
-        "iceface",
         "zerotohero"
       ]
     },
