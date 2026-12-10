@@ -86,31 +86,31 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.73516
+      "weight": 0.897098
     },
     {
       "nature": "adamant",
       "sp": {
         "atk": 32,
         "def": 0,
-        "hp": 2,
+        "hp": 32,
         "spa": 0,
         "spd": 0,
-        "spe": 32
+        "spe": 2
       },
-      "weight": 0.217201
+      "weight": 0.079156
     },
     {
-      "nature": "hardy",
+      "nature": "careful",
       "sp": {
-        "atk": 32,
-        "def": 0,
-        "hp": 2,
+        "atk": 0,
+        "def": 16,
+        "hp": 32,
         "spa": 0,
-        "spd": 0,
-        "spe": 32
+        "spd": 18,
+        "spe": 0
       },
-      "weight": 0.047639
+      "weight": 0.023747
     }
   ],
   "absolmegaz": [
@@ -1910,7 +1910,7 @@
         "spd": 2,
         "spe": 0
       },
-      "weight": 0.913698
+      "weight": 0.922004
     },
     {
       "nature": "modest",
@@ -1922,7 +1922,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.052211
+      "weight": 0.043905
     },
     {
       "nature": "calm",
@@ -3088,7 +3088,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.666667
+      "weight": 0.722222
     },
     {
       "nature": "impish",
@@ -3100,7 +3100,7 @@
         "spd": 16,
         "spe": 0
       },
-      "weight": 0.25
+      "weight": 0.222222
     },
     {
       "nature": "jolly",
@@ -3112,7 +3112,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.083333
+      "weight": 0.055556
     }
   ],
   "dragalge": [
@@ -4000,7 +4000,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.926431
+      "weight": 0.736994
     },
     {
       "nature": "adamant",
@@ -4012,7 +4012,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.057221
+      "weight": 0.245665
     },
     {
       "nature": "careful",
@@ -4024,7 +4024,7 @@
         "spd": 18,
         "spe": 0
       },
-      "weight": 0.016349
+      "weight": 0.017341
     }
   ],
   "flapple": [
@@ -4266,31 +4266,31 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.55
+      "weight": 0.5
     },
     {
-      "nature": "modest",
+      "nature": "jolly",
       "sp": {
-        "atk": 0,
+        "atk": 32,
         "def": 0,
         "hp": 2,
-        "spa": 32,
+        "spa": 0,
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.35
+      "weight": 0.25
     },
     {
-      "nature": "calm",
+      "nature": "adamant",
       "sp": {
-        "atk": 0,
-        "def": 16,
-        "hp": 32,
+        "atk": 32,
+        "def": 0,
+        "hp": 2,
         "spa": 0,
-        "spd": 18,
-        "spe": 0
+        "spd": 0,
+        "spe": 32
       },
-      "weight": 0.1
+      "weight": 0.25
     }
   ],
   "forretress": [
@@ -4342,7 +4342,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.743105
+      "weight": 0.828258
     },
     {
       "nature": "modest",
@@ -4354,7 +4354,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.239554
+      "weight": 0.154401
     },
     {
       "nature": "calm",
@@ -5976,19 +5976,19 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.982979
+      "weight": 0.977636
     },
     {
-      "nature": "timid",
+      "nature": "bold",
       "sp": {
         "atk": 0,
-        "def": 0,
-        "hp": 2,
-        "spa": 32,
-        "spd": 0,
-        "spe": 32
+        "def": 18,
+        "hp": 32,
+        "spa": 0,
+        "spd": 16,
+        "spe": 0
       },
-      "weight": 0.008511
+      "weight": 0.01278
     },
     {
       "nature": "quiet",
@@ -6000,7 +6000,7 @@
         "spd": 2,
         "spe": 0
       },
-      "weight": 0.008511
+      "weight": 0.009585
     }
   ],
   "heliolisk": [
@@ -6888,7 +6888,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.5
+      "weight": 0.5625
     },
     {
       "nature": "calm",
@@ -6900,7 +6900,7 @@
         "spd": 18,
         "spe": 0
       },
-      "weight": 0.416667
+      "weight": 0.375
     },
     {
       "nature": "bold",
@@ -6912,7 +6912,7 @@
         "spd": 16,
         "spe": 0
       },
-      "weight": 0.083333
+      "weight": 0.0625
     }
   ],
   "latios": [
@@ -6926,7 +6926,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.926431
+      "weight": 0.873475
     },
     {
       "nature": "modest",
@@ -6938,7 +6938,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.057221
+      "weight": 0.109184
     },
     {
       "nature": "calm",
@@ -6950,7 +6950,7 @@
         "spd": 18,
         "spe": 0
       },
-      "weight": 0.016349
+      "weight": 0.017341
     }
   ],
   "leafeon": [
@@ -9776,7 +9776,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.538462
+      "weight": 0.585526
     },
     {
       "nature": "modest",
@@ -9788,7 +9788,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.45749
+      "weight": 0.411184
     },
     {
       "nature": "quiet",
@@ -9800,7 +9800,7 @@
         "spd": 2,
         "spe": 0
       },
-      "weight": 0.004049
+      "weight": 0.003289
     }
   ],
   "regieleki": [
@@ -9814,7 +9814,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.686411
+      "weight": 0.838428
     },
     {
       "nature": "timid",
@@ -9826,7 +9826,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.271777
+      "weight": 0.141194
     },
     {
       "nature": "modest",
@@ -9838,7 +9838,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.041812
+      "weight": 0.020378
     }
   ],
   "regigigas": [
@@ -9852,7 +9852,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.786127
+      "weight": 0.818882
     },
     {
       "nature": "adamant",
@@ -9864,7 +9864,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.196532
+      "weight": 0.163776
     },
     {
       "nature": "careful",
@@ -9928,7 +9928,7 @@
         "spd": 16,
         "spe": 0
       },
-      "weight": 0.949367
+      "weight": 0.915663
     },
     {
       "nature": "careful",
@@ -9940,10 +9940,10 @@
         "spd": 18,
         "spe": 0
       },
-      "weight": 0.037975
+      "weight": 0.060241
     },
     {
-      "nature": "bold",
+      "nature": "relaxed",
       "sp": {
         "atk": 0,
         "def": 18,
@@ -9952,7 +9952,7 @@
         "spd": 16,
         "spe": 0
       },
-      "weight": 0.012658
+      "weight": 0.024096
     }
   ],
   "reuniclus": [
@@ -12512,7 +12512,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.666667
+      "weight": 0.647059
     },
     {
       "nature": "modest",
@@ -12524,7 +12524,7 @@
         "spd": 0,
         "spe": 2
       },
-      "weight": 0.25
+      "weight": 0.294118
     },
     {
       "nature": "calm",
@@ -12536,7 +12536,7 @@
         "spd": 18,
         "spe": 0
       },
-      "weight": 0.083333
+      "weight": 0.058824
     }
   ],
   "tatsugiridroopy": [
@@ -14070,7 +14070,7 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.897098
+      "weight": 0.6
     },
     {
       "nature": "jolly",
@@ -14082,19 +14082,19 @@
         "spd": 0,
         "spe": 32
       },
-      "weight": 0.087071
+      "weight": 0.2
     },
     {
-      "nature": "careful",
+      "nature": "brave",
       "sp": {
-        "atk": 0,
-        "def": 16,
+        "atk": 32,
+        "def": 2,
         "hp": 32,
         "spa": 0,
-        "spd": 18,
+        "spd": 0,
         "spe": 0
       },
-      "weight": 0.015831
+      "weight": 0.2
     }
   ],
   "zoroark": [
