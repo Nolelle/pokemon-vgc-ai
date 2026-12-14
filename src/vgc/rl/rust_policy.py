@@ -20,6 +20,7 @@ Architecture (v2 — move-order & team-slot equivariant):
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -1144,8 +1145,13 @@ class RustFactoredPolicy(nn.Module):
         out = torch.stack((l0, z0, s0, l1, z1, s1, stab_feat, eff_bp_norm), dim=-1)
         return out * mv_present.unsqueeze(-1).to(dtype)
 
-    def encode_board(self, obs: torch.Tensor) -> BoardEncoding:
-        """Encode a batch of 1,124-float Rust `rich` observations into `BoardEncoding`."""
+    def encode_board(
+        self,
+        obs: torch.Tensor,
+        *,
+        token_delta: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    ) -> BoardEncoding:
+        """Encode rich observations, optionally adding a residual to the Pokémon tokens."""
         bsz = obs.shape[0]
         mons = obs[:, : 12 * RICH_MON_WIDTH].view(bsz, 12, RICH_MON_WIDTH)
         glob = obs[:, 12 * RICH_MON_WIDTH :]
@@ -1196,6 +1202,8 @@ class RustFactoredPolicy(nn.Module):
         if self.combat_phys_proj is not None:
             combat_feats = self._compute_combat_physics(mons, glob, it, ab, act)
             mon_tokens = mon_tokens + self.combat_phys_proj(combat_feats)
+        if token_delta is not None:
+            mon_tokens = mon_tokens + token_delta(mon_tokens)
         glob_token = self.global_proj(glob).unsqueeze(1)
         encoded = self.board(torch.cat((glob_token, mon_tokens), dim=1))
         context = encoded[:, 0]
