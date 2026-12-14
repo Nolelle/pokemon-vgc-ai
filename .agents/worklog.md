@@ -1334,3 +1334,100 @@
   - Built holdout-safe `data/selfplay/v4g_regmd_weighted_manifest.json` (**`1,119`** unique teams, **`2,377`** weight: `19` M-D OTS `>=1400` @ w=12, `107` M-D OTS `<1400` @ w=8, `300` M-D synth @ w=2, `693` M-C meta @ w=1; `28` holdout-overlapping OTS teams skipped, `0` holdout leaks, validated in `pikapro.rl.TeamPool`).
   - **Showdown Sync & `v4g` Desktop Mode PPO Launch (`runs/rust_v4g_m256_l6_regmd`):** Committed priors/worklog (`7b4c2a3`) + ran `tools/sync_showdown.py --accept-catalog-changes` on branch `chore/v4g-priors-and-showdown-sync` (`Showdown dc3998805`, `3adcd9978`, 0 Reg M-D gameplay changes from `#12545`, all 3 readiness gates PASS). Launched 3M-game Desktop Mode PPO (`selfplay/train_rust_vec.py`, `--num-envs 128 --threads 4 --init-from runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt --team-manifest data/selfplay/v4g_regmd_weighted_manifest.json --use-manifest-weights`) on `mps` (`6,416,418` params, `2,369` team slots); first 3 updates healthy (`3,098` games in `50.32s` at `57.3–64.7 g/s`, `0` draws, `approx_kl=0.0136–0.0170`, `value_accuracy=75.5–76.3%`, `value_loss=0.4529–0.4608`).
 
+
+## 2026-12-11 17:30 – Claude Code / Opus 5.5
+- Did: ff-merged `chore/sync-showdown-c554f8042` (b44ff65) into main and pushed. Added `offline/h2h_checkpoints.py` (seat-swapped search/raw H2H, resumable JSONL) and `offline/probe_ladder_turns.py` (re-run rust-search at ladder turns per checkpoint). Champion = `runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt` (= "v4f-sd2").
+- Raw neural H2H v4g (`policy_3000007.pt`) vs champion, 2,000 games on md holdout: **54.3% [52.2, 56.5]**.
+- Encore probe (G16 T2 of 20261209T195951Z, G21 T2 of 20261210T003620Z): Encore is in 10/10 hypothesised Whimsicott sets but gets 0 mass / no column in all worlds under BOTH v4f-sd2 and v4g -> v4g training did not fix it; it's an opponent-column selection gap, not a belief gap. G21 T7 is already lost (value -1.0) either way.
+- Checks: 1-pair smoke of search H2H OK (0 errors).
+- Next: finish 300-game search H2H (`runs/h2h/v4g_vs_v4fsd2_search.jsonl`), then decide on v4g-sd1.
+- Open: uncommitted new offline scripts.
+
+## 2026-12-11 21:45 – Claude Code / Opus 5.5
+- Did: search-vs-search H2H v4g vs v4f-sd2 (ladder search defaults, 150 seat-swapped pairs on md holdout, resumed after Mac freeze w/ 3 workers): **v4g 51.7% [46.6, 56.7]**, 0 errors, pairs 32 both-v4g / 91 split / 27 both-v4f-sd2. Raw edge (54.3%) mostly vanishes under search -> launched v4g-sd1 (`runs/rust_v4g_sd1`, 8 waves x 128 games, iterations 600, from policy_3000007.pt, v4g manifest).
+- Freed ~7 GB (old v4g ckpts, v4f-sd2 non-W04 waves, pikapro-engine/target, pip cache).
+- Next: when sd1 finishes, search H2H of best wave(s) vs v4f-sd2 with `offline/h2h_checkpoints.py search` (workers 3, caffeinate).
+- Open: Encore opponent-column gap needs a search-side fix (not training). New offline scripts uncommitted.
+
+## 2026-12-11 23:30 – Claude Code / Opus 5.5
+- Did: v4g-sd1 finished (`runs/rust_v4g_sd1`, 8 waves, ~1.9h, 0 draws). ref_kl per wave: W1 .02, W2 .12, W3 .21, W4 .29, W5 .37 ... W8 .52; raw eval_vs_ref 0.50 -> 0.45 (expected; sd only helps under search).
+- Picking per v4f-sd2 lesson (drift past ref_kl ~0.25 hurt): screening W3 and W2 vs v4f-sd2 with 40-pair search H2H (seed 777, `runs/h2h/sd1_w*_screen.jsonl`), then a fresh-seed 150-pair run on the better one.
+- Next: full H2H on chosen wave; ladder candidate only if clearly > 50%.
+- Open: Encore search-side fix; new offline scripts uncommitted (other untracked offline/*.py are not from this thread).
+
+## 2026-12-11 – Codex offline evaluation and information audit
+- Built offline/evaluate_md_waves.py and added optional strict checks and per-side timing to the existing untracked offline/h2h_checkpoints.py. Four CPU smoke games completed and resumed without duplicates. The other session owns the Wave 3/2 screen.
+- tools/build_md_evaluation_pools.py generated and verified 48 expanded and 48 final teams locally. The final pool is unplayed and wholly recombined. See docs/md_evaluation_pools_20261211.md for lineage limits.
+- offline/md_ladder_baseline.py processed 90 games and 805 decisions. Of 570 observable opposing move uses outside the known list, 553 appeared in a saved possible set. offline/audit_ladder_decisions.py verified four positions with matching state and legal choices but updated beliefs. Both early Encore omissions reproduced. See runs/eval/ladder_decision_audit_smoke_20261211_summary.json.
+- offline/check_v4_information_aliases.py reproduced identical-input histories with different strategic implications and a direct-encoder rain duration discrepancy. See docs/v4_information_audit.md and docs/md_search_evaluation.md. No live behavior changes.
+- 88 focused tests including tests/test_md_evaluation_evidence.py and Ruff on affected files passed. Repo Ruff flags an existing unused numpy import in offline/probe_ladder_turns.py. Full replay search and expanded comparisons deferred during the active match run.
+
+## 2026-12-11 19:15 – Claude Code / Opus
+- Did: final search H2H v4g-sd1 W0002 vs champion v4f-sd2 W04, 150 pairs (300 games), seed 4242, 0 errors: 50.7% [45.5, 55.8] (32 both-A / 88 split / 30 both-B). Screen's 57.5% (seed 777) was noise.
+- Files: runs/h2h/sd1_w0002_vs_v4fsd2_search.jsonl
+- Checks: summary mode re-read, 0 errors
+- Next: do NOT promote sd1 or v4g; champion stays v4f-sd2 W04. Better lever: search-side fix so opponent columns include Encore-like status moves (G16/G21 probe).
+- Open: offline/h2h_checkpoints.py, offline/probe_ladder_turns.py and these worklog entries are uncommitted.
+
+## 2026-12-11 – Codex paired offline reply audit
+- Verified the 300-game Wave 2 result and retained v4f-sd2 Wave 4. Replayed 591/591 decisions from 90 games twice, no errors. Matching state and legal actions, changed beliefs on every turn.
+- Added offline/md_reply_selector.py, offline/audit_md_reply_selector.py, offline/compare_md_replies.py and tests/test_md_reply_{selector,comparison}.py. Results and commands in docs/md_search_evaluation.md and runs/md_reply_comparison.json.
+- Maximizing distinct moves covered 785 vs 762 of 786 legal observed moves, but 321 vs 324 of 368 complete replies. Both early Encore pairings still missed. No live change or promotion. Next preserve likely combinations and switches when diversifying.
+- 23 focused tests passed, Ruff checks and formatting passed. No new training, public battles or reserved team use.
+
+## 2026-12-11 – Codex search selection and competitive evaluation
+- Replayed A1/A2/A3 across 591 turns each using offline/audit_md_variants.py. Complete reply coverage 331/327/336 vs 324 of 368. A3 reduced danger flags from 8 to 3. New switch, width and depth probes in offline/. See docs/md_search_variants.md and docs/md_switch_analysis.md.
+- offline/arena_md_search.py played A3 on the same v4f-sd2 Wave 4 weights vs normal search. Expanded 46–50, fixed team 30/48 vs 26/48 (10 gains, 6 losses). All 192 games finished, no errors. Keep champion and live search, final pool unused. No new training. Next check fixed-team repeatability on fresh paired seeds.
+- 46 focused tests passed, Ruff lint/format passed. Results in runs/md_search_arena/ and runs/md_a{1,2,3}_compare.json.
+
+## 2026-12-12 – Codex incremental search and exhaustive width experiments
+- Added offline/md_wide_engine.py, md_wide_search.py, md_width_probe.py, md_width_grid.py, md_width_quality.py, md_width_rescore.py, md_seed_stability.py, arena_md_width.py and focused tests. Reproduction and limits in docs/md_width_20261212.md. Journals in runs/width_dec12/.
+- Two independent exhaustive matrices for 35 of 36 turns (two hidden setups × two random draws, flat-loss skip). Gains plateau around 32 in this model-based diagnostic. 328 competitive games, no errors. No variant cleared promotion. Targeted expansion 46/96 general, ladder team 22/32 vs 20/32. Broad 32 scored 26/48 general but 16/24 vs 18/24 fixed team. Live settings unchanged, no training or final pool use.
+- Preferred choices changed on 23/60, 15/60 and 13/60 turns across streams with 4, 6 and 8 draws. Next compare six vs four draws competitively, same ten setups and shortlists, fresh paired seeds. Candidate-only --candidate-seeds 6 with --own-limit 0 --opp-limit 0 in offline/arena_md_width.py. No proof that v5 size is limiting.
+- Added previous-failure witness to offline/check_v4_information_aliases.py and docs/v4_information_audit.md (identical observations, Stomping Tantrum 80 vs 40). 61 focused tests and Ruff passed.
+
+## 2026-12-12 – Codex five-phase experiments, initial milestone
+- Frozen reference v4f-sd2 W04. See docs/md_roadmap_20261212.md and runs/roadmap_dec12/. Six draws and pre-first-KO depth screens running, no live change or final games.
+- Matched replay analysis (docs/md_loss_analysis_20261212.md) found early KO deficits in 20/32 losses versus 2/58 wins. Testing preview separately. No causal attribution from that contrast.
+- Public-history witnesses and matched training implemented. 8,192 self-play training games, 1,024 evaluation games. Discard paired128 (schema changed during initial run), use v5_128 and v5_512 only. 63 combined focused tests passed.
+
+## 2026-12-12 – Codex five-phase results and next v5 run
+- Keep v4f-sd2 Wave 4 and four draws. All 768 development search games completed without errors. General /96 and fixed team candidate vs reference /48: six draws 52, 28–33; deeper opening 50, 32–34; value-only 51, 26–27; legal modal ability 47, 30–32. No candidate passed. No final-team play, promotion, or public play.
+- See docs/md_roadmap_20261212.md, docs/md_loss_analysis_20261212.md and docs/md_loss_probe_20261212.md. Ability fallback corrected a terrain assumption in all 10 A16 T3 setups but did not change the overall preferred order there. 53/591 preferred choices changed across 39 games. Five 591-decision clocked replay passes clean. Six draws reduced disagreements from 154 to 120 but the slowest repeat took 9.45s of 10s.
+- Two sizes of matched history and masked adapters on 8,192 self-play games showed no direct advantage vs champion. Paired action-order predictors improved squared error when public prior order was available across three seeds. Next run plan in docs/v5_next_run.md. No full transformer retraining. Results, archived inputs and source inventory under runs/roadmap_dec12, including implementation.zip. Prior worktree untracked files remain.
+- Default pytest 1,779 passed plus one sandbox-blocked offline logging test passed separately; 11 skipped, 267 deselected. New Python files pass Ruff lint/format. No full integration suite.
+
+## 2026-12-13 – Mac-only v5 order pilot
+- See docs/v5_master_plan.md and docs/v5_next_run.md. Added optional token hook, offline order policy, per-seat rollouts, matched trainer, sensitivity and gradient diagnostics plus critical tests. Mac GPU, seed 12131000, 512 games × 3 arms. Resume verified. Discard runs/v5_mac_smoke due to formatting hash change.
+- runs/v5_order/ saved. 1,024 shared development games, order removal changed 0/1/2 of 11,312 eligible choices (A/B/C). Weak but nonzero auxiliary gradient on one diagnostic batch. 57 focused tests passed. No strength claim, no change to champion or reserved pool. Next compare a longer first seed and check signal across batches before scaling.
+
+## 2026-12-13 – Mac V5 8,192 games per arm and diagnosis
+- docs/v5_order_8192.md and runs/v5_order_8192/. Fixed forced-choice collector after an empty second mask on a Revival Blessing request at 5,120. Exact replay passed. Preserved earlier attempt under before_fix and retrained all three from v4f-sd2 Wave 4 with matching seed 12131000 and corrected 512-game controls. 63 focused tests and Ruff passed.
+- On 10,000 nonforced development decisions with prior evidence, masking order changed A/B/C 0/3/2 choices. C's matched prediction error improved 0.0022 vs A, below 0.01. Direct two-weight diagnostic lifted C order accuracy 82.67% to 88.50%. Evidence can be overwritten under Tailwind. Keep champion. Next test a context-preserving direct path, repeat seeds and paired matches. No competitive or reserved games.
+
+## 2026-12-13 – Mac V5.1 contextual move order
+- docs/v51_plan.md and runs/v51_mac/. Frozen V5-C with historical inputs masked, shared 8,192 games + 1,024 dev, three arms × three small policy initializations. ContextOrder retained pre-Tailwind evidence through expiry. Order accuracy 82.6% masked, 88.9% latest, 89.5% contextual. Context changed 29–37/10,845 actions when erased.
+- 7,168 paired direct games. Context vs champion 282–230 then 510–514, vs original C 499–525 on repeat. No consistent gain vs masked. Keep v4f-sd2 Wave 4. 72 tests and Ruff passed. Next check paired continuations on changed choices before scaling. No search or reserved games.
+
+## 2026-12-13 – V5.1 changed decisions and frozen V5.2 Mac experiment
+- docs/v52.md and runs/v52_mac/. Exact replay of 79 changed decisions across 76 games, 32 repeats per reply regime. Context advantage +0.51 pp recorded reply / +0.36 pp sampled reply, both inconclusive. See changed_choices.csv.
+- Six V5.2 correction fits on 1,024 paired positions. Initial +1.27 pp top-choice gain reversed to −0.76 pp on a second 256. Combined MSE 0.0309 vs 0.0292 predicting equal. Paired policy games 508–516 vs V5.1, 506–518 vs champion and 510–514 vs masked. Keep v4f-sd2 Wave 4. No reserved or public games. Next test joint action differences including partner and target state. 74 focused tests and Ruff passed.
+
+## 2026-12-14 – Matched V5.3 Mac run
+- docs/v53.md, runs/v53_joint/ and runs/v53_mac/evaluation_100000_1024/. Joint study found 2 replicated partner reversals in 96 positions. Mac training completed 100,000 games and 4,000 steps each. 67 focused tests, Ruff and diff checks passed.
+- V5.3 vs matched V4 scored 2,041–2,055 across two schedules (49.83%, clustered interval 48.46–51.20%). Vs original champion 52.49%, vs erased history 50.78% (49.82–51.74%). Keep v4f-sd2 W04. Champion preview, no search, reserved or public play. Next replay 143 changed rows under paired replies before scaling.
+
+## 2026-12-14 – V5.3 paired terminal decision audit
+- docs/v53_decisions.md, runs/v53_mac/audit_1218500{0,1}/. Reproduced 143 changes and 115 on fresh dev games. 32 repeats per reply condition. Combined sampled +0.01 pp, recorded +0.27 pp. Whole greedy pairs (254) sampled −0.09 pp, recorded +0.63 pp. All inconclusive.
+- Keep champion. First-slot changes −2.45 pp, second-only +2.35 pp exploratory. Next evaluate partner-aware joint choices before scaling. 20 focused tests, identical-choice controls, replay, Ruff and diff checks passed.
+
+## 2026-12-14 – V5.4 coordination on Mac
+- docs/v54.md and runs/v54_mac/. Frozen V5.3, four legal pairs, 1,024 training and two 256-game development draws, 65,536 terminal continuations. Joint scoring vs greedy V5.3 −2.78 pp [−4.34, −1.23], vs additive −0.09 pp [−1.36, +1.19]. Overfit. Keep champion. No full games or scaling.
+- Exact hidden-state split-repeat selection gained 4.99 pp. Next compare conservative overrides and small public-belief search on fresh draws. All 31 focused tests, Ruff, diff, branch and reload checks passed.
+
+## 2026-12-14 16:49 – Devin / Fusion
+- Did: Reviewed offline M-D and V5 work through V5.4, removed unused import, left unrelated coaching draft out. No live model change.
+- Files: offline/, selfplay/, src/vgc/rl/, tools/, tests/, docs/
+- Checks: 116 focused tests passed; Ruff, ladder probe help and staged whitespace checks passed.
+- Next: Open and monitor research/md-search-v5, then merge on green.
+- Open: docs/coaching_app_design.md remains local.
