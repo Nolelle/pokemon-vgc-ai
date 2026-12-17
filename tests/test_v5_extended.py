@@ -1,6 +1,9 @@
 """Protect the intervention across training and frozen league reloads."""
 
+import pytest
 import torch
+
+from offline.evaluate_md_waves import CHAMP
 from selfplay import train_v5_extended as extended
 
 
@@ -15,6 +18,7 @@ def test_campaign_covers_early_and_late_snapshots():
     assert set(extended.STAGES) <= seen
 
 
+@pytest.mark.skipif(not CHAMP.exists(), reason="Local reference checkpoint required")
 def test_move_scale_survives_snapshot(tmp_path):
     torch.set_num_threads(1)
     config = {"seed": extended.SEEDS[0]}

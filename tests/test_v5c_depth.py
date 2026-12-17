@@ -1,9 +1,13 @@
 """Identity at expansion and trainability of both extra residual blocks."""
 
+import pytest
 import torch
+
+from offline.evaluate_md_waves import CHAMP
 from selfplay.train_v5c_depth import base, extend, opponent, PARENT_BATCHES
 
 
+@pytest.mark.skipif(not CHAMP.exists(), reason="Local reference checkpoint required")
 def test_extra_attention_blocks_preserve_parent_and_receive_gradients():
     torch.set_num_threads(1)
     model = base.make("C", "cpu", base.SEEDS[0])

@@ -1,9 +1,13 @@
 """Only the new public-history projection may receive the experimental rate."""
 
+import pytest
+
+from offline.evaluate_md_waves import CHAMP
 from selfplay import train_v5_campaign as campaign
 from selfplay import train_v5_history_rate as experiment
 
 
+@pytest.mark.skipif(not CHAMP.exists(), reason="Local reference checkpoint required")
 def test_learning_rate_isolated_after_optimizer_reload(tmp_path):
     model, original, _ = campaign.restore(tmp_path, "v5", {}, "cpu")
     control = {id(p): group["lr"] for group in original.param_groups for p in group["params"]}
