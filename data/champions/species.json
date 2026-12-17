@@ -65549,6 +65549,49 @@
       "F": 0.5
     }
   },
+  "mysteria": {
+    "id": "mysteria",
+    "name": "Mysteria",
+    "num": -81,
+    "types": [
+      "Grass",
+      "Poison"
+    ],
+    "baseStats": {
+      "hp": 131,
+      "atk": 66,
+      "def": 81,
+      "spa": 127,
+      "spd": 64,
+      "spe": 131
+    },
+    "abilities": {
+      "0": "Flower Veil",
+      "1": "Lingering Aroma"
+    },
+    "weightkg": 80,
+    "heightm": 1.9,
+    "baseSpecies": "Mysteria",
+    "forme": null,
+    "isMega": false,
+    "requiredItem": null,
+    "requiredItems": null,
+    "battleOnly": null,
+    "changesFrom": null,
+    "otherFormes": null,
+    "cosmeticFormes": null,
+    "tier": "CAP",
+    "doublesTier": "CAP",
+    "isNonstandard": "CAP",
+    "eggGroups": [
+      "Grass"
+    ],
+    "gender": null,
+    "genderRatio": {
+      "M": 0.5,
+      "F": 0.5
+    }
+  },
   "pokestarsmeargle": {
     "id": "pokestarsmeargle",
     "name": "Pokestar Smeargle",
