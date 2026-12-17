@@ -114,7 +114,8 @@ def collect(model, pool, count, seed, device, opponent=None):
     foe_uses_context = not isinstance(opponent, RustFactoredPolicy)
     chunks = []
     n = 0
-    for _ in range(100):
+    # Use the same safety ceiling as symmetric play, including replacements.
+    for _ in range(1000):
         jobs = []
         learner_rows = []
         foe_rows = []

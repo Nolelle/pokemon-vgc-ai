@@ -1431,3 +1431,28 @@
 - Checks: 116 focused tests passed; Ruff, ladder probe help and staged whitespace checks passed.
 - Next: Open and monitor research/md-search-v5, then merge on green.
 - Open: docs/coaching_app_design.md remains local.
+
+## 2026-12-14 – New V5 campaign (earlier experiments grouped as V4.x)
+- Added 10,825 rated M-D replays (20,675 total), 1,048 verified teams / 901 rosters including 84 fresh sheets. Synced Showdown and verified all three gates on 3f9db6952. See docs/v5_campaign.md.
+- First run stopped at 100 requests on turn 69 in batch ending 44,600. Replayed the original checkpoint to a real terminal result. Extended both collectors and arena to 1,000 requests, 84 tests passed. Restarted clean under runs/v5_campaign_long with same meta and seeds. Do not combine runs. Keep source hashes frozen and check campaign.log before resuming.
+- 100k each, no search. V5 vs V4 40.43%, fresh repeat 43.07%. V5 scored 42.09% vs itself with the 217 new history fields hidden. One-batch CPU replay lowering only history_proj learning rate from 0.0005 to 0.00005 reduced approximate policy divergence 0.31818 to 0.00785. No strength claim for that change. Original campaign continuing unchanged to 1M per arm. Next benchmark 200k. Champion unchanged.
+
+## 2026-12-15 – Separate V5 history learning rate
+- docs/v5_history_rate.md and selfplay/train_v5_history_rate.py. Nine focused checks passed. Only history_proj rate changed to 0.00005. Lower rate vs original V5 at 100/200/300/400k scored 57.52/56.02/56.77/58.11% over 3,072 games each. No demonstrated edge vs V4 at 400k.
+- Both original runs/v5_campaign_long (1M per arm) and runs/v5_history_rate (extended to 600k) active. No duplicates. Two trainers, 200 battles each. Measured 94.8% graphics utilization, about 92 combined games/s. Keep batch size and source hashes unchanged. Next compare eval_500000.json and eval_600000.json.
+
+## 2026-12-15 – V5 history diagnosis complete
+- docs/v5_diagnosis.md and runs/v5_diagnosis/curves.html. Original 1M and lower 600k complete. Verified 21 interventions, 27,648 games, 23 tests including Mac. Scaling history move weights to 10 percent scored 56.93 and 55.66 percent vs original at 500k and 1M. Lower 600k hiding identities vs intact 50.05 percent. No V4 advantage demonstrated for V5.
+- Two workers at 384 peaked at 114.6 games/s, 512 caused swap. Keep 2x200 for matched tests. Next compare scaled vs lower vs no move IDs and V4 across independent seeds. No new training launched.
+
+## 2026-12-15 – Extended V5 campaign started
+- docs/v5_extended.md, selfplay/train_v5_extended.py, tests/test_v5_extended.py. Two Mac workers under caffeinate. Check runs/v5_extended.log before resuming. Four arms x two seeds x 1.5M. No early strength decisions. Checkpoint cadence 20k after warmup.
+- Both seeds verified at 256, 8 focused tests passed, six-pair temporary development smoke passed. Use extended snapshot for C and D. Next inspect stage markers and learning curves.
+
+## 2026-12-17 – V5 C follow-up complete
+- docs/v5_followup.md and runs/v5_followup. 88,728 new paired evaluation games. 1.5M C vs 100k C scored 50.39 percent development and 51.26 expanded. Partner input scored 51.71 percent vs masked copy. Eight checks and lint passed. No promotion. Next test joint action training with matched controls.
+
+## 2026-12-17 – V5 C first-principles investigation and depth continuation
+- docs/v5c_research.md links PPO, capacity, joint-action and search reports. offline/v5c_*.py and tests/test_v5c_depth.py. Corrected previous batch count to 59,928. 27 focused tests passed including Mac rerun. Ruff and diff checks clean.
+- Repeating PPO passes worsened held-out surrogate in both pilots. Larger value readout overfit. Actual-state lookahead +5.00 points across 512 decisions and 20,480 branches. Not a public search result. 52 legal but omitted Tailwind cases, forced replacement helped 8, scorer recovered 3. Next compare candidate breadth and public-world search before training on rankings.
+- Active selfplay/train_v5c_depth.py with caffeinate, two workers, runs/v5c_depth.log. Six vs eight layers, 100k more per arm per seed, 400k total. Initial seed actions matched. offline/v5c_depth_report.py waiting on lock. Check runs/v5c_depth/report.md after completion. Keep source hashes and parent data unchanged. No commit, PR, merge or deployment.

@@ -122,3 +122,30 @@ def test_league_routes_seats_and_aligns_replies_with_real_battles(monkeypatch):
             assert r["opponent"][row].tolist() == labels
     assert opponent.slot_rows == sum(len(b.turns[1 - g % 2]) for g, b in enumerate(battles))
     assert saw_forced and saw_simultaneous
+
+
+def test_long_battles_finish_with_real_rewards_in_both_collectors():
+    space = leads(OWN_TEAM, FOE_TEAM).space
+
+    class LongGame(ProbePolicy):
+        def slot0_logits(self, enc):
+            scores = super().slot0_logits(enc)
+            self.turns = getattr(self, "turns", 0) + 1
+            if self.turns <= 105:
+                scores[:, space.switch_base : space.pass_index] = 1000
+            return scores
+
+        def slot1_logits(self, enc, a0):
+            scores = super().slot1_logits(enc, a0)
+            if self.turns <= 105:
+                scores[:, space.switch_base : space.pass_index] = 1000
+            return scores
+
+    for opponent in (None, LongGame(space, 1, None)):
+        model = LongGame(space, 0, 0.5)
+        rows, preview = v5_league_rollout.collect(
+            model, [(OWN_TEAM, 1), (FOE_TEAM, 1)], 1, 21, "cpu", opponent=opponent
+        )
+        assert model.turns > 100
+        assert torch.equal(rows["target"], preview["target"][rows["side"]])
+        assert rows["masks"].gather(-1, rows["actions"].unsqueeze(-1)).all()

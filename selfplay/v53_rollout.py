@@ -72,7 +72,8 @@ def collect(model, pool, count, seed, device):
     cutoffs = defaultdict(list)
     chunks = []
     n = 0
-    for _ in range(100):
+    # Replacements consume a request without advancing the turn counter.
+    for _ in range(1000):
         jobs = []
         for game, battle in enumerate(games):
             if battle.over:

@@ -19,7 +19,7 @@ from vgc.rl.context_order import ContextOrder
 from vgc.rl.rust_policy import load_rust_policy
 from vgc.rl.rust_search import _choice_str_from_slots, _factored_mask_for_battle
 
-_MAX_REQUESTS = 100
+_MAX_REQUESTS = 1000
 
 
 @dataclass(frozen=True)
@@ -228,13 +228,17 @@ def arena(players, *, pairs=256, seed=12156000, batch=32):
     matchups = np.asarray(matchups)
     seeds = rng.integers(1, 65536, size=(pairs, 4))
     # The same draw is used by both legs for a seat's nth request and each slot.
-    draws = torch.from_numpy(rng.random((pairs, 2, _MAX_REQUESTS + 1, 2)))
+    # Preserve the original random draws for preview and the first 100
+    # requests of every matchup, independent of extra replacements.
+    draws = torch.from_numpy(rng.random((pairs, 2, 101, 2)))
     preview = load_rust_policy(CHAMP).eval()
     results = []
     for start in range(0, pairs, batch):
         part = slice(start, start + batch)
+        extra = torch.from_numpy(rng.random((len(matchups[part]), 2, _MAX_REQUESTS - 100, 2)))
+        extended = torch.cat((draws[part], extra), dim=2)
         results.extend(
-            _play_batch(players, preview, teams, matchups[part], seeds[part], draws[part], start)
+            _play_batch(players, preview, teams, matchups[part], seeds[part], extended, start)
         )
     return dict(
         seed=seed,
