@@ -1456,3 +1456,8 @@
 - docs/v5c_research.md links PPO, capacity, joint-action and search reports. offline/v5c_*.py and tests/test_v5c_depth.py. Corrected previous batch count to 59,928. 27 focused tests passed including Mac rerun. Ruff and diff checks clean.
 - Repeating PPO passes worsened held-out surrogate in both pilots. Larger value readout overfit. Actual-state lookahead +5.00 points across 512 decisions and 20,480 branches. Not a public search result. 52 legal but omitted Tailwind cases, forced replacement helped 8, scorer recovered 3. Next compare candidate breadth and public-world search before training on rankings.
 - Active selfplay/train_v5c_depth.py with caffeinate, two workers, runs/v5c_depth.log. Six vs eight layers, 100k more per arm per seed, 400k total. Initial seed actions matched. offline/v5c_depth_report.py waiting on lock. Check runs/v5c_depth/report.md after completion. Keep source hashes and parent data unchanged. No commit, PR, merge or deployment.
+
+## 2026-12-17 – Live Showdown V5 C integration (policy-only and search)
+- Split V5 research onto `research/v5-experiments` (PR #80) and added `src/vgc/rl/v5_live.py`, `ladder/run_ladder.py`, and `tests/test_v5_live_ladder.py` on `feat/v5-live-ladder` with zero edits to hashed training files.
+- Verified bit-exact (`atol=0`) loading of `runs/v5_extended/12600000/C/policy_1500000.pt`, public/private boundaries, and `ContextOrder` isolation across `V5RustExactMirror` branches.
+- 63 focused pytest tests and `ruff check` passed; 4 `--local-smoke` games on CPU (2 `rust`, 2 `rust-search` at 4w/4a/2s) finished 4–0 with 0 fallbacks, non-zero history from Turn 2 onward, and 4/9 search overrides. No public ladder games launched.

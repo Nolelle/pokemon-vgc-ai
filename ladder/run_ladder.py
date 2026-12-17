@@ -209,6 +209,12 @@ class LadderPlayer(VgcPlayer):
                 )
             record["checkpoint_path"] = str(learned_checkpoint.resolve())
             record["checkpoint_sha256"] = self.learned_checkpoint_sha256
+            policy_obj = getattr(self, "policy", None)
+            if hasattr(policy_obj, "arm_label"):
+                record["policy_arch"] = "v5"
+                record["v5_arm"] = policy_obj.arm_label
+                record["v5_layers"] = policy_obj.layers
+                record["v5_move_scale"] = policy_obj.move_scale
         if battle.lost:
             record["loss_classification"] = classify_loss(traces)
         with self.log_path.open("a") as log_file:
@@ -278,8 +284,11 @@ def _make_session_player(
         import pikapro.rl as rl
 
         from vgc.actions import enumerate_joint_orders
+        from vgc.decision_trace import record_note
+        from vgc.rl.context_order import ContextOrder
+        from vgc.rl.live_mirror import mirror_side
         from vgc.rl.rust_mcts import HybridConfig, search_public_hybrid, search_public_mcts
-        from vgc.rl.rust_policy import load_rust_policy
+        from vgc.rl.rust_policy import RICH_OBS_SIZE
         from vgc.rl.rust_search import (
             RustExactMirror,
             match_pikapro_choice_to_order,
@@ -287,6 +296,7 @@ def _make_session_player(
             search_teampreview_rust,
             select_search_action_index,
         )
+        from vgc.rl.v5_live import V5RustExactMirror, load_live_rust_policy
 
         use_search = policy_mode == "rust-search"
         resolved_dev = (
@@ -301,20 +311,40 @@ def _make_session_player(
                 self.learned_checkpoint_sha256 = checkpoint_sha256(rust_checkpoint)
                 self.replica_mode = policy_mode
                 self.packed_team = str(kwargs["team"])
-                self.policy = load_rust_policy(rust_checkpoint, device=rust_device)
+                self.policy = load_live_rust_policy(rust_checkpoint, device=rust_device)
+                self.uses_v5_history = bool(getattr(self.policy, "expects_context_obs", False))
                 self.space = pikapro.ActionSpace("championsvgc")
                 self.use_rust_search = use_search
                 self.rust_rng = np.random.default_rng(replica_seed)
                 self._rust_mirror: RustExactMirror | None = None
                 self._rust_sessions: dict[str, rl.ChannelSession] = {}
+                self._v5_histories: dict[str, ContextOrder] = {}
                 super().__init__(**kwargs)
+
+            def _history_for(self, battle_tag: str) -> ContextOrder:
+                hist = self._v5_histories.get(battle_tag)
+                if hist is None:
+                    hist = ContextOrder()
+                    self._v5_histories[battle_tag] = hist
+                return hist
+
+            def _policy_obs(self, battle: AbstractBattle, sess: rl.ChannelSession) -> np.ndarray:
+                if not self.uses_v5_history:
+                    return sess.obs
+                side_idx = 0 if mirror_side(battle) == "p1" else 1
+                return self._history_for(battle.battle_tag).encode(sess.obs, side_idx)
 
             def _get_rust_mirror(self) -> RustExactMirror:
                 if self._rust_mirror is None:
                     mirror_config = replace(
                         PolicyConfig(), exact_search_total_hypotheses=replica_worlds
                     )
-                    self._rust_mirror = RustExactMirror(self.packed_team, mirror_config)
+                    if self.uses_v5_history:
+                        self._rust_mirror = V5RustExactMirror(
+                            self.packed_team, mirror_config, history_provider=self._history_for
+                        )
+                    else:
+                        self._rust_mirror = RustExactMirror(self.packed_team, mirror_config)
                 return self._rust_mirror
 
             def _session_for(self, battle_tag: str) -> rl.ChannelSession:
@@ -335,12 +365,46 @@ def _make_session_player(
                 # `normalize_for_poke_env`) in exact line-by-line lockstep before poke-env
                 # triggers `decide()`/`decide_teampreview()`.
                 if len(message) > 1:
+                    line = "|" + "|".join(message[1:])
                     sess = self._session_for(battle_tag)
-                    sess.feed_many(["|" + "|".join(message[1:])])
+                    sess.feed_many([line])
+                    if self.uses_v5_history:
+                        self._history_for(battle_tag).observe([line])
 
             def _battle_finished_callback(self, battle: AbstractBattle) -> None:
                 self._rust_sessions.pop(battle.battle_tag, None)
+                self._v5_histories.pop(battle.battle_tag, None)
                 super()._battle_finished_callback(battle)
+
+            def _record_rust_decision(
+                self,
+                *,
+                mode: str,
+                chosen_wire: str,
+                history_nonzero: bool,
+                search_value: float | None = None,
+                top_prob: float | None = None,
+                budget_trimmed: bool | None = None,
+                search_overrode_policy: bool | None = None,
+            ) -> None:
+                note: dict[str, object] = {
+                    "arch": "v5" if hasattr(self.policy, "arm_label") else "v4",
+                    "mode": mode,
+                    "chosen_wire": chosen_wire,
+                    "history_nonzero": history_nonzero,
+                }
+                if hasattr(self.policy, "arm_label"):
+                    note["v5_arm"] = self.policy.arm_label
+                    note["v5_layers"] = self.policy.layers
+                if search_value is not None:
+                    note["search_value"] = round(float(search_value), 4)
+                if top_prob is not None:
+                    note["top_prob"] = round(float(top_prob), 4)
+                if budget_trimmed is not None:
+                    note["budget_trimmed"] = bool(budget_trimmed)
+                if search_overrode_policy is not None:
+                    note["search_overrode_policy"] = bool(search_overrode_policy)
+                record_note("rust_decision", note)
 
             def decide_teampreview(self, battle: AbstractBattle) -> str:
                 # Ensure `BattleMemory.our_role` is initialized before Turn-1 lead switch-ins.
@@ -425,8 +489,35 @@ def _make_session_player(
                             memory=self._memory_for(battle),
                             second_turn_branch=rust_turn2_branch,
                         )
+                    sess = self._session_for(battle.battle_tag)
+                    obs_for_history = (
+                        self._policy_obs(battle, sess) if sess.needs_action else None
+                    )
+                    history_nonzero = bool(
+                        self.uses_v5_history
+                        and obs_for_history is not None
+                        and np.any(obs_for_history[RICH_OBS_SIZE:] != 0)
+                    )
                     selected = select_search_action_index(result, self.rust_rng)
                     chosen_wire = result.actions[selected]
+
+                    def _search_overrode(wire: str) -> bool | None:
+                        if obs_for_history is None:
+                            return None
+                        try:
+                            top_pairs, _, _ = self.policy.top_joint_actions(
+                                obs_for_history,
+                                sess.mask,
+                                sess.min_switches,
+                                self.space,
+                                limit=1,
+                            )
+                        except Exception:
+                            return None
+                        if not top_pairs:
+                            return None
+                        return str(sess.choice([top_pairs[0][0], top_pairs[0][1]])) != wire
+
                     matched = match_pikapro_choice_to_order(
                         chosen_wire,
                         battle,
@@ -435,6 +526,19 @@ def _make_session_player(
                         team_species=audit.get("root_team_species"),
                     )
                     if matched is not None:
+                        self._record_rust_decision(
+                            mode="rust-search",
+                            chosen_wire=chosen_wire,
+                            history_nonzero=history_nonzero,
+                            search_value=result.value,
+                            top_prob=(
+                                result.probabilities[selected]
+                                if selected < len(result.probabilities)
+                                else None
+                            ),
+                            budget_trimmed=audit.get("budget_trimmed"),
+                            search_overrode_policy=_search_overrode(chosen_wire),
+                        )
                         return matched
                     for fallback_wire in result.actions:
                         matched = match_pikapro_choice_to_order(
@@ -445,6 +549,15 @@ def _make_session_player(
                             team_species=audit.get("root_team_species"),
                         )
                         if matched is not None:
+                            self._record_rust_decision(
+                                mode="rust-search",
+                                chosen_wire=fallback_wire,
+                                history_nonzero=history_nonzero,
+                                search_value=result.value,
+                                top_prob=None,
+                                budget_trimmed=audit.get("budget_trimmed"),
+                                search_overrode_policy=_search_overrode(fallback_wire),
+                            )
                             return matched
                     # The public mirror cannot always rebuild our side exactly (our own
                     # transformed Ditto keeps its pre-Transform moveset there), so none of
@@ -459,8 +572,9 @@ def _make_session_player(
                 sess = self._session_for(battle.battle_tag)
                 if not sess.needs_action:
                     raise ValueError("ChannelSession did not observe Showdown request")
+                obs = self._policy_obs(battle, sess)
                 pairs, _, _ = self.policy.top_joint_actions(
-                    sess.obs, sess.mask, sess.min_switches, self.space, limit=4
+                    obs, sess.mask, sess.min_switches, self.space, limit=4
                 )
                 if not pairs:
                     raise ValueError("rust policy returned no legal joint actions")
@@ -468,6 +582,13 @@ def _make_session_player(
                 chosen_wire = str(sess.choice([a0, a1]))
                 matched = match_pikapro_choice_to_order(chosen_wire, battle, legal)
                 if matched is not None:
+                    self._record_rust_decision(
+                        mode="rust-search-fallback" if self.use_rust_search else "rust",
+                        chosen_wire=chosen_wire,
+                        history_nonzero=bool(
+                            self.uses_v5_history and np.any(obs[RICH_OBS_SIZE:] != 0)
+                        ),
+                    )
                     return matched
                 raise ValueError(
                     f"rust policy selected an order absent from Showdown request: {chosen_wire!r}"
@@ -1316,9 +1437,9 @@ def main() -> int:
                 # Fail closed if the checkpoint version or Champions vocabulary mismatches.
                 load_replication_policy(args.policy_checkpoint, device="cpu")
             elif args.policy_mode in ("rust", "rust-search"):
-                from vgc.rl.rust_policy import load_rust_policy
+                from vgc.rl.v5_live import load_live_rust_policy
 
-                load_rust_policy(args.policy_checkpoint, device="cpu")
+                load_live_rust_policy(args.policy_checkpoint, device="cpu")
             else:
                 if args.policy_mode != "hybrid":
                     raise SystemExit(
