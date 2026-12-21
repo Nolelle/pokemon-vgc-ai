@@ -5,17 +5,14 @@ Reg M-D": doubles, bring-6-pick-4, level 50, Megas allowed. The format offers mu
 consent Open Team Sheets, but the bot rejects them and assumes no opponent sheet on the
 Bo1 ladder. Backed by the local Showdown checkout's `champions` mod, not vanilla gen9.
 
-**Read [CLAUDE.md](CLAUDE.md) for the full handbook** (Champions quirks, gates, exact
-mechanics, closed experiments, commands). When this file and CLAUDE.md disagree,
-CLAUDE.md wins. Human overview: [README.md](README.md).
+**Read [CLAUDE.md](CLAUDE.md) for the rules** (Champions quirks, gates, closed experiments,
+commands) and [docs/handbook/](docs/handbook/README.md) for the detail behind them.
+When this file and CLAUDE.md disagree, CLAUDE.md wins. Human overview: [README.md](README.md).
 
-The live format id is `vgc.config.FORMAT_ID`. Champions v1.3.0 data was exported for M-D
-from Showdown `7aa073fb2e466ad984fa24619312f87e42543a46` (422 legal species/formes,
-178 items, 520 moves, 234 abilities). As of 2026-12-05, `data/usage/set_priors.json` blends
-1,797 rated M-D replays and 39 OTS teams with 106 M-C fallback species (`set_priors_regmc.json`
-and `gen9championsvgc2026regmc-1760.json` chaos fallback until Jan 2027); fold new rated
-M-D games in incrementally. Goal: 1700+ Elo on the public M-D ladder; offline checks do
-not establish that.
+The live format id is `vgc.config.FORMAT_ID`. The Showdown pin and legal counts live in
+`data/champions/mechanics_catalog.json`; the opponent-prior sources live in the `meta` block of
+`data/usage/set_priors.json`. Goal: 1700+ Elo on the public M-D ladder; offline checks do not
+establish that.
 
 ## Testing and iteration preference (2026-09-07)
 
@@ -43,8 +40,9 @@ When diagnosing any bug, loss pattern, or blind spot:
 
 ## Conventions
 
-- `uv` for the environment (`uv sync --extra dev`); `.venv/bin/python`, never a bare
-  `python`. Training code needs `uv sync --extra train` (installs `torch`).
+- `.venv/bin/python`, never a bare `python`. **Never run plain `uv sync` in the main `.venv`**: it
+  removes the patched `pikapro 0.3.0` and `torch`. Use
+  `uv sync --frozen --extra dev --extra train --inexact --no-install-package pikapro`.
 - `src/vgc/` is a proper src-layout package, importable as `vgc` -- not `src.vgc`.
 - **ALL game data must come from `data/champions/*.json`.** Stat Points, not EVs.
   Validate teams with `validate-team gen9championsvgc2026regmd`.
@@ -54,7 +52,8 @@ When diagnosing any bug, loss pattern, or blind spot:
   override.
 - Legacy Node-sim learned Q, opponent-response models, and the pure-RL 100k recipe are
   **closed**. The active playing stack is the patched Rust `pikapro 0.3.0` RL Transformer
-  (`v4c`, `policy_version=4`) paired with Rust lookahead search (`--policy-mode rust-search`).
+  (champion `v4f-sd2` Wave 4, `policy_version=4`; V5 is experimental) paired with
+  Rust lookahead search (`--policy-mode rust-search`).
 
 ## Cursor Cloud specific instructions
 
