@@ -61,9 +61,9 @@ def test_unknown_clock_or_disabled_guard_has_no_limit():
 
 
 def test_budget_formula_and_caps():
-    # (420 - 5*25 - 5) / 25 = 11.6 -> floored to the 10 s tick, under the 12 s cap.
-    assert budget_seconds(_state(420), "normal", CFG, now=0.0).seconds == 10.0
-    # Forced switches are capped at 4 s even though the bank allows 10 s.
+    # (420 - 5*25 - 5) / 25 = 11.6, under the 12 s cap.
+    assert budget_seconds(_state(420), "normal", CFG, now=0.0).seconds == 11.6
+    # Forced switches are capped at 4 s even though the bank allows 11.6 s.
     assert budget_seconds(_state(420), "forced_switch", CFG, now=0.0).seconds == 4.0
     # A rich bank hits the per-kind cap; critical may exceed normal.
     assert budget_seconds(_state(900), "normal", CFG, now=0.0).seconds == 12.0
@@ -72,8 +72,18 @@ def test_budget_formula_and_caps():
     assert budget_seconds(_state(900, cap=9), "normal", CFG, now=0.0).seconds == 4.0
 
 
+def test_subsecond_elapsed_preserves_search_at_380_second_boundary():
+    for kind in ("normal", "critical", "forced_switch"):
+        state = _state(380)
+        before = budget_seconds(state, kind, CFG, now=0.0)
+        after = budget_seconds(state, kind, CFG, now=0.001)
+        assert not after.fallback_only
+        assert 0 <= before.seconds - after.seconds < 0.001
+        assert math.isclose(after.seconds, 4 if kind == "forced_switch" else 9.99996)
+
+
 def test_poor_bank_means_fallback_only():
-    # (140 - 125 - 5)/25 = 0.4 -> floored to 0 s: cannot afford to think.
+    # (140 - 125 - 5)/25 = 0.4 s: cannot afford to think.
     poor = budget_seconds(_state(140), "normal", CFG, now=0.0)
     assert poor.fallback_only and poor.seconds == 0.0
     assert budget_seconds(_state(420, cap=5), "normal", CFG, now=0.0).fallback_only
