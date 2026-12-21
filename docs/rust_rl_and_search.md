@@ -1,10 +1,14 @@
 # Rust VecEnv RL & Live Lookahead Search Architecture
 
-*Last updated: 2026-12-06*
+*Last updated: 2026-12-21*
 
 This document describes the active playing and training architecture of `pokemon-vgc-ai`
 for **Pokemon Showdown Champions VGC 2026 Reg M-D** (`gen9championsvgc2026regmd`, Showdown
-`7aa073fb2`: **422** species/formes, **178** legal items, **520** moves, **234** abilities).
+commit pinned in `data/champions/mechanics_catalog.json`: **422** species/formes, **178** legal
+items, **520** moves, **228** abilities).
+
+**Current champion:** `v4f-sd2` Wave 4 (`runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt`). `v4g` and
+`v4g-sd1` did not beat it. V5 is experimental; see [`v5_master_plan.md`](v5_master_plan.md).
 
 ## Why this architecture
 
@@ -78,7 +82,7 @@ Key characteristics:
   style Expert Iteration loop that uses fog-safe 2-turn regularized `"matrix"` search
   (`search_public_rust`) and Team Preview search (`search_teampreview_rust`) as teachers to
   distill sharper Slot 0 / conditional Slot 1 policies, Team Preview distributions, and
-  blended search/outcome values back into `v4d` (`KL(pi_search || p_theta)` + frozen
+  blended search/outcome values back into the starting model (`v4f` for the champion) (`KL(pi_search || p_theta)` + frozen
   `ref_policy` KL anchor + sliding replay buffer).
 - **Vectorized PPO self-play (`selfplay/train_rust_vec.py`):** plays against a **PFSP
   (Prioritized Fictitious Self-Play)** pool of historical checkpoints plus native Rust
@@ -94,9 +98,11 @@ Key characteristics:
   **250** synthesized Reg M-D teams at `w=2`, **693** Reg M-C meta teams at `w=1`), with
   **0** 6-species overlap against the **9** unseen Reg M-D OTS holdout teams in
   [`data/selfplay/md_holdout_manifest.json`](../data/selfplay/md_holdout_manifest.json).
+- **Champion team pool (`v4f-sd2`):** `data/selfplay/v4f_sd2_regmd_weighted_manifest.json`, **1,077**
+  unique teams (total weight **2,009**), holdout-safe.
 - **Reg M-D opponent set priors:** [`data/usage/set_priors.json`](../data/usage/set_priors.json),
-  rebuilt across **289** species from **1,797** rated (`>=1200`) Reg M-D replays + **39**
-  Reg M-D OTS teams + **106** Reg M-C fallback species (Reg M-C backup at
+  built across **291** species from **9,850** rated (`>=1200`) Reg M-D replays + **154** Reg M-D
+  OTS teams, with Reg M-C fallback species (Reg M-C backup at
   [`data/usage/set_priors_regmc.json`](../data/usage/set_priors_regmc.json); chaos stats
   prefer `gen9championsvgc2026regmd-1760.json` and fall back to `regmc-1760` until Jan 2027).
 
@@ -127,10 +133,10 @@ Key characteristics:
     Matrix's `36.0/48 = 75.0%`). `"matrix"` remains the production default while `"mcts"` and
     `"hybrid"` stay available as opt-in flags.
 
-## Measured progression (`v1` -> `v4d`)
+## Measured progression (`v1` -> `v4f-sd2`)
 
 Full per-generation reports live in [`docs/transformers/README.md`](transformers/README.md).
-All live ladder runs below rejected Open Team Sheets and logged `0` crashes/errors:
+All live ladder runs below rejected Open Team Sheets:
 
 | Generation | Training | Live Search | Public Ladder | Peak Elo | Notes |
 | --- | --- | --- | --- | --- | --- |
@@ -142,7 +148,9 @@ All live ladder runs below rejected Open Team Sheets and logged `0` crashes/erro
 | `v4` | 4.0M scratch (`256×6`, `v3`) | *Not deployed* | — | — | Post-mortem fixed 5 trainer bugs |
 | `v4b` | Distill (`v3d`) + 15M PPO (`256×6`) | Phase 1–2 `10w` + Preview Search | 30–30 + 16–14 (M-C) | **1501** | Beat `v3c` `58.3%` offline; upset `1735` |
 | `v4c` | +5M PPO (`256×6`, `v4`, 95-col obs) | Default `10w` Matrix + PR #60 | **42–18** (M-C) / **10–2** (M-D) | **1573** | `75.0%` M-C gauntlet; Day-0 M-D probe |
-| **`v4d`** | **+3M M-D PPO (`256×6`, `v4`, `319` ab.)** | **Default `10w` Matrix (`md_ladder_01`)** | **38–22 (63.3%, 60g M-D)** | **1456** | **`+109..+163` Elo vs `v4c`; `0` fallbacks** |
+| `v4d` | +3M M-D PPO (`256×6`, `v4`, `319` ab.) | Default `10w` Matrix (`md_ladder_01`) | 38–22 (63.3%, 60g M-D) | **1456** | `+109..+163` Elo vs `v4c`; `0` fallbacks |
+| `v4f` | +3M M-D PPO (1,039 teams) | Default `10w` Matrix (`md_ladder_01`) | 17–13 (30g M-D) | **1447** | `54.9%` raw vs `v4d` on unseen M-D holdouts |
+| **`v4f-sd2` W4** | **Search distillation from `v4f`** | **Default `10w` Matrix, 4 seeds** | **39–21 (65.0%, 60g M-D)** | **1758 in-session** | **Official profile then read about 1407. An earlier 26–34 run had `266` clock fallbacks, since fixed** |
 
 ## Common commands
 
@@ -150,31 +158,28 @@ All live ladder runs below rejected Open Team Sheets and logged `0` crashes/erro
 # 1. Local smoke test (requires local Showdown server on port 8000)
 .venv/bin/python ladder/run_ladder.py --local-smoke --n 2 \
   --policy-mode rust-search --rust-search-mode matrix \
-  --policy-checkpoint runs/rust_v4d_m256_l6_regmd/policy_3000001.pt \
+  --policy-checkpoint runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt \
   --team teams/md_ladder_01.packed.txt
 
 # 2. Public Reg M-D ladder session
 .venv/bin/python ladder/run_ladder.py --n 30 \
   --policy-mode rust-search --rust-search-mode matrix \
-  --policy-checkpoint runs/rust_v4d_m256_l6_regmd/policy_3000001.pt \
+  --policy-checkpoint runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt \
   --team teams/md_ladder_01.packed.txt
 
 # 3. Mirror fidelity & fuzz checks (Reg M-D)
 .venv/bin/python offline/audit_rust_mirror_fidelity.py --battles 100 --random-teams 60 --fail-on-unexplained
 .venv/bin/python offline/fuzz_rust_stack.py --battles 40 --workers 4
 
-# 4. Launch Phase D search-to-policy distillation from promoted v4d
+# 4. Phase D distillation, with the inputs used for v4f-sd2 (choose a new --out)
 .venv/bin/python selfplay/distill_search_rust.py \
-  --init-from runs/rust_v4d_m256_l6_regmd/policy_3000001.pt \
-  --team-manifest data/selfplay/v4d_regmd_weighted_manifest.json --use-manifest-weights \
+  --init-from runs/rust_v4f_m256_l6_regmd/policy_3000019.pt \
+  --team-manifest data/selfplay/v4f_sd2_regmd_weighted_manifest.json --use-manifest-weights \
   --holdout-manifest data/selfplay/md_holdout_manifest.json \
-  --out runs/rust_v4e_phase_d_distill
+  --out runs/<new_run>
 ```
 
-## Next steps toward 1700+ Elo (Reg M-D)
+## Next steps
 
-1. **Re-stamp Reg M-D gates on latest `main` & run Phase D distillation (`v4e`):** distill
-   `v4d` + 2-turn regularized `"matrix"` lookahead and Team Preview search back into `v4d` via
-   `selfplay/distill_search_rust.py` and verify holdout improvement against `v4d`.
-2. **A/B validate & deploy `v4e` on public Reg M-D:** compare `v4e` vs `v4d` (both raw neural
-   and search-vs-search), promote if positive, and push toward 1700+ live Reg M-D Elo.
+The `v4e` steps once listed here are superseded. Current work is recorded at the end of
+`.agents/worklog.md`, and the V5 release criteria are in [`v5_master_plan.md`](v5_master_plan.md).

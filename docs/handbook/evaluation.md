@@ -4,6 +4,14 @@
 > to another file in [this folder](README.md). Dated numbers were true when written. Where this
 > disagrees with `CLAUDE.md`, `CLAUDE.md` wins.
 
+## Short rules
+
+- Use `vgc.evaluation.clustered_interval`, not Wilson, for pools. Correct for multiple subgroups.
+- Cross-session noise is +/-4-6 points, so only a same-session A/B supports a difference.
+- Run `--null-test` (both arms identical, must give 50%) whenever the harness changes.
+- If self-play rarely produces the situation, test on recorded ladder positions.
+- Correctness fixes proven by ground truth need no win-rate A/B and are not strength claims.
+
 ## Multi-team gates: cluster by team, and check your power first
 
 `offline/evaluate_own_spread_pool.py` plays a change against MANY teams

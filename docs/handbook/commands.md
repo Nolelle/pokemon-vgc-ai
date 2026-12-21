@@ -150,3 +150,15 @@ node tools/sim_probe.mjs /Users/edmundyu/code/projects/pokemon-showdown scenario
   index, constrained to `uv.lock` (`.github/scripts/install_python_deps.sh`, Linux only).
 - Not in CI on purpose: win-rate gates, training, ladder play (credentials stay local),
   formatting checks.
+
+## Rebuild the patched simulator
+
+`uv.lock` lists the public `pikapro 0.2.0`, so plain `uv sync` replaces the patched `0.3.0`. The
+sibling checkout already has `patches/pikapro/*.patch` applied. Reinstall from it:
+
+```bash
+uv pip install --python .venv/bin/python --no-deps --force-reinstall /Users/edmundyu/code/projects/pikapro-engine/crates/pikapro-py
+```
+
+`torch` is a `train` extra: the default install must not depend on it. `vgc.node.find_node` selects
+Node 22; override with `VGC_NODE`.

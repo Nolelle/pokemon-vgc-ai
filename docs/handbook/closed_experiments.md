@@ -4,6 +4,14 @@
 > to another file in [this folder](README.md). Dated numbers were true when written. Where this
 > disagrees with `CLAUDE.md`, `CLAUDE.md` wins.
 
+## Closed list
+
+Learned Q, opponent-response models and learned-value blending in the legacy Node-sim search; the
+legacy pure-RL 100k recipe (the Rust RL stack is separate and active); the belief-aware shortlist;
+replacing poke-env with `@pkmn/client` ([battle_parsing.md](battle_parsing.md)); fixed multi-turn
+continuation in the exact judge ([exact_judge.md](exact_judge.md)). M-B-era models do not load on
+current data and are not approved.
+
 ## Counterfactual Q / search integration: closed, do not resume without a new hypothesis
 
 Learned Q(o, a, b) was evaluated against the engineered search evaluator on a powered,

@@ -7,7 +7,8 @@ Bo1 ladder. Backed by the local Showdown checkout's `champions` mod, not vanilla
 
 **Read [CLAUDE.md](CLAUDE.md) for the rules** (Champions quirks, gates, closed experiments,
 commands) and [docs/handbook/](docs/handbook/README.md) for the detail behind them.
-When this file and CLAUDE.md disagree, CLAUDE.md wins. Human overview: [README.md](README.md).
+When this file and CLAUDE.md disagree, CLAUDE.md wins. Put results and
+history in `docs/`, not in either file (see "What belongs in this file" in CLAUDE.md). Human overview: [README.md](README.md).
 
 The live format id is `vgc.config.FORMAT_ID`. The Showdown pin and legal counts live in
 `data/champions/mechanics_catalog.json`; the opponent-prior sources live in the `meta` block of
