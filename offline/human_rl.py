@@ -27,6 +27,8 @@ from selfplay.v5_teacher import save_json
 
 ANCHOR = "human_v1"
 BATCH, STEPS = 400, 8
+# Teaching from replays left the win forecast untrained, so its last layers catch up first.
+WARM, RAMP = 10, 10
 REPLAY_TURNS, REPLAY_PREVIEWS = 192, 64
 
 
@@ -53,6 +55,21 @@ def gain(lp, old, adv):
 def value_loss(model, enc, y):
     v, logit = model.value_from_context(enc.context)
     return v, F.binary_cross_entropy_with_logits(logit, (y + 1) / 2)
+
+
+def warm(model, opt, rows, rng, device):
+    """Fit only the win forecast's own layers to the results of these games."""
+    obs, y = rows["obs"].to(device), rows["target"].to(device)
+    total = []
+    for _ in range(2):
+        for idx in np.array_split(rng.permutation(len(obs) // 64 * 64), STEPS):
+            idx = torch.from_numpy(idx[: len(idx) // 64 * 64]).to(device)
+            _, loss = value_loss(model, model.encode_board(obs[idx]), y[idx])
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            opt.step()
+            total.append(loss.detach())
+    return dict(value_loss=float(torch.stack(total).mean()), drift=0, preview_drift=0, people=0)
 
 
 def update(model, anchor, opt, rows, preview, data, weight, rng, device):
@@ -119,6 +136,8 @@ def train(name, start, weight, games, seed, lr, workers, device="mps"):
     foe.base.band_emb.weight.zero_()
     pool = json.loads((tp.CONTROL / "meta.json").read_text())["train"]
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01, fused=True)
+    head = [p for k, p in model.named_parameters() if "value_head" in k]
+    head_opt = torch.optim.AdamW(head, lr=1e-3, weight_decay=0.01, fused=True)
     rng, dev, history = np.random.default_rng(seed), data.rows(1), []
     near = dev[(data.rating[dev] >= hm.RANGE[0]) & (data.rating[dev] < hm.RANGE[1])]
     near = near[data.kind[near] == 1]
@@ -127,19 +146,24 @@ def train(name, start, weight, games, seed, lr, workers, device="mps"):
         for i in range(games // BATCH):
             begin = time.monotonic()
             rows, preview = play.collect(model, BATCH, seed + i, league=True)
-            stats = update(model, anchor, opt, rows, preview, data, weight, rng, device)
+            if i < WARM:
+                stats = warm(model, head_opt, rows, rng, device)
+            else:
+                for g in opt.param_groups:
+                    g["lr"] = lr * min(1, (i - WARM + 1) / RAMP)
+                stats = update(model, anchor, opt, rows, preview, data, weight, rng, device)
             stats.update(
                 games=(i + 1) * BATCH,
                 score=float((preview["target"].mean() + 1) / 2),
                 seconds=time.monotonic() - begin,
             )
             history.append(stats)
-            if (i + 1) % 25 and (i + 1) * BATCH != games:
+            if (i + 1) % 10 and (i + 1) * BATCH != games:
                 continue
             seen = hm.score(model, data, near, device)
             stats["dev_shown"] = float(np.nanmean(seen["shown"][near]))
             model.band = len(hm.BANDS)
-            part = history[-25:]
+            part = history[-10:]
             mean = {
                 k: round(float(np.mean([h[k] for h in part])), 4)
                 for k in ("score", "drift", "preview_drift", "people", "value_loss", "seconds")

@@ -1,6 +1,6 @@
 # A practice opponent that plays like people
 
-Status 2026-12-22: check 1 passed, check 2 failed. Marks were fixed before any model was trained. No change to the bot,
+Status 2026-12-22: predicts people well, but neither version reached 40% against V5 C. Marks were fixed before any model was trained. No change to the bot,
 champion or defaults, and no ranked games.
 
 ## Question
@@ -156,3 +156,34 @@ All three pass: propose it as a league opponent. Strength without likeness: it i
 strong bot, so drop it. Likeness without strength: keep it as a forecast. Strength without general
 skill: it has only learned to exploit V5 C, so do not use it. Habits (switches, Protects, doubles,
 game length) are reported without a mark.
+
+## Results of the second version, 2026-12-22
+
+**Setting.** 40,000 games each. "Kept" is the share of `human_v1`'s dev gain over flattened V5 C
+left at the end of the run.
+
+| Lambda | Score against V5 C in practice | Dev surprise | Kept |
+|---:|---:|---:|---:|
+| 0.3 | 24% | 1.477 | 98% |
+| **0.1** | **29%** | **1.545** | **66%** |
+| 0.03 | 35% | 1.741 | none |
+
+Lambda 0.1 was the strongest that kept 60%. It continued for 160,000 more games as `human_v2`.
+Its practice score levelled off at 30% to 33% over the last 40,000 games.
+
+**New people.** 385 in range with 4,771 turns and 952 switches, scored once.
+
+| Mark | Result | |
+|---|---|---|
+| Strength: 40% against V5 C | 31.1% [29.0, 33.4]; `human_v1` 19.0% on the same seeds | **failed** |
+| Likeness: half the first model's gain | gain 0.159 [0.127, 0.192] against 0.241 for `human_v1`, 66% kept | passed |
+| General skill: better than `human_v1` against V4 | 30.9% against 19.5%, +11.4 [9.9, 12.9] | passed |
+
+Secondary measures: `human_v2` still beats flattened V5 C on preview (0.336 [0.214, 0.451]) but no
+longer clearly on switching (0.004 [-0.000, 0.007]) or replacements. Switches 8.5%, Protects 15.6%,
+double Protects 3.7% and 7.9 turns per game all lie between V5 C and `human_v1`.
+
+**Verdict.** By the rule above it stays a forecast and test opponent, not a league opponent. For
+forecasting, `human_v1` is the better of the two. The added strength is real skill rather than a
+trick against V5 C, but at these settings strength and likeness trade off: the run that reached 35%
+had lost all of the likeness.
