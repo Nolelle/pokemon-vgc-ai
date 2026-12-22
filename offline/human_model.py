@@ -57,8 +57,8 @@ def load(name, device="cpu"):
 
 
 class Data:
-    def __init__(self):
-        z = np.load(OUT / "labels.npz")
+    def __init__(self, file="labels.npz"):
+        z = np.load(OUT / file)
         self.obs = torch.from_numpy(z["obs"])
         m = z["meta"]
         self.game, self.who, self.rating, self.split, self.kind = m[:, :5].T

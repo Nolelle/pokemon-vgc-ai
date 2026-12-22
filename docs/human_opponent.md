@@ -120,3 +120,39 @@ were run after the failure and do not count towards the mark.
 
 By the rule above, keep it as a forecast of replies and a second test opponent. Do not put it in
 the training league as it is.
+
+# Second version: practice against V5 C, held close to people
+
+Rules and marks below were fixed 2026-12-22 before any training of this version.
+
+## Method
+
+`offline/human_rl.py` starts from `human_v1`. It plays V5 C on the normal practice teams (never the
+held-out teams) and learns from results with the usual clipped update. One weight, lambda,
+multiplies two costs for drifting: the KL divergence from `human_v1` on the positions it reaches,
+and the surprise at training people's real choices. There is no entropy bonus.
+
+Lambda is chosen from 0.03, 0.1 and 0.3 with short runs. Only practice scores against V5 C and the
+surprise on dev people may decide: take the strongest setting that keeps at least 60% of
+`human_v1`'s dev gain over flattened V5 C. If none does, take the one that keeps the most.
+The held-out teams and new test people are not looked at until one final model is named.
+
+## New test people
+
+The first test people have been scored. The new ones are accounts absent from the first data set,
+sharing no six-letter name prefix with it, that pass the same behaviour checks. Their games were
+never used. Minimum in the 1400 to 1649 range: 150 people, 2,000 turns, 400 switches. If downloads
+fall short, the likeness mark stays open rather than being scored on too little.
+
+## Marks
+
+| Mark | Must show |
+|---|---|
+| Strength | at least 40% wins against V5 C: 59 held-out teams, both seats, 6,000 new games, sampled choices, top rating tag |
+| Likeness | on new people, main measure as in check 1 and no temperature for this model: gain over flattened V5 C at least half of `human_v1`'s gain, and its whole 95% range above zero |
+| General skill | against V4 (`A`), which it never practises with, it beats `human_v1`'s win rate with the 95% range above zero |
+
+All three pass: propose it as a league opponent. Strength without likeness: it is only another
+strong bot, so drop it. Likeness without strength: keep it as a forecast. Strength without general
+skill: it has only learned to exploit V5 C, so do not use it. Habits (switches, Protects, doubles,
+game length) are reported without a mark.
