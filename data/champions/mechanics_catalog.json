@@ -3,8 +3,8 @@
   "generated_from": {
     "format_id": "gen9championsvgc2026regmd",
     "mod": "champions",
-    "showdown_repo": "/Users/edmundyu/code/projects/pokemon-vgc-ai/runs/v5_calibration/simulator",
-    "showdown_commit": "80f356529dae27e9a79b59eb1c63dcbf3a3ed46b"
+    "showdown_repo": "/Users/edmundyu/code/projects/pokemon-vgc-ai/runs/diagnosis_v1/simulator",
+    "showdown_commit": "74a9e01ef58fcef28058118cd5a6c46ee94af934"
   },
   "format": {
     "game_type": "doubles",
