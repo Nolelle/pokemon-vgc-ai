@@ -60,7 +60,7 @@ The gain over the baseline must have a 95% range above zero, resampling people.
 
 **Guards.** None may be worse than the baseline with its whole 95% range below zero:
 the same measure over all ratings; the measure with guessed moves left in; switch or not
-(Brier score per slot); target given the move; replacements; team preview.
+(Brier score for the left slot); target given the move; replacements; team preview.
 
 ## Check 2: strength
 
