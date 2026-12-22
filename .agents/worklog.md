@@ -1503,3 +1503,10 @@
 - Checks: shared update matches the old one within CPU/GPU rounding; ruff clean; gates, unit suite and trainer check run after this commit.
 - Next: owner decides whether round two gets its own PR. The big run still needs approval.
 - Open: PR 84's unit check fails in tests/test_v5_full_game.py (from the base branch; needs local runs/v5_campaign_long/meta.json).
+
+## 2026-12-22 11:50 – Claude Code / Opus
+- Did: Owner asked for round two in PR 84, so claude/speed-round-2 was fast-forwarded into claude/project-thread-v28f55. PR stays unmerged.
+- Files: .agents/worklog.md
+- Checks: at 027fdaf all 3 gates PASS (run one at a time; together they clash on port 8000), unit suite 1950 passed, 1 failed (known V5 C Showdown-pin test), trainer check with stop, resume and mode change ran.
+- Next: owner reviews PR 84; the base branch claude/project-thread-zbk4cy must reach main first.
+- Open: re-run the gates on the launch commit before any big run, which still needs approval.
