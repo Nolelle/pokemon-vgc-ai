@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import numpy as np
 import pikapro
 import torch
+import torch.nn.functional as F
 
 SHARDS = 10
 
@@ -52,6 +53,31 @@ class Seating:
         return pikapro.Battle(format_id, pair, **kwargs)
 
 
+class LeanEncoder(torch.nn.Module):
+    """The pre-norm ReLU `nn.TransformerEncoder`, without its overhead on small CPU batches."""
+
+    def __init__(self, encoder):
+        super().__init__()
+        for x in encoder.layers:
+            plain = x.norm_first and x.activation is F.relu and x.self_attn.batch_first
+            if not plain or x.training or encoder.norm is not None:
+                raise ValueError("Unsupported transformer layer")
+        self.layers = encoder.layers
+
+    def forward(self, x):
+        batch, tokens, width = x.shape
+        for layer in self.layers:
+            attn = layer.self_attn
+            y = layer.norm1(x).view(-1, width)
+            y = F.linear(y, attn.in_proj_weight, attn.in_proj_bias)
+            y = y.view(batch, tokens, 3, attn.num_heads, -1).permute(2, 0, 3, 1, 4)
+            y = F.scaled_dot_product_attention(*y.unbind(0)).transpose(1, 2).reshape(-1, width)
+            x = x + attn.out_proj(y).view_as(x)
+            y = layer.norm2(x).view(-1, width)
+            x = x + layer.linear2(F.relu(layer.linear1(y))).view_as(x)
+        return x
+
+
 def _start(build, pool, learner, opponent, nice, own, gradients):
     torch.set_num_threads(1)
     if nice:
@@ -68,6 +94,8 @@ def _start(build, pool, learner, opponent, nice, own, gradients):
     student = build()
     student.load_state_dict(learner, assign=True)
     _STATE.update(student=student.eval().requires_grad_(True), gradients=gradients)
+    for model in (*models, student):
+        model.base.board = LeanEncoder(model.base.board)
 
 
 def _learn(slot, rows, preview, totals, fresh):

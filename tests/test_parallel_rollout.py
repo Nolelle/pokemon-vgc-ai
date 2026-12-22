@@ -83,6 +83,13 @@ def test_our_team_always_sits_with_the_learner(monkeypatch, league):
     assert all(set(pair) <= foes for pair in played)
 
 
+def test_lean_encoder_matches_the_standard_one():
+    encoder = tiny().base.board
+    x = torch.randn(9, 13, 32)
+    with torch.no_grad():
+        torch.testing.assert_close(parallel_rollout.LeanEncoder(encoder)(x), encoder(x))
+
+
 def test_split_rows_covers_every_row():
     from selfplay.shared_update import split_rows
 
