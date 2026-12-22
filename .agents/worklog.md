@@ -1510,3 +1510,10 @@
 - Checks: at 027fdaf all 3 gates PASS (run one at a time; together they clash on port 8000), unit suite 1950 passed, 1 failed (known V5 C Showdown-pin test), trainer check with stop, resume and mode change ran.
 - Next: owner reviews PR 84; the base branch claude/project-thread-zbk4cy must reach main first.
 - Open: re-run the gates on the launch commit before any big run, which still needs approval.
+
+## 2026-12-22 17:20 – Claude Code / Opus
+- Did: Owner approved merging everything. PR 85 (branch claude/v5-research-main) takes the V5 research to main; PR 84 follows with main as its base. Showdown synced to afbe26a9c.
+- Files: tests/test_v5_full_game.py (now uses committed teams, so it runs on GitHub), data/champions/mechanics_{catalog,coverage}.json
+- Checks: at 2d0f6fc all 3 gates PASS (129, 57 and 19 tests); before the sync, unit suite 1950 passed, 1 failed (known V5 C Showdown-pin test, needs local checkpoints).
+- Next: AFK endurance test of the new trainer, then the owner decides on the big run. Re-run the gates on the launch commit.
+- Open: PR 85 changes live play slightly: clock.py no longer rounds thinking time down to a whole 10 s tick.
