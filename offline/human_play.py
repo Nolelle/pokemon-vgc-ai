@@ -59,16 +59,24 @@ def habits(r):
     )
 
 
+def cool(model, heat):
+    """Divide the move and preview scores by heat before sampling (exploration only)."""
+    for part in ("slot0_logits", "slot1_logits", "preview_logits"):
+        real = getattr(type(model), part)
+        setattr(model, part, lambda *a, real=real: real(model, *a) / heat)
+
+
 def play(job):
-    name, band, block = job
+    name, band, heat, block = job
     if name not in _CACHE:
         _CACHE[name] = hm.load(name)
         _CACHE.setdefault("v5", hm.load("v5"))
     model = _CACHE[name]
     model.band = band
+    cool(model, heat)
     rows = [(t, 1.0) for t in tg.teams()]
     r, pv = tp.collect(model, rows, None, SIZE, FIRST + block, "cpu", opponent=_CACHE["v5"])
-    return name, band, block, ((pv["target"] + 1) / 2).tolist(), habits(r)
+    return name, band, heat, block, ((pv["target"] + 1) / 2).tolist(), habits(r)
 
 
 def seats(block, count):
@@ -83,21 +91,23 @@ def seats(block, count):
 
 def main():
     name, total = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 6000
-    arms = [(name, b) for b in range(4)] + [("v5", 0)]
+    arms = [(name, b, 1.0) for b in range(4)] + [("v5", 0, 1.0)]
+    arms += [(name, 3, 0.5), (name, 3, 0.1)]  # explains a failure; never part of the mark
     jobs = [(*a, b) for b in range(total // SIZE) for a in arms]
     won, seen = defaultdict(dict), defaultdict(lambda: defaultdict(int))
     with get_context("spawn").Pool(4, _init) as workers:
-        for n, band, block, points, h in workers.imap_unordered(play, jobs):
-            won[n, band][block] = points
+        for n, band, heat, block, points, h in workers.imap_unordered(play, jobs):
+            won[n, band, heat][block] = points
             for k, v in h.items():
-                seen[n, band][k] += v
+                seen[n, band, heat][k] += v
     count = len(tg.teams())
     drawn = np.concatenate([seats(b, count) for b in range(total // SIZE)])
     out = {"teams": count, "games per arm": total}
-    for n, band in arms:
-        x = np.concatenate([won[n, band][b] for b in range(total // SIZE)])
-        h = seen[n, band]
+    for n, band, heat in arms:
+        x = np.concatenate([won[n, band, heat][b] for b in range(total // SIZE)])
+        h = seen[n, band, heat]
         label = "V5 C against itself" if n == "v5" else f"rating band {band}"
+        label += "" if heat == 1 else f", scores divided by {heat}"
         out[label] = dict(
             win=tg.interval(x, drawn[:, 0]),
             switches=round(100 * h["switches"] / h["slots"], 1),

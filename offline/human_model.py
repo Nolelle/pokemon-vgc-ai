@@ -191,7 +191,7 @@ def fit_heats(model, data, device, limit=8000):
     for kind, name in ((0, "preview"), (1, "shown"), (2, "full")):
         rows = data.rows(0, (kind,))
         rows = rng.permutation(rows)[:limit]
-        grid = np.geomspace(0.5, 8, 25)
+        grid = np.geomspace(0.5, 128, 33)
         cost = [np.nanmean(score(model, data, rows, device, (h, h, h))[name]) for h in grid]
         heats.append(float(grid[int(np.argmin(cost))]))
     return tuple(heats)
