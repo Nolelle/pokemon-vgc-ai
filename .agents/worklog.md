@@ -1496,3 +1496,10 @@
 - Checks: 3 gates PASS at 78df2d2; unit suite 1946 passed, 1 failed (known V5 C Showdown-pin test); ruff clean.
 - Next: owner decides on the big run; then settle configs/v5_big.json mix, re-run the gates on the launch commit and start.
 - Open: longest run of the new trainer is 4,000 games.
+
+## 2026-12-22 11:45 – Claude Code / Opus
+- Did: Opened PR 84 (round one, base claude/project-thread-zbk4cy, not merged). Round two on local branch claude/speed-round-2: CPU helpers share each learning step with the GPU (same maths, no stale weights), 5 shards of 40 games, leaner CPU transformer pass. AFK 134 games/s, daytime 104.
+- Files: selfplay/{shared_update,parallel_rollout,train_v5_big}.py, offline/bench_v5_training.py, tests/test_parallel_rollout.py, docs/training_speed.md
+- Checks: shared update matches the old one within CPU/GPU rounding; ruff clean; gates, unit suite and trainer check run after this commit.
+- Next: owner decides whether round two gets its own PR. The big run still needs approval.
+- Open: PR 84's unit check fails in tests/test_v5_full_game.py (from the base branch; needs local runs/v5_campaign_long/meta.json).

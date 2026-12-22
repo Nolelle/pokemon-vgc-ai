@@ -4,6 +4,9 @@ Measured 2026-12-22 on a 12-core M4 Pro (8 performance, 4 efficiency), 16 GPU co
 Workload: V5 C (six layers, width 256), 200 games per batch, eight updates, 40% self-play and
 60% against a snapshot. Reproduce with `python -m offline.bench_v5_training`.
 
+**Current settings (second round, below):** AFK about 134 games/s, daytime about 104, both measured
+while the Mac was in use. Sections up to "Trainer" describe the first round.
+
 ## Where the time went
 
 - Random-choice battles run at roughly 10,000 to 17,000 per CPU-second in pikapro. V5 training
@@ -98,9 +101,43 @@ within error. Overlap therefore bought no clear strength per hour here. Do not u
 Limits: two training seeds, and intervals cover match luck, not training-run luck. The cost may be
 smaller at the fine-tuning learning rate (1e-5 for most weights), which this check does not measure.
 
+## Second round: shared learning
+
+After the first round a batch spent 43% of its time playing (GPU idle) and 57% learning (CPU cores
+idle). The GPU was already near its limit: it sustains about 3.8 TFLOPS on a large matrix product,
+and rewriting or half-precision attention gained 10% at most. Five cores computing gradients
+together matched the GPU's rate (about 4,100 against 4,400 rows/s), so the idle side was the waste.
+
+- **Shared learning** (`selfplay/shared_update.py`): each minibatch is split between the GPU and the
+  collector processes and the gradients are added before one ordinary optimizer step. Weights are
+  never stale, unlike overlap. After three batches (24 steps) the weights differed from the old
+  update's by 2.5e-7 RMS against 4.3e-4 of movement, the size of the old update's own GPU-to-CPU
+  difference. No matches were played, because the mathematics is unchanged.
+- PyTorch keeps the last Metal commands unsent until something waits on the GPU, which cost about
+  30 ms of a 130 ms step. Recording an `Event` sends them.
+- **Five shards of 40 games** instead of ten of 20: network calls averaged only 13 rows. Playing
+  went from about 253 to 294 games/s with five workers. Six workers were slower than five.
+- **`LeanEncoder`** skips `nn.TransformerEncoder` overhead on the CPU, for about 4% overall.
+
+Measured 2026-12-22 with the Mac in ordinary use, so the first round's figures are lower than above:
+
+| Setup | Games/s | Hours per million games |
+|---|---:|---:|
+| First round AFK: 4 workers, GPU learns alone | 83 to 96 | 2.9 to 3.3 |
+| First round daytime: 2 workers, nice 10 | 86 | 3.2 |
+| **AFK:** 5 workers, GPU share 0.55 | 134 over 22,000 games, 137 to 149 in short runs | 2.1 |
+| **Daytime:** 3 workers, nice 10, GPU share 0.65 | 104 | 2.7 |
+
+The same probe as before saw no GPU job over 16.7 ms under either new setting (worst 9 ms). CPU jobs
+stayed at a 6 ms median. The 22,000 games took under 3 minutes with no thermal warning; hours-long
+runs at five workers are untested.
+
+Untried: letting the GPU play some games while the workers play. It plays 40 games in about 0.58 s
+against 0.68 s for a worker shard, so the estimated gain is 5 to 10%.
+
 ## Trainer
 
-`selfplay/train_v5_big.py` uses these collectors, always with current weights. It is not approved to
+`selfplay/train_v5_big.py` uses shared learning and always plays with current weights. It is not approved to
 run at scale; see the big-run plan.
 
 ```bash
@@ -113,14 +150,14 @@ resumes without changing the games. The config pins the start checkpoint, our te
 the frozen opponents by content; a changed file or mix refuses to resume. Opponent shares are
 counts in the repeating `mix` list. Older trainers still use the slower collectors.
 
-Checked for up to 4,000 games: seating, identical games from 2 and 4 workers, and scores in line
-with `trial_practice.py own`. Stop-and-resume is bit-identical on the CPU. On Metal, repeating one
-update differs by about 1e-6, so repeated runs drift apart after about nine batches.
+Before shared learning, checked for up to 4,000 games: seating, identical games from 2 and 4
+workers, and scores in line with `trial_practice.py own`. On Metal, repeating one update differs by
+about 1e-6, so repeated runs drift apart after about nine batches.
 
 ## Open before a long run
 
-- Sharded seeds give different games from the old serial collector for the same batch seed. Worker
-  count does not change the games, so a run may switch between daytime and AFK settings.
+- Sharded seeds give different games from the old serial collector, and five shards give different
+  games from ten, for the same batch seed. Worker count does not change the games, so a run may switch between daytime and AFK settings.
 - The gates pass on this branch against a Showdown checkout at the pinned commit
   (`VGC_SHOWDOWN_REPO`). The default local checkout is behind the pin and blocks them.
   Each new commit makes the certificates stale, so re-run the gates after the last commit.

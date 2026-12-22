@@ -37,7 +37,7 @@ from selfplay.v5_teacher import save_json
 ROOT = Path("runs/v5_big")
 ARMS = ("own", "normal")
 # (helper processes, niceness, GPU's share of learning). Measured in docs/training_speed.md.
-MODES = {"daytime": (2, 10, 0.75), "afk": (5, 0, 0.5)}
+MODES = {"daytime": (3, 10, 0.65), "afk": (5, 0, 0.55)}
 BATCH = 200
 EVERY = 10_000
 MODEL_SEED = 12600000
