@@ -7,6 +7,7 @@ seeds and game count. Only the teams on the board differ.
   rival   the learner holds the other team and only ever faces a frozen model with our team
   spar    continues "own", with rivals in place of the two oldest league opponents
   stay    continues "own" unchanged (the control for spar)
+  steady  "own" with five times the games behind each update (so a fifth of the updates)
   ladder  our ranked team in one seat, teams rebuilt from public ladder games in the other
 A trial never changes the champion or any default. Resume by repeating the command.
 """
@@ -33,7 +34,7 @@ from selfplay.v5_teacher import save_json
 ROOT = Path("runs/trial_practice")
 PARENT = Path("runs/v5_extended/12600000/C/latest.pt")
 OWN = Path("teams/md_ladder_01.packed.txt")
-ARMS = ("normal", "own", "ladder", "rival", "spar", "stay")
+ARMS = ("normal", "own", "ladder", "rival", "spar", "stay", "steady")
 OURS = ROOT / "own_92000000/latest.pt"  # the frozen own-team model rivals train against
 RIVAL = ROOT / "rival_94000000/policy_40000.pt"
 BATCH = 200
@@ -81,7 +82,7 @@ def pools_for(arm):
     ladder = json.loads((ROOT / "teams.json").read_text())["train"]
     rows = {
         "normal": None,
-        **dict.fromkeys(("own", "rival", "spar", "stay"), normal),
+        **dict.fromkeys(("own", "rival", "spar", "stay", "steady"), normal),
         # Square root keeps common teams common without letting a few dominate.
         "ladder": [(r["team"], r["games"] ** 0.5) for r in ladder],
     }[arm]
@@ -120,12 +121,13 @@ def main():
     target = load(OURS, args.device)[0].requires_grad_(False) if args.arm == "rival" else None
     if args.arm == "spar":
         champion = parent = load(RIVAL, args.device)[0].requires_grad_(False)
-    done = len(history) * BATCH
+    size = BATCH * 5 if args.arm == "steady" else BATCH
+    done = len(history) * size
     if done >= EVERY:
         recent = load(folder / f"policy_{done // EVERY * EVERY}.pt", args.device)[0].requires_grad_(
             False
         )
-    for i in range(len(history), args.games // BATCH):
+    for i in range(len(history), args.games // size):
         start = time.monotonic()
         kind = MIX[i % len(MIX)]
         foe = {"self": None, "champion": champion, "historical": parent, "recent": recent}[kind]
@@ -135,14 +137,14 @@ def main():
             model,
             normal,
             rows,
-            BATCH,
+            size,
             args.seed + i,
             args.device,
             opponent=foe,
             learner=int(args.arm == "rival"),
         )
         stats = update(model, opt, "v53", r, pv, args.seed + i, args.device)
-        stats.update(games=(i + 1) * BATCH, kind=kind, seconds=time.monotonic() - start)
+        stats.update(games=(i + 1) * size, kind=kind, seconds=time.monotonic() - start)
         if kind != "self":
             stats["score"] = float((pv["target"].mean() + 1) / 2)
         history.append(stats)
