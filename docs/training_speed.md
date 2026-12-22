@@ -40,7 +40,7 @@ Four back-to-back 40,000-game trainings with 4 collectors, no other heavy job ru
 
 Overlap starts near 172 and settles around 150, with a slower stretch in run 1 whose cause is
 unknown. macOS reported no thermal warning, swap did not grow, and system free memory stayed at
-72% or more (85% when idle). The longest continuous load tested is 22 minutes.
+71% or more (85% when idle). The longest continuous load tested is 22 minutes.
 
 ## Settings
 
