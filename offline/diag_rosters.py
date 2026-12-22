@@ -158,6 +158,20 @@ def distinct_versions(ranked, need):
     return chosen
 
 
+def supported(member, facts):
+    """Keep only sets that agree with what was publicly revealed, and that hold an item."""
+    fields = member.split("|")
+    item, moves = pool.to_id(fields[2]), {pool.to_id(m) for m in fields[4].split(",")}
+    if not item:
+        return False
+    items = facts["items"]
+    if items and items[item] < 0.2 * max(items.values()):
+        return False
+    common = max(facts["moves"].values(), default=0)
+    seen = [m for m, n in facts["moves"].most_common(4) if n >= 2 and n >= 0.5 * common]
+    return moves.issuperset(seen)
+
+
 def sampled_teams(options, count, seed):
     """Plausible alternatives: each member drawn from its best-supported distinct sets."""
     rng = np.random.default_rng(seed)
@@ -166,7 +180,7 @@ def sampled_teams(options, count, seed):
         unique = {}
         for member, score, _ in rows:
             unique.setdefault(sets_of(member), (member, score[0]))
-        ranked[species] = list(unique.values())[:6]
+        ranked[species] = list(unique.values())[:12]
     teams = []
     for _ in range(count * 20):
         members, items = [], set()
@@ -204,14 +218,26 @@ def build():
                     evidence[s][name].update(values)
         ready = [row[1] for row in pool.candidates(forms, evidence, exact[forms], by_species)]
         options = pool.ranked_options(forms, evidence, by_species)
+        for s in forms:
+            kept = [row for row in options[s] if supported(row[0], evidence[s])]
+            options[s] = kept or options[s]
         mixed = [team for _, team, _ in pool.recombine(forms, options)][:20]
-        varied = sampled_teams(options, 30, battle_number(games[0]["tag"]))
+        varied = sampled_teams(options, 60, battle_number(games[0]["tag"]))
         teams = list(dict.fromkeys(ready + mixed + varied))
+        misses = {
+            t: sum(not supported(m, evidence[pool.member_species(m)]) for m in t.split("]"))
+            for t in teams
+        }
         verdicts = showdown_legality(teams)
         if verdicts is None:
             raise RuntimeError("Showdown validation did not run")
         legal = [t for t, ok in zip(teams, verdicts, strict=True) if ok]
-        versions = distinct_versions(legal, VERSIONS)
+        # Prefer teams in which every set agrees with the evidence; relax only if needed.
+        for allowed in range(7):
+            agreeing = [t for t in legal if misses[t] <= allowed]
+            if len({sets_of(t) for t in agreeing}) >= VERSIONS:
+                break
+        versions = distinct_versions(agreeing, VERSIONS)
         if len(versions) != VERSIONS or any(pool.form_roster(v) != forms for v in versions):
             raise ValueError(f"Too few legal versions for {forms}: {len(versions)}")
         picks = Counter(g["pick"] for g in games)
@@ -231,12 +257,13 @@ def build():
                 openings=complete_openings(early),
                 late_openings=complete_openings(late),
                 versions=versions,
+                sets_against_evidence=[misses[v] for v in versions],
                 evidence={
                     s: {k: dict(v) for k, v in facts.items()} for s, facts in evidence.items()
                 },
             )
         )
-        print(len(games), wins, len(legal), forms, flush=True)
+        print(len(games), wins, len(legal), rows[-1]["sets_against_evidence"], forms, flush=True)
     result = dict(
         rosters=rows,
         logs={p: digest(p) for p in LOGS},
