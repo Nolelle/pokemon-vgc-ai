@@ -13,8 +13,10 @@ import multiprocessing as mp
 import os
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
+from types import SimpleNamespace
 
 import numpy as np
+import pikapro
 import torch
 
 SHARDS = 10
@@ -30,11 +32,30 @@ def shard_sizes(count: int, shards: int = SHARDS) -> list[int]:
     return [2 * (pairs + (i < extra)) for i in range(min(shards, count // 2))]
 
 
-def _start(build, pool, learner, opponent, nice):
+class Seating:
+    """Build battles with our team in seat (game % 2), where league learners sit.
+
+    The other seat draws from the pool with its own generator. Battle seeds are untouched.
+    """
+
+    def __init__(self, own: str, pool, seed: int):
+        teams, weights = zip(*pool, strict=True)
+        self.own, self.teams = own, teams
+        self.probs = np.array(weights, dtype=float) / sum(weights)
+        self.rng, self.game = np.random.default_rng(seed), 0
+
+    def __call__(self, format_id, teams, **kwargs):
+        foe = self.teams[self.rng.choice(len(self.teams), p=self.probs)]
+        pair = [foe, self.own] if self.game % 2 else [self.own, foe]
+        self.game += 1
+        return pikapro.Battle(format_id, pair, **kwargs)
+
+
+def _start(build, pool, learner, opponent, nice, own):
     torch.set_num_threads(1)
     if nice:
         os.nice(nice)
-    _STATE.update(pool=pool, shared=(learner, opponent))
+    _STATE.update(pool=pool, own=own, shared=(learner, opponent))
     # The models read the shared weights directly; the parent only writes between batches.
     models = []
     for weights in (learner, opponent):
@@ -45,22 +66,33 @@ def _start(build, pool, learner, opponent, nice):
 
 
 def _play(count, seed, league):
-    from selfplay.v5_league_rollout import collect
+    from selfplay import v5_league_rollout, v53_rollout
 
     learner, opponent = _STATE["models"]
-    rows, preview = collect(
-        learner, _STATE["pool"], count, seed, "cpu", opponent=opponent if league else None
-    )
+    battles = pikapro
+    if _STATE["own"] is not None:
+        # The collectors stay frozen for finished campaigns, so only their simulator is swapped.
+        names = {k: v for k, v in vars(pikapro).items() if not k.startswith("__")}
+        seating = Seating(_STATE["own"], _STATE["pool"], seed + 7)
+        battles = SimpleNamespace(**{**names, "Battle": seating})
+    v5_league_rollout.pikapro = v53_rollout.pikapro = battles
+    try:
+        rows, preview = v5_league_rollout.collect(
+            learner, _STATE["pool"], count, seed, "cpu", opponent=opponent if league else None
+        )
+    finally:
+        v5_league_rollout.pikapro = v53_rollout.pikapro = pikapro
     return tuple({k: v.numpy() for k, v in group.items()} for group in (rows, preview))
 
 
 class ParallelCollector:
     """Worker processes that share one copy of the learner's and the opponent's weights.
 
-    `build` must be picklable and return a CPU policy with the learner's architecture.
+    `build` must be picklable and return a CPU policy with the learner's architecture. With `own`,
+    that packed team fills the learner's seat, or alternating seats when both seats learn.
     """
 
-    def __init__(self, build: Callable, pool, workers: int, *, nice: int = 0):
+    def __init__(self, build: Callable, pool, workers: int, *, nice: int = 0, own=None):
         if workers < 1:
             raise ValueError("Expected at least one worker")
         state = build().state_dict()
@@ -72,7 +104,7 @@ class ParallelCollector:
             workers,
             mp_context=mp.get_context("spawn"),
             initializer=_start,
-            initargs=(build, pool, *self._weights, nice),
+            initargs=(build, pool, *self._weights, nice, own),
         )
 
     def _write(self, slot: int, model) -> None:

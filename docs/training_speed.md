@@ -98,9 +98,23 @@ within error. Overlap therefore bought no clear strength per hour here. Do not u
 Limits: two training seeds, and intervals cover match luck, not training-run luck. The cost may be
 smaller at the fine-tuning learning rate (1e-5 for most weights), which this check does not measure.
 
+## Trainer
+
+`selfplay/train_v5_big.py` uses these collectors, always with current weights. It is not approved to
+run at scale; see the big-run plan.
+
+```bash
+caffeinate -i .venv/bin/python -m selfplay.train_v5_big configs/v5_big.json \
+    --arm own --seed 95000000 --games 500000 --mode afk   # or --mode daytime
+```
+
+Repeat the command to resume from the last 10,000-game checkpoint. The mode may change between
+resumes without changing the games. The config pins the start checkpoint, our team, the pool and
+the frozen opponents by content; a changed file or mix refuses to resume. Opponent shares are
+counts in the repeating `mix` list. Older trainers still use the slower collectors.
+
 ## Open before a long run
 
-- No existing trainer uses `ParallelCollector` yet; the finished campaigns pin their source hashes.
 - Sharded seeds give different games from the old serial collector for the same batch seed. Worker
   count does not change the games, so a run may switch between daytime and AFK settings.
 - The gates pass on this branch against a Showdown checkout at the pinned commit

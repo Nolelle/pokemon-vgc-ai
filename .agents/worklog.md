@@ -1482,3 +1482,10 @@
 - Checks: 3 gates PASS before the matches; 2 seeds, 40k games per arm, 2,048 games per comparison per seed.
 - Next: wire ParallelCollector into the big run's trainer, then re-run the gates after the last commit.
 - Open: daytime comfort is only estimated by a timing probe; nobody has used the Mac during a run.
+
+## 2026-12-22 04:45 – Claude Code / Opus
+- Did: Added selfplay/train_v5_big.py: V5 C continued from 1.5M with CPU collectors, no overlap, daytime/AFK modes, own and normal arms, opponents and mix from configs/v5_big.json. trial_practice.py untouched (zbk4cy owns it).
+- Files: selfplay/{train_v5_big,parallel_rollout}.py, configs/v5_big.json, tests/test_parallel_rollout.py, docs/training_speed.md
+- Checks: seating tests pass for both learner sides and self-play; on CPU, stop-and-resume in another mode gave bit-identical weights and kept the optimizer state. GPU check pending.
+- Next: short GPU check when zbk4cy frees the chip. The big run needs the owner's approval.
+- Open: opponent mix and total games are undecided (trial C).
