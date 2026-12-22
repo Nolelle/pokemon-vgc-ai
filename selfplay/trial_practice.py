@@ -7,7 +7,7 @@ seeds and game count. Only the teams on the board differ.
   rival   the learner holds the other team and only ever faces a frozen model with our team
   spar    continues "own", with rivals in place of the two oldest league opponents
   stay    continues "own" unchanged (the control for spar)
-  steady  "own" with five times the games behind each update (so a fifth of the updates)
+  steady  "own" with 2.5 times the games behind each update, and as many fewer updates
   ladder  our ranked team in one seat, teams rebuilt from public ladder games in the other
 A trial never changes the champion or any default. Resume by repeating the command.
 """
@@ -121,7 +121,7 @@ def main():
     target = load(OURS, args.device)[0].requires_grad_(False) if args.arm == "rival" else None
     if args.arm == "spar":
         champion = parent = load(RIVAL, args.device)[0].requires_grad_(False)
-    size = BATCH * 5 if args.arm == "steady" else BATCH
+    size = 500 if args.arm == "steady" else BATCH  # 1,000 needs 14 GB per run
     done = len(history) * size
     if done >= EVERY:
         recent = load(folder / f"policy_{done // EVERY * EVERY}.pt", args.device)[0].requires_grad_(
