@@ -1461,3 +1461,10 @@
 - Split V5 research onto `research/v5-experiments` (PR #80) and added `src/vgc/rl/v5_live.py`, `ladder/run_ladder.py`, and `tests/test_v5_live_ladder.py` on `feat/v5-live-ladder` with zero edits to hashed training files.
 - Verified bit-exact (`atol=0`) loading of `runs/v5_extended/12600000/C/policy_1500000.pt`, public/private boundaries, and `ContextOrder` isolation across `V5RustExactMirror` branches.
 - 63 focused pytest tests and `ruff check` passed; 4 `--local-smoke` games on CPU (2 `rust`, 2 `rust-search` at 4w/4a/2s) finished 4–0 with 0 fallbacks, non-zero history from Turn 2 onward, and 4/9 search overrides. No public ladder games launched.
+
+## 2026-12-22 02:25 – Claude Code / Opus
+- Did: V5 training speed work (worktree .claude/worktrees/sim-speed). Short runs: 64 games/s before, about 100 with CPU collectors, about 172 when games are played during the update (fell to 136 after 3 min, cause unknown). Faster pikapro builds gave no training gain; keep the installed one.
+- Files: docs/training_speed.md, selfplay/parallel_rollout.py, offline/{bench_v5_training,v5_overlap_check}.py, src/vgc/rl/*, selfplay/train_v53.py
+- Checks: CPU collection fingerprints identical to the old code; unit suite 1943 passed, 1 failed (known V5 C source-fingerprint test); ruff clean. Integration tests and gates not run.
+- Next: when the GPU is free, run v5_overlap_check (both arms, 2 seeds, then compare), a quiet 15 min sustained run, and a daytime setting (2 workers, --nice 10).
+- Open: the other thread is using the GPU and will message when done. Overlap's effect on learning is unproven.
