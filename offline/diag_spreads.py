@@ -130,7 +130,7 @@ def explains(species, hypothesis, item, ability, kind, obs):
     return knockout or result.min_percent - 2 <= seen
 
 
-def replay_memory(state_path):
+def replay_memory(state_path, cutoff=None):
     """Feed only the saved player-visible messages through the live parser and memory."""
     bundle = json.loads(open(state_path).read())
     keys = (
@@ -155,7 +155,7 @@ def replay_memory(state_path):
     corrected(player._memory_for_tag(tag))
 
     async def run():
-        for message in bundle["messages"]:
+        for message in bundle["messages"][:cutoff]:
             if len(message) > 1 and message[1] in ("win", "tie"):
                 break
             await player._handle_battle_message([[f">{tag}"], [str(p) for p in message]])
