@@ -24,7 +24,7 @@ from offline import diag_rosters as dr
 from offline import diag_skills as sk
 from offline import v5_coverage_pool as pool
 from offline.v5_coverage_pool import species_id
-from vgc.data import load_moves, load_natures, load_species
+from vgc.data import load_items, load_moves, load_natures, load_species
 from vgc.mechanics_state import champions_max_pp
 from vgc.rl.context_order import ContextOrder
 
@@ -77,6 +77,7 @@ class Seat:
         self.order = list(brought) + [s for s in self.mons if s not in brought]
         self.brought = list(brought)
         self.active = {"a": None, "b": None}
+        self.offer_mega = False  # set by watchers; earlier studies ran without it
 
     def stats(self, mon, forme=None):
         base = load_species()[forme or mon["forme"]]["baseStats"]
@@ -149,6 +150,10 @@ class Seat:
                     )
                 )
             active.append({"moves": moves})
+            stone = load_items().get(self.mons[s]["item"]) or {}
+            users = {pool.to_id(u) for u in stone.get("itemUser") or []}
+            if self.offer_mega and stone.get("megaStone") and self.mons[s]["forme"] in users:
+                active[-1]["canMegaEvo"] = True
         return {
             "active": active,
             "side": {
@@ -188,6 +193,8 @@ class Seat:
                 mon["ability"] = mon["base_ability"] = pool.to_id(
                     next(iter(forme["abilities"].values()))
                 )
+        elif kind == "-mega":
+            self.offer_mega = False  # one per side and battle
         elif kind == "-status":
             mon["status"] = p[3]
         elif kind == "-curestatus":
@@ -228,8 +235,11 @@ def members_for(messages, side, forms):
     return out
 
 
-def observe(lines, side, name, model, truth=None):
-    """Value inputs at the start of every turn, from one rebuilt seat."""
+def observe(lines, side, name, model, truth=None, watch=None):
+    """Value inputs at the start of every turn, from one rebuilt seat.
+
+    watch(kind, turn, channel, obs, seat) also sees team preview and replacement requests.
+    """
     messages = [["", *line.split("|")[1:]] for line in lines if line.startswith("|")]
     previews = {}
     for m in messages:
@@ -242,6 +252,7 @@ def observe(lines, side, name, model, truth=None):
         raise ValueError("preview")
     members = truth or members_for(messages, side, forms)
     seat = Seat(side, name, members, [])
+    seat.offer_mega = watch is not None
     for s, details in previews.items():
         row = load_species()[s]
         # Unnicknamed Pokemon are named after their base species (Indeedee-F is "Indeedee").
@@ -277,10 +288,23 @@ def observe(lines, side, name, model, truth=None):
         feed(seat.line(m))
         if m[1] == "teampreview":
             feed(["", "request", json.dumps(seat.request(True), separators=(",", ":"))])
+            if watch:
+                watch("preview", 0, channel, np.array(channel.obs, dtype=np.float32), seat)
+        if m[1] == "upkeep" and watch and rows:
+            down = [bool(s) and seat.mons[s]["hp"] <= 0 for s in seat.active.values()]
+            bench = [s for s in seat.brought if s not in seat.active.values()]
+            if any(down) and sum(seat.mons[s]["hp"] > 0 for s in bench) > sum(down):
+                request = {k: v for k, v in seat.request().items() if k != "active"}
+                request["forceSwitch"] = down
+                feed(["", "request", json.dumps(request, separators=(",", ":"))])
+                obs = history.encode(channel.obs, int(side[1]) - 1)
+                watch("replace", rows[-1][0], channel, np.array(obs, dtype=np.float32), seat)
         if m[1] == "turn":
             feed(["", "request", json.dumps(seat.request(), separators=(",", ":"))])
             obs = history.encode(channel.obs, int(side[1]) - 1)
             rows.append((int(m[2]), np.array(obs, dtype=np.float32)))
+            if watch:
+                watch("turn", int(m[2]), channel, rows[-1][1], seat)
     return rows
 
 
