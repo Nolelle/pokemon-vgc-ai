@@ -49,7 +49,7 @@ unknown. macOS reported no thermal warning, swap did not grow, and system free m
 | Before this work | one process | 64 | 4.3 |
 | Daytime | `--workers 2 --nice 10` | 86 | 3.2 |
 | AFK | `--workers 4` | 105 | 2.6 |
-| AFK, only if overlap is accepted | `--workers 4 --overlap` | about 153 | 1.8 |
+| Not recommended: overlap | `--workers 4 --overlap` | about 153 | 1.8 |
 
 Comfort was estimated with a probe that timed a 1 to 4 ms GPU job and a 5 to 15 ms CPU job every
 50 ms for 20 seconds. Under the daytime setting 3% of GPU jobs took longer than one 60 Hz frame
@@ -81,14 +81,28 @@ Fine-tuning the champion, 40,000 games per arm, 2 seeds, 2,048 games per seed an
 | overlap vs start | 50.6% | 49.4 to 51.8 |
 
 This meets the mark but is weak evidence: 40,000 games barely move the champion, so a modest
-slowdown would not show. `--scratch` repeats the check from random weights, where learning is
-fast. It has not been run at full size yet. Use current weights until it passes.
+slowdown would not show. `--scratch` repeats the check from random weights at learning rate 3e-4,
+where learning is fast. Same mark, games, seeds and match counts:
+
+| Comparison | Pooled score | 95% interval |
+|---|---:|---:|
+| overlap vs current weights | 47.1% | 45.8 to 48.4 |
+| current weights vs its own checkpoint at two thirds of the games | 54.7% | 53.4 to 55.9 |
+| overlap vs that two-thirds checkpoint | 50.9% | 49.6 to 52.1 |
+| current weights vs start | 96.8% | 96.2 to 97.3 |
+
+**Overlap fails.** Both seeds point the same way (48.1% and 46.0%). At the measured speeds, 40,000
+overlapped games take about as long as 26,700 with current weights, and those two models are level
+within error. Overlap therefore bought no clear strength per hour here. Do not use it.
+
+Limits: two training seeds, and intervals cover match luck, not training-run luck. The cost may be
+smaller at the fine-tuning learning rate (1e-5 for most weights), which this check does not measure.
 
 ## Open before a long run
 
-- The full-size `--scratch` check.
 - No existing trainer uses `ParallelCollector` yet; the finished campaigns pin their source hashes.
 - Sharded seeds give different games from the old serial collector for the same batch seed. Worker
   count does not change the games, so a run may switch between daytime and AFK settings.
 - The gates pass on this branch against a Showdown checkout at the pinned commit
   (`VGC_SHOWDOWN_REPO`). The default local checkout is behind the pin and blocks them.
+  Each new commit makes the certificates stale, so re-run the gates after the last commit.

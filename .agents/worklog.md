@@ -1475,3 +1475,10 @@
 - Checks: all 3 readiness gates PASS with VGC_SHOWDOWN_REPO=runs/showdown_pin; ruff clean; --scratch smoke-tested on CPU.
 - Next: when the GPU is free, run --scratch train for both arms, seeds 90000000 and 91000000, 40k games, then compare overlap/sync, sync/sync_early, sync/start.
 - Open: overlap unproven until then; ParallelCollector is not wired into any trainer; the default Showdown checkout is behind the pin.
+
+## 2026-12-22 04:35 – Claude Code / Opus
+- Did: Tougher overlap check from random weights. Overlap FAILED the preset mark: 47.1% vs current weights (45.8-48.4), and level with two thirds as many normal games, so no clear gain per hour. Decision: AFK = 4 workers without overlap (105 games/s); daytime = 2 workers, nice 10 (86 games/s).
+- Files: docs/training_speed.md
+- Checks: 3 gates PASS before the matches; 2 seeds, 40k games per arm, 2,048 games per comparison per seed.
+- Next: wire ParallelCollector into the big run's trainer, then re-run the gates after the last commit.
+- Open: daytime comfort is only estimated by a timing probe; nobody has used the Mac during a run.
