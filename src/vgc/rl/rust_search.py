@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import zlib
 from dataclasses import dataclass, field
+from functools import lru_cache
 from time import perf_counter
 from typing import Any, Sequence
 
@@ -1178,6 +1179,12 @@ def match_pikapro_choice_to_order(
     return None
 
 
+@lru_cache(maxsize=1)
+def _species_ids_by_row_value() -> tuple[str | None, ...]:
+    """Normalized species names, indexed by the rich observation's species ID minus one."""
+    return tuple(to_id(name) for name in pikapro.names("species", "championsvgc"))
+
+
 def _switch_row_maps(
     rust_battle: pikapro.Battle, side_idx: int, obs: np.ndarray
 ) -> tuple[dict[int, int], dict[int, int]]:
@@ -1189,12 +1196,12 @@ def _switch_row_maps(
     switch logits 100% aligned across arbitrary team-preview orders and mid-game switches.
     """
     req = rust_battle.request(side_idx)
-    sp_names = pikapro.names("species", "championsvgc")
+    sp_names = _species_ids_by_row_value()
     obs_rows_by_sp: dict[str, list[int]] = {}
     for row in range(6):
         sp_id = int(obs[row * RICH_MON_WIDTH])
         if 1 <= sp_id <= len(sp_names):
-            key = to_id(sp_names[sp_id - 1])
+            key = sp_names[sp_id - 1]
             obs_rows_by_sp.setdefault(key, []).append(row)
 
     req_to_obs: dict[int, int] = {}
@@ -1239,13 +1246,14 @@ def _factored_mask_for_battle(
     pass_idx = space.pass_index
     width = 2 * s + space.preview_size
     out = np.zeros(width, dtype=bool)
+    switches = slot_masks[:, sw_base:pass_idx].tolist()
     for slot in range(2):
         dst = slot * s
         # Copy move bits and pass bit directly; remap switch bits req_pos -> obs_row.
         out[dst : dst + sw_base] = slot_masks[slot, :sw_base]
         out[dst + pass_idx : dst + s] = slot_masks[slot, pass_idx:s]
-        for req_pos in range(pass_idx - sw_base):
-            if slot_masks[slot, sw_base + req_pos]:
+        for req_pos, legal in enumerate(switches[slot]):
+            if legal:
                 obs_row = req_to_obs.get(req_pos, req_pos)
                 if 0 <= obs_row < (pass_idx - sw_base):
                     out[dst + sw_base + obs_row] = True

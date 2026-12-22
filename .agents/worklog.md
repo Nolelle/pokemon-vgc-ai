@@ -1461,3 +1461,59 @@
 - Split V5 research onto `research/v5-experiments` (PR #80) and added `src/vgc/rl/v5_live.py`, `ladder/run_ladder.py`, and `tests/test_v5_live_ladder.py` on `feat/v5-live-ladder` with zero edits to hashed training files.
 - Verified bit-exact (`atol=0`) loading of `runs/v5_extended/12600000/C/policy_1500000.pt`, public/private boundaries, and `ContextOrder` isolation across `V5RustExactMirror` branches.
 - 63 focused pytest tests and `ruff check` passed; 4 `--local-smoke` games on CPU (2 `rust`, 2 `rust-search` at 4w/4a/2s) finished 4–0 with 0 fallbacks, non-zero history from Turn 2 onward, and 4/9 search overrides. No public ladder games launched.
+
+## 2026-12-22 02:25 – Claude Code / Opus
+- Did: V5 training speed work (worktree .claude/worktrees/sim-speed). Short runs: 64 games/s before, about 100 with CPU collectors, about 172 when games are played during the update (fell to 136 after 3 min, cause unknown). Faster pikapro builds gave no training gain; keep the installed one.
+- Files: docs/training_speed.md, selfplay/parallel_rollout.py, offline/{bench_v5_training,v5_overlap_check}.py, src/vgc/rl/*, selfplay/train_v53.py
+- Checks: CPU collection fingerprints identical to the old code; unit suite 1943 passed, 1 failed (known V5 C source-fingerprint test); ruff clean. Integration tests and gates not run.
+- Next: when the GPU is free, run v5_overlap_check (both arms, 2 seeds, then compare), a quiet 15 min sustained run, and a daytime setting (2 workers, --nice 10).
+- Open: the other thread is using the GPU and will message when done. Overlap's effect on learning is unproven.
+
+## 2026-12-22 03:10 – Claude Code / Opus
+- Did: Sustained runs: 105 games/s with current weights, about 153 with overlap. Daytime = 2 workers, nice 10 (86 games/s); AFK = 4 workers. First overlap learning check: 50.0% vs current weights (48.8-51.3), but 40k games barely move the champion, so weak evidence. Added --scratch, a faster-learning check.
+- Files: docs/training_speed.md, offline/v5_overlap_check.py, data/champions (pin commit from zbk4cy)
+- Checks: all 3 readiness gates PASS with VGC_SHOWDOWN_REPO=runs/showdown_pin; ruff clean; --scratch smoke-tested on CPU.
+- Next: when the GPU is free, run --scratch train for both arms, seeds 90000000 and 91000000, 40k games, then compare overlap/sync, sync/sync_early, sync/start.
+- Open: overlap unproven until then; ParallelCollector is not wired into any trainer; the default Showdown checkout is behind the pin.
+
+## 2026-12-22 04:35 – Claude Code / Opus
+- Did: Tougher overlap check from random weights. Overlap FAILED the preset mark: 47.1% vs current weights (45.8-48.4), and level with two thirds as many normal games, so no clear gain per hour. Decision: AFK = 4 workers without overlap (105 games/s); daytime = 2 workers, nice 10 (86 games/s).
+- Files: docs/training_speed.md
+- Checks: 3 gates PASS before the matches; 2 seeds, 40k games per arm, 2,048 games per comparison per seed.
+- Next: wire ParallelCollector into the big run's trainer, then re-run the gates after the last commit.
+- Open: daytime comfort is only estimated by a timing probe; nobody has used the Mac during a run.
+
+## 2026-12-22 04:45 – Claude Code / Opus
+- Did: Added selfplay/train_v5_big.py: V5 C continued from 1.5M with CPU collectors, no overlap, daytime/AFK modes, own and normal arms, opponents and mix from configs/v5_big.json. trial_practice.py untouched (zbk4cy owns it).
+- Files: selfplay/{train_v5_big,parallel_rollout}.py, configs/v5_big.json, tests/test_parallel_rollout.py, docs/training_speed.md
+- Checks: seating tests pass for both learner sides and self-play; on CPU, stop-and-resume in another mode gave bit-identical weights and kept the optimizer state. GPU check pending.
+- Next: short GPU check when zbk4cy frees the chip. The big run needs the owner's approval.
+- Open: opponent mix and total games are undecided (trial C).
+
+## 2026-12-22 04:50 – Claude Code / Opus
+- Did: GPU check of train_v5_big.py passed (own 4,000 games, normal 2,000). Repeated GPU runs drift apart from ~1e-6 rounding per update; games from 2 and 4 workers are identical and CPU resume is bit-exact.
+- Files: docs/training_speed.md
+- Checks: 3 gates PASS at 78df2d2; unit suite 1946 passed, 1 failed (known V5 C Showdown-pin test); ruff clean.
+- Next: owner decides on the big run; then settle configs/v5_big.json mix, re-run the gates on the launch commit and start.
+- Open: longest run of the new trainer is 4,000 games.
+
+## 2026-12-22 11:45 – Claude Code / Opus
+- Did: Opened PR 84 (round one, base claude/project-thread-zbk4cy, not merged). Round two on local branch claude/speed-round-2: CPU helpers share each learning step with the GPU (same maths, no stale weights), 5 shards of 40 games, leaner CPU transformer pass. AFK 134 games/s, daytime 104.
+- Files: selfplay/{shared_update,parallel_rollout,train_v5_big}.py, offline/bench_v5_training.py, tests/test_parallel_rollout.py, docs/training_speed.md
+- Checks: shared update matches the old one within CPU/GPU rounding; ruff clean; gates, unit suite and trainer check run after this commit.
+- Next: owner decides whether round two gets its own PR. The big run still needs approval.
+- Open: PR 84's unit check fails in tests/test_v5_full_game.py (from the base branch; needs local runs/v5_campaign_long/meta.json).
+
+## 2026-12-22 11:50 – Claude Code / Opus
+- Did: Owner asked for round two in PR 84, so claude/speed-round-2 was fast-forwarded into claude/project-thread-v28f55. PR stays unmerged.
+- Files: .agents/worklog.md
+- Checks: at 027fdaf all 3 gates PASS (run one at a time; together they clash on port 8000), unit suite 1950 passed, 1 failed (known V5 C Showdown-pin test), trainer check with stop, resume and mode change ran.
+- Next: owner reviews PR 84; the base branch claude/project-thread-zbk4cy must reach main first.
+- Open: re-run the gates on the launch commit before any big run, which still needs approval.
+
+## 2026-12-22 17:20 – Claude Code / Opus
+- Did: Owner approved merging everything. PR 85 (branch claude/v5-research-main) takes the V5 research to main; PR 84 follows with main as its base. Showdown synced to afbe26a9c.
+- Files: tests/test_v5_full_game.py (now uses committed teams, so it runs on GitHub), data/champions/mechanics_{catalog,coverage}.json
+- Checks: at 2d0f6fc all 3 gates PASS (129, 57 and 19 tests); before the sync, unit suite 1950 passed, 1 failed (known V5 C Showdown-pin test, needs local checkpoints).
+- Next: AFK endurance test of the new trainer, then the owner decides on the big run. Re-run the gates on the launch commit.
+- Open: PR 85 changes live play slightly: clock.py no longer rounds thinking time down to a whole 10 s tick.

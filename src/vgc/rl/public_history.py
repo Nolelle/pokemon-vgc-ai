@@ -57,6 +57,15 @@ _NEGATIVE_OUTCOMES = {
 }
 
 
+# Every message kind that `_observe` (here or in a subclass) can react to. Most of a battle
+# log is something else, so skipping it before splitting saves most of the parsing time.
+_OBSERVED_KINDS = frozenset(
+    {"", "switch", "drag", "faint", "swap", "move", "cant", "upkeep", "turn", "win", "tie"}
+    | {"-weather", "-fieldstart", "-fieldend", "-sidestart", "-sideend", "-damage", "-activate"}
+    | _NEGATIVE_OUTCOMES.keys()
+)
+
+
 def _position(ident: str) -> str:
     pos = ident.partition(":")[0]
     return pos if pos in _POSITIONS else ""
@@ -130,7 +139,12 @@ class PublicHistory:
                 self._split_remaining -= 1
                 if self._split_remaining:
                     continue
-            self._observe(line.rstrip("\r\n").split("|"))
+            line = line.rstrip("\r\n")
+            if line[:1] != "|":
+                continue
+            end = line.find("|", 1)
+            if (line[1:] if end < 0 else line[1:end]) in _OBSERVED_KINDS:
+                self._observe(line.split("|"))
 
     def _observe(self, parts: list[str]) -> None:
         if len(parts) < 2 or parts[0]:
@@ -294,7 +308,7 @@ class PublicHistory:
         history = result[_BOARD_SIZE:-HISTORY_GLOBAL_WIDTH].reshape(_MON_ROWS, HISTORY_MON_WIDTH)
         board = obs[: _MON_ROWS * _BOARD_MON_WIDTH].reshape(_MON_ROWS, _BOARD_MON_WIDTH)
         move_ids = _move_indices(format_id)
-        for row, slot in enumerate(board[:, _BOARD_ACTIVE_SLOT]):
+        for row, slot in enumerate(board[:, _BOARD_ACTIVE_SLOT].tolist()):
             if slot not in (1, 2):
                 continue
             actor_side = side if row < _TEAM_ROWS else 1 - side

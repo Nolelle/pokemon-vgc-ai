@@ -91,7 +91,7 @@ class ContextOrder(PublicHistory):
         order = result[V5_OBS_SIZE:].reshape(CONTEXT_SHAPE)
 
         board = base[: _MON_ROWS * _BOARD_MON_WIDTH].reshape(_MON_ROWS, _BOARD_MON_WIDTH)
-        slots = board[:, _BOARD_ACTIVE_SLOT]
+        slots = board[:, _BOARD_ACTIVE_SLOT].tolist()
         own_wind = 1 << side
         scenarios = (self._wind, self._wind | own_wind, self._wind & ~own_wind)
         room = "trickroom" in self._field_conditions

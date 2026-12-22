@@ -20,6 +20,8 @@ from vgc.rl.rust_policy import (
     _MOVE_SLOTS,
     _NUM_MOVE_ACTIONS,
     _VARIANTS_PER_MOVE,
+    broadcast_dim,
+    sum_dim,
 )
 
 _PAIR_WIDTH = prod(CONTEXT_SHAPE[2:]) + 1
@@ -99,8 +101,8 @@ class V53(nn.Module):
             signed = self.token_order(evidence)
             to_own = signed * (1 + self.partner_gate(foe).tanh())
             to_foe = -signed * (1 + self.partner_gate(own).tanh())
-            own_delta = own_slots.mT @ (0.5 * to_own.sum(2))
-            foe_delta = foe_slots.mT @ (0.5 * to_foe.sum(1))
+            own_delta = own_slots.mT @ (0.5 * sum_dim(to_own, 2))
+            foe_delta = foe_slots.mT @ (0.5 * sum_dim(to_foe, 1))
             return torch.cat((own_delta, foe_delta), dim=1).to(tokens.dtype)
 
         return V53Encoding(self.base.encode_board(raw, token_delta=token_delta), evidence)
@@ -112,7 +114,7 @@ class V53(nn.Module):
             torch.stack((board.active0, board.active1), dim=1),
             torch.stack((board.foe0, board.foe1), dim=1),
         )
-        context = enc.context[:, None, None, :].expand_as(own)
+        context = broadcast_dim(broadcast_dim(enc.context, 1, 2), 1, 2)
         logits = self.order_head(torch.cat((context, own, foe), dim=-1)).squeeze(-1)
         if enc.evidence is not None:
             logits = logits + self.order_prior(enc.evidence).squeeze(-1)
@@ -121,7 +123,7 @@ class V53(nn.Module):
     def opponent_logits(self, enc: V53Encoding) -> torch.Tensor:
         """Score move, switch and pass for each opposing active slot, in that class order."""
         foes = torch.stack((enc.board.foe0, enc.board.foe1), dim=1)
-        context = enc.context[:, None, :].expand_as(foes)
+        context = broadcast_dim(enc.context, 1, 2)
         return self.opponent_head(torch.cat((context, foes, foes.flip(1)), dim=-1))
 
     def _move_delta(self, enc: V53Encoding, slot: int, a0: torch.Tensor | None) -> torch.Tensor:
@@ -135,7 +137,7 @@ class V53(nn.Module):
             if a0 is None
             else self.base._encode_slot0_action(board, a0)
         )
-        shared = torch.cat((actor, chosen), dim=-1)[:, None, :].expand(-1, _MOVE_SLOTS, -1)
+        shared = broadcast_dim(torch.cat((actor, chosen), dim=-1), 1, _MOVE_SLOTS)
         if slot == 0:
             moves, state, matchup = board.active0_mvs, board.active0_mfeats, board.active0_matchup
         else:

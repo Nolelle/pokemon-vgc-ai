@@ -32,7 +32,7 @@ ROOT = Path("runs/v5_history_rate")
 LR = 5e-5
 
 
-def optimizer(model):
+def optimizer(model, *, fused=False):
     return torch.optim.AdamW(
         [
             dict(params=model.base.parameters(), lr=1e-5),
@@ -45,7 +45,8 @@ def optimizer(model):
                 lr=5e-4,
             ),
             dict(params=model.history_proj.parameters(), lr=LR),
-        ]
+        ],
+        fused=fused or None,
     )
 
 
