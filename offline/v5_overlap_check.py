@@ -88,12 +88,17 @@ def train(arm: str, seed: int, games: int, workers: int, nice: int = 0) -> dict:
     return history
 
 
-def compare(seed: int, pairs: int) -> dict:
-    players = []
-    for arm in reversed(ARMS):
-        model = build_cpu()
-        model.load_state_dict(torch.load(OUT / f"{arm}_{seed}.pt", weights_only=True))
-        players.append(model.requires_grad_(False))
+def load(arm: str, seed: int):
+    if arm == "start":
+        return make("C", "cpu", MODEL_SEED).requires_grad_(False)
+    model = build_cpu()
+    model.load_state_dict(torch.load(OUT / f"{arm}_{seed}.pt", weights_only=True))
+    return model.requires_grad_(False)
+
+
+def compare(arm: str, against: str, seed: int, pairs: int) -> dict:
+    """Score `arm` against `against`; "start" shows whether the check trained long enough to see."""
+    players = [load(arm, seed), load(against, seed)]
     teams = [
         ((EXPANDED.parent / r["file"]).read_text().strip(), 1)
         for r in json.loads(EXPANDED.read_text())
@@ -104,7 +109,7 @@ def compare(seed: int, pairs: int) -> dict:
     with patch("offline.arena_v51.pools", return_value={"test": teams}):
         result = arena(players, pairs=pairs, seed=seed + 5000000, batch=64)
     summary = {k: result[k] for k in ("score", "approx_ci95")}
-    (OUT / f"compare_{seed}.json").write_text(json.dumps(summary))
+    (OUT / f"compare_{arm}_{against}_{seed}.json").write_text(json.dumps(summary))
     return summary
 
 
@@ -112,6 +117,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("operation", choices=("train", "compare"))
     p.add_argument("--arm", choices=ARMS, default="sync")
+    p.add_argument("--against", choices=(*ARMS, "start"), default="sync")
     p.add_argument("--seed", type=int, default=88000000)
     p.add_argument("--games", type=int, default=40000)
     p.add_argument("--workers", type=int, default=4)
@@ -122,7 +128,8 @@ def main():
     if args.operation == "train":
         train(args.arm, args.seed, args.games, args.workers, args.nice)
     else:
-        print("overlap vs sync", args.seed, compare(args.seed, args.pairs))
+        result = compare(args.arm, args.against, args.seed, args.pairs)
+        print(args.arm, "vs", args.against, args.seed, result)
 
 
 if __name__ == "__main__":
