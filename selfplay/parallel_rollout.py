@@ -21,7 +21,8 @@ import pikapro
 import torch
 import torch.nn.functional as F
 
-SHARDS = 10
+# Bigger shards make better use of a core; five give each of the usual five workers one shard.
+SHARDS = 5
 
 _STATE: dict = {}
 
