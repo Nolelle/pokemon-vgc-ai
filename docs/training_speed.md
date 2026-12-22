@@ -27,9 +27,38 @@ Workload: V5 C (six layers, width 256), 200 games per batch, eight updates, 40% 
 The best earlier figure for two concurrent runs was about 92 games/s in total. With overlap the
 GPU update is the limit, so more than four collectors do not help.
 
-A 200-batch overlap run averaged 156 games/s but fell from 175 to about 136 over its four
-minutes. Swap did not grow. Other programs were starting at the time, so heat is neither shown
-nor ruled out. Do not plan with 172 until a quiet sustained run settles this.
+## Sustained speed
+
+Four back-to-back 40,000-game trainings with 4 collectors, no other heavy job running:
+
+| Order | Mode | Games/s | Last 10,000 games |
+|---|---|---:|---:|
+| 1 | overlap | 158 | 134 |
+| 2 | overlap | 153 | 155 |
+| 3 | current weights | 105 | 106 |
+| 4 | current weights | 105 | 105 |
+
+Overlap starts near 172 and settles around 150, with a slower stretch in run 1 whose cause is
+unknown. macOS reported no thermal warning, swap did not grow, and system free memory stayed at
+72% or more (85% when idle). The longest continuous load tested is 22 minutes.
+
+## Settings
+
+| Use | Command flags | Games/s | Hours per million games |
+|---|---|---:|---:|
+| Before this work | one process | 64 | 4.3 |
+| Daytime | `--workers 2 --nice 10` | 86 | 3.2 |
+| AFK | `--workers 4` | 105 | 2.6 |
+| AFK, only if overlap is accepted | `--workers 4 --overlap` | about 153 | 1.8 |
+
+Comfort was estimated with a probe that timed a 1 to 4 ms GPU job and a 5 to 15 ms CPU job every
+50 ms for 20 seconds. Under the daytime setting 3% of GPU jobs took longer than one 60 Hz frame
+(16.7 ms), the worst 31 ms. With four overlapped collectors it was 5%, the worst also 31 ms. CPU
+jobs were not delayed by the daytime setting. This is a stand-in: nobody has used the Mac during
+a run yet. Two overlapped collectors at `--nice 10` reached 148 games/s with 4% late GPU jobs.
+
+More than 4 collectors gained nothing in short runs, so there is no reason to approach the
+8-thread load that froze this Mac before.
 
 ## Simulator builds
 
@@ -37,13 +66,29 @@ Native-CPU flags gave no clear raw gain. Profile-guided optimization gave about 
 one-thread runs, but no gain in V5 collection (51.9 and 55.3 games/s against 55.2 and 56.1).
 All builds produced identical fingerprints. Keep the installed simulator.
 
+## Does overlap hurt learning?
+
+Overlap plays each batch with weights one update old. `offline/v5_overlap_check.py` trains matched
+arms and plays them on the development rosters. The pass mark, set beforehand, was a pooled score
+of at least 49% with a lower bound above 47%.
+
+Fine-tuning the champion, 40,000 games per arm, 2 seeds, 2,048 games per seed and comparison:
+
+| Comparison | Pooled score | 95% interval |
+|---|---:|---:|
+| overlap vs current weights | 50.0% | 48.8 to 51.3 |
+| current weights vs start | 51.4% | 50.1 to 52.6 |
+| overlap vs start | 50.6% | 49.4 to 51.8 |
+
+This meets the mark but is weak evidence: 40,000 games barely move the champion, so a modest
+slowdown would not show. `--scratch` repeats the check from random weights, where learning is
+fast. It has not been run at full size yet. Use current weights until it passes.
+
 ## Open before a long run
 
-- **Overlap changes learning conditions.** Each batch is played by weights one update old.
-  `offline/v5_overlap_check.py` trains matched arms and plays them against each other. Not run yet.
-- Sustained speed, temperature and memory in a quiet window.
-- A daytime setting. Shards make the games independent of worker count, so a run may change
-  workers without changing its data.
+- The full-size `--scratch` check.
 - No existing trainer uses `ParallelCollector` yet; the finished campaigns pin their source hashes.
-- Sharded seeds give different games from the old serial collector for the same batch seed.
-- The changed files feed the readiness gates. Re-stamp them before training on this branch.
+- Sharded seeds give different games from the old serial collector for the same batch seed. Worker
+  count does not change the games, so a run may switch between daytime and AFK settings.
+- The gates pass on this branch against a Showdown checkout at the pinned commit
+  (`VGC_SHOWDOWN_REPO`). The default local checkout is behind the pin and blocks them.

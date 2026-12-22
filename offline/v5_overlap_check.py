@@ -4,6 +4,9 @@ Trains matched arms from the champion: `sync` waits for the current weights befo
 `overlap` plays the next batch while the GPU updates. Both use the same seeds, opponents and
 eight updates per 200 games. A direct match on the development rosters then compares them.
 The final evaluation pool is never opened.
+
+`--scratch` starts from random weights at one higher learning rate. Learning is fast there, so a
+cost of stale games shows up in far fewer games than when fine-tuning the champion.
 """
 
 from __future__ import annotations
@@ -30,6 +33,18 @@ MODEL_SEED = 12600000
 BATCH = 200
 SNAPSHOT_EVERY = 10
 ARMS = ("sync", "overlap")
+SCRATCH_LR = 3e-4
+
+
+def scratch_state(seed: int) -> dict:
+    """Return V5 C weights with every resettable layer drawn afresh from `seed`."""
+    model = make("C", "cpu", MODEL_SEED)
+    torch.manual_seed(seed)
+    for module in model.modules():
+        for name in ("reset_parameters", "_reset_parameters"):  # attention uses the second
+            if callable(reset := getattr(module, name, None)):
+                reset()
+    return model.state_dict()
 
 
 def opponent_at(i: int, seed: int) -> int | None:
@@ -44,13 +59,22 @@ def opponent_at(i: int, seed: int) -> int | None:
     return saved[-1] if kind == "recent" else random.Random(seed + i).choice(saved[:-1] or saved)
 
 
-def train(arm: str, seed: int, games: int, workers: int, nice: int = 0) -> dict:
-    device = "mps"
+def train(arm, seed, games, workers, nice=0, scratch=False, device="mps") -> list[dict]:
     pool = json.loads(META.read_text())["train"]
     model = make("C", device, MODEL_SEED)
+    if scratch:
+        model.load_state_dict(scratch_state(seed))
     opt = optimizer(model, fused=True)
+    if scratch:
+        for group in opt.param_groups:
+            group["lr"] = SCRATCH_LR
     snapshots = {}
     history = []
+
+    def save(name):
+        OUT.mkdir(parents=True, exist_ok=True)
+        torch.save(model.state_dict(), OUT / f"{'scratch_' * scratch}{name}_{seed}.pt")
+
     batches = games // BATCH
     with ParallelCollector(build_cpu, pool, workers, nice=nice) as collector:
 
@@ -80,25 +104,28 @@ def train(arm: str, seed: int, games: int, workers: int, nice: int = 0) -> dict:
             stats["seconds"] = time.monotonic() - began
             stats["score"] = float((preview["target"].mean() + 1) / 2)
             history.append(stats)
+            if i + 1 == batches * 2 // 3:
+                save(f"{arm}_early")
             if (i + 1) % 25 == 0:
                 print(arm, seed, (i + 1) * BATCH, round(stats["seconds"], 1), flush=True)
-    OUT.mkdir(parents=True, exist_ok=True)
-    torch.save(model.state_dict(), OUT / f"{arm}_{seed}.pt")
-    (OUT / f"{arm}_{seed}.json").write_text(json.dumps(history))
+    save(arm)
+    (OUT / f"{'scratch_' * scratch}{arm}_{seed}.json").write_text(json.dumps(history))
     return history
 
 
-def load(arm: str, seed: int):
-    if arm == "start":
-        return make("C", "cpu", MODEL_SEED).requires_grad_(False)
+def load(arm: str, seed: int, scratch: bool):
     model = build_cpu()
-    model.load_state_dict(torch.load(OUT / f"{arm}_{seed}.pt", weights_only=True))
+    if arm != "start":
+        path = OUT / f"{'scratch_' * scratch}{arm}_{seed}.pt"
+        model.load_state_dict(torch.load(path, weights_only=True))
+    elif scratch:
+        model.load_state_dict(scratch_state(seed))
     return model.requires_grad_(False)
 
 
-def compare(arm: str, against: str, seed: int, pairs: int) -> dict:
+def compare(arm: str, against: str, seed: int, pairs: int, scratch: bool) -> dict:
     """Score `arm` against `against`; "start" shows whether the check trained long enough to see."""
-    players = [load(arm, seed), load(against, seed)]
+    players = [load(arm, seed, scratch), load(against, seed, scratch)]
     teams = [
         ((EXPANDED.parent / r["file"]).read_text().strip(), 1)
         for r in json.loads(EXPANDED.read_text())
@@ -109,7 +136,9 @@ def compare(arm: str, against: str, seed: int, pairs: int) -> dict:
     with patch("offline.arena_v51.pools", return_value={"test": teams}):
         result = arena(players, pairs=pairs, seed=seed + 5000000, batch=64)
     summary = {k: result[k] for k in ("score", "approx_ci95")}
-    (OUT / f"compare_{arm}_{against}_{seed}.json").write_text(json.dumps(summary))
+    (OUT / f"compare_{'scratch_' * scratch}{arm}_{against}_{seed}.json").write_text(
+        json.dumps(summary)
+    )
     return summary
 
 
@@ -117,18 +146,21 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("operation", choices=("train", "compare"))
     p.add_argument("--arm", choices=ARMS, default="sync")
-    p.add_argument("--against", choices=(*ARMS, "start"), default="sync")
+    p.add_argument("--against", choices=(*ARMS, "sync_early", "start"), default="sync")
     p.add_argument("--seed", type=int, default=88000000)
     p.add_argument("--games", type=int, default=40000)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--nice", type=int, default=0)
     p.add_argument("--pairs", type=int, default=1024)
+    p.add_argument("--scratch", action="store_true")
+    p.add_argument("--device", choices=("mps", "cpu"), default="mps")
     args = p.parse_args()
     torch.set_num_threads(1)
     if args.operation == "train":
-        train(args.arm, args.seed, args.games, args.workers, args.nice)
+        a = args
+        train(a.arm, a.seed, a.games, a.workers, a.nice, a.scratch, a.device)
     else:
-        result = compare(args.arm, args.against, args.seed, args.pairs)
+        result = compare(args.arm, args.against, args.seed, args.pairs, args.scratch)
         print(args.arm, "vs", args.against, args.seed, result)
 
 

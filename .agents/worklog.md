@@ -1468,3 +1468,10 @@
 - Checks: CPU collection fingerprints identical to the old code; unit suite 1943 passed, 1 failed (known V5 C source-fingerprint test); ruff clean. Integration tests and gates not run.
 - Next: when the GPU is free, run v5_overlap_check (both arms, 2 seeds, then compare), a quiet 15 min sustained run, and a daytime setting (2 workers, --nice 10).
 - Open: the other thread is using the GPU and will message when done. Overlap's effect on learning is unproven.
+
+## 2026-12-22 03:10 – Claude Code / Opus
+- Did: Sustained runs: 105 games/s with current weights, about 153 with overlap. Daytime = 2 workers, nice 10 (86 games/s); AFK = 4 workers. First overlap learning check: 50.0% vs current weights (48.8-51.3), but 40k games barely move the champion, so weak evidence. Added --scratch, a faster-learning check.
+- Files: docs/training_speed.md, offline/v5_overlap_check.py, data/champions (pin commit from zbk4cy)
+- Checks: all 3 readiness gates PASS with VGC_SHOWDOWN_REPO=runs/showdown_pin; ruff clean; --scratch smoke-tested on CPU.
+- Next: when the GPU is free, run --scratch train for both arms, seeds 90000000 and 91000000, 40k games, then compare overlap/sync, sync/sync_early, sync/start.
+- Open: overlap unproven until then; ParallelCollector is not wired into any trainer; the default Showdown checkout is behind the pin.
