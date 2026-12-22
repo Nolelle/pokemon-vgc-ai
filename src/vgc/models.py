@@ -1456,3 +1456,4 @@ class PolicyConfig:
     # "mcts" = batched Information-Set Simultaneous-Move MCTS in vgc.rl.rust_mcts).
     rust_search_mode: str = "matrix"
     rust_mcts_simulations: int = 96
+    rust_selective_blend: bool = False

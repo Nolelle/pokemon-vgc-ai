@@ -285,8 +285,8 @@ def budget_seconds(
     Assume the game is deliberately long (``clock_assumed_remaining_decisions`` more
     decisions, regardless of how many Pokemon are left -- Protect/switch loops mean
     material is not a bound), reserve one full tick per assumed decision, keep a safety
-    margin, and split what is left evenly. The result is floored to whole ticks (the
-    server rounds charges up to ticks), then capped by the per-kind ceiling and by the
+    margin, and split what is left evenly. The tick reserve already covers rounding
+    of server charges. Cap the continuous share by the per-kind ceiling and by the
     request's own cap minus the margin. A derived budget of one tick or less means the
     bank cannot afford thinking at all: ``fallback_only``.
 
@@ -306,9 +306,12 @@ def budget_seconds(
     bank = clock.bank_now(now)
     remaining = max(1, int(config.clock_assumed_remaining_decisions))
     margin = config.clock_safety_margin_s
-    derived = (bank - config.clock_reserve_per_decision_s * remaining - margin) / remaining
-    derived = _floor_to_tick(derived)
+    # Keep fractional seconds. Flooring 9.999 s to one tick incorrectly disables
+    # search for a request arriving just below the 380 s bank boundary.
+    reserve = max(TICK_S, config.clock_reserve_per_decision_s)
+    derived = (bank - reserve * remaining - margin) / remaining
     if kind == "preview":
+        derived = _floor_to_tick(derived)
         # Showdown spends the 90 s starting grace before the bank, so team preview may
         # use what grace is left without costing any later decision a second.
         derived = max(derived, _floor_to_tick(clock.grace_now(now) - margin))

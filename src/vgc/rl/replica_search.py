@@ -91,12 +91,13 @@ def search_sampled_worlds(
     *,
     action_key: Callable[[A], Hashable],
     max_actions: int = 8,
+    max_opponent_actions: int | None = None,
     max_worlds: int = 16,
     iterations: int = 20000,
     worst_case_weight: float = 0.5,
     opponent_priors: Callable[[Obs, tuple[A, ...]], Sequence[float]] | None = None,
 ) -> ReplicaSearchResult[A]:
-    """Find a shared root strategy from at most 16 possible worlds and 8 actions.
+    """Find a shared root strategy from at most 16 possible worlds and 8 own actions.
 
     The selector is called once on the real player's public observation and once on
     each reconstructed opponent observation. ``evaluate_matrix`` must advance one
@@ -114,6 +115,9 @@ def search_sampled_worlds(
         raise ValueError("worst_case_weight must be between 0 and 1")
     if not 1 <= max_actions <= 8 or not 1 <= max_worlds <= 16:
         raise ValueError("limits must be between 1 and 8 actions / 16 worlds")
+    reply_limit = max_actions if max_opponent_actions is None else max_opponent_actions
+    if not 1 <= reply_limit <= 24:
+        raise ValueError("opponent action limit must be between 1 and 24")
     if not 1 <= len(worlds) <= max_worlds:
         raise ValueError("world count outside configured limit")
     weights = np.asarray([world.weight for world in worlds], dtype=float)
@@ -123,7 +127,7 @@ def search_sampled_worlds(
     actions = _actions(public_observation, select_actions, action_key, max_actions)
     opponents, matrices, priors = [], [], []
     for world in worlds:
-        opponent = _actions(world.opponent_observation, select_actions, action_key, max_actions)
+        opponent = _actions(world.opponent_observation, select_actions, action_key, reply_limit)
         matrix = np.asarray(evaluate_matrix(world.state, actions, opponent), dtype=float)
         if matrix.shape != (len(actions), len(opponent)) or not np.all(np.isfinite(matrix)):
             raise ValueError("payoff matrix has invalid shape or non-finite values")

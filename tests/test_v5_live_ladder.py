@@ -129,7 +129,15 @@ def test_load_live_rust_policy_real_v5c_bit_exact() -> None:
 
     from selfplay import train_v5_extended as base
 
-    cfg, _ = base.settings(12600000)
+    # Compare against the frozen training plan, including its original catalog pin.
+    # The installed Showdown may have moved since this checkpoint was produced.
+    assert base.digest(REAL_V5C_CKPT) == (
+        "4b6f888b998048ab7985c942c93398278c408a2d82702c1bfa8c99656f3ccbd9"
+    )
+    from selfplay.v5_depth_resume import setup
+
+    _, plan, _ = setup(12600000)
+    cfg = plan["parent"]
     ref = base.snapshot(base.ROOT / "12600000", "C", 1500000, cfg, "cpu")
     live = load_live_rust_policy(REAL_V5C_CKPT, device="cpu")
     assert isinstance(live, V5LivePolicy)

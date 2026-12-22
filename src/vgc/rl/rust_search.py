@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import zlib
 from dataclasses import dataclass, field
+from time import perf_counter
 from typing import Any, Sequence
 
 import numpy as np
@@ -979,6 +980,125 @@ def _parse_pikapro_slot(
     return ("raw", part.strip().lower())
 
 
+def _reply_signature(
+    wire: str, slot_moves: list[list[str]], team_species: list[str]
+) -> tuple[tuple[Any, ...], ...]:
+    parts = wire.removeprefix("/choose ").split(",")
+    parts += ["pass"] * (2 - len(parts))
+    return tuple(
+        _parse_pikapro_slot(part, slot, slot_moves, team_species)
+        for slot, part in enumerate(parts)
+    )
+
+
+def _slot_plan_key(part: str) -> str:
+    head = part.strip()
+    if not head or head == "pass":
+        return ""
+    toks = head.split()
+    if len(toks) >= 2 and toks[0] == "move":
+        mega = " mega" if "mega" in toks[2:] else ""
+        return f"move {toks[1]}{mega}"
+    return head
+
+
+def _slot0_plan_key(choice_str: str) -> str:
+    return _slot_plan_key(choice_str.split(",", 1)[0])
+
+
+def _slot1_plan_key(choice_str: str) -> str:
+    if "," not in choice_str:
+        return ""
+    return _slot_plan_key(choice_str.split(",", 1)[1])
+
+
+def _reserve_slot_diversity(ranked, prior_map, legal_pairs, seen_slot0, seen_slot1, *, ours):
+    """Preserve the original search's slot-specific anti-crowding reserve."""
+    if len(ranked) < 3:
+        return
+    min_div_prob = 1e-4 if ours else 1e-5
+    target_div = 2 if ours else (3 if len(ranked) >= 5 else 2)
+    protected_indices = {0}
+    for slot_key_fn, seen_set in (
+        (_slot1_plan_key, seen_slot1),
+        (_slot0_plan_key, seen_slot0),
+    ):
+        while len(seen_set) < target_div:
+            alt = next(
+                (
+                    (cstr, p)
+                    for cstr, p in legal_pairs
+                    if cstr not in prior_map
+                    and p >= min_div_prob
+                    and (k := slot_key_fn(cstr))
+                    and k not in seen_set
+                ),
+                None,
+            )
+            rep_idx = next(
+                (i for i in range(len(ranked) - 1, 0, -1) if i not in protected_indices), None
+            )
+            if alt is None or rep_idx is None:
+                break
+            cstr, p = alt
+            del prior_map[ranked[rep_idx]]
+            ranked[rep_idx] = cstr
+            prior_map[cstr] = p
+            protected_indices.add(rep_idx)
+            if s0k := _slot0_plan_key(cstr):
+                seen_slot0.add(s0k)
+            if s1k := _slot1_plan_key(cstr):
+                seen_slot1.add(s1k)
+
+
+def opponent_shortlist(
+    legal_pairs: Sequence[tuple[str, float]],
+    width: int,
+    diverse: bool = False,
+    *,
+    signatures: dict[str, tuple[tuple[Any, ...], ...]] | None = None,
+) -> list[str]:
+    """Select opponent columns from legal policy-ranked pairs (normally top-24).
+
+    The standard selector is the original prior ranking with its slot reserve.
+    The diversity control keeps the top two before covering new move/switch
+    identities, using prior order to break ties. Targets are kept in the returned
+    joint orders, while coverage features intentionally group different targets.
+    """
+    if not 1 <= width <= 24:
+        raise ValueError("opponent width must be within 1..24")
+    if diverse:
+        wires = [wire for wire, _ in legal_pairs]
+        if signatures is None:
+            signatures = {wire: _reply_signature(wire, [], []) for wire in wires}
+        features = {
+            wire: {
+                (slot, sig[0], sig[1], sig[3] if sig[0] == "move" else None)
+                for slot, sig in enumerate(signatures[wire])
+                if sig[0] in {"move", "switch"}
+            }
+            for wire in wires
+        }
+        chosen = wires[: min(width, 2)]
+        covered = set().union(*(features[w] for w in chosen))
+        available = [wire for wire in wires if wire not in chosen]
+        while available and len(chosen) < width:
+            wire = max(available, key=lambda w: len(features[w] - covered))
+            available.remove(wire)
+            chosen.append(wire)
+            covered.update(features[wire])
+        return chosen
+
+    prior_map = dict(legal_pairs[:width])
+    ranked = list(prior_map)
+    seen_slot0 = {key for wire in ranked if (key := _slot0_plan_key(wire))}
+    seen_slot1 = {key for wire in ranked if (key := _slot1_plan_key(wire))}
+    _reserve_slot_diversity(
+        ranked, prior_map, legal_pairs, seen_slot0, seen_slot1, ours=False
+    )
+    return ranked
+
+
 def _canonical_single_order(single: Any) -> tuple[Any, ...]:
     if single is None:
         return ("pass",)
@@ -1756,6 +1876,13 @@ def search_public_rust(
     second_turn_top_k: int = 3,
     second_turn_branch: int = 1,
     hybrid_mcts: Any | None = None,
+    selective_blend: bool = False,
+    retain_blend_filter: bool = False,
+    opponent_actions: int | None = None,
+    opponent_diversity: bool = False,
+    record_replies: bool = False,
+    opponent_exponent: float = 1.0,
+    adaptive_risk: bool = False,
 ) -> tuple[ReplicaSearchResult[str], dict[str, Any]]:
     """Run fast Rust-backed multi-world lookahead search (1-turn or 1+rollout_turns).
 
@@ -1771,18 +1898,70 @@ def search_public_rust(
     rollout_turns:
         Extra on-policy batched-GPU turns to simulate past the 1-turn simultaneous matrix
         (``0`` = pure 1-turn lookahead; ``1`` = 2-turn lookahead).
+    selective_blend:
+        With two-turn matrix search, remove the own-action prior cutoff and refine the
+        three most promising rows one more turn, averaging shallow and deep values.
+        Retain the completed shallow strategy if time is short.
+    retain_blend_filter:
+        Keep min_prior_prob during selective blending to isolate the depth change.
+    opponent_actions:
+        Separate opponent column cap, up to 24. Omission follows the own-action cap.
+        An explicit cap uses the same 24-pair fetch as the original eight-column search.
+    opponent_diversity:
+        Select opponent columns for slot-specific move and switch coverage after the
+        top two policy-ranked replies.
+    record_replies:
+        Include semantic opponent reply signatures and the original eight-column
+        comparison on the exact same sampled worlds and fetched candidates.
+    opponent_exponent:
+        Exponent applied to selected opponent prior weights before normalization.
+        One preserves the original weights, zero gives uniform reply probabilities.
+    adaptive_risk:
+        Use the retained-world-weighted mean of one minus the highest calibrated
+        reply probability as the solver's worst-case weight.
 
     Returns ``(result, audit)`` where ``result.actions`` are Showdown choice strings
     (e.g. ``"move 1, move 2 1"``).
     """
     if not 1 <= worlds <= 16 or not 1 <= actions <= 8 or seeds < 1:
         raise ValueError("worlds/actions/seeds must be within 1..16/1..8/positive")
+    opponent_width_requested = actions if opponent_actions is None else opponent_actions
+    if not 1 <= opponent_width_requested <= 24:
+        raise ValueError("opponent_actions must be within 1..24")
+    if not np.isfinite(opponent_exponent) or opponent_exponent < 0.0:
+        raise ValueError("opponent_exponent must be finite and nonnegative")
+    opponent_width = opponent_width_requested
+    effective_worst_case_weight = None if adaptive_risk else worst_case_weight
     if rollout_turns < 0:
         raise ValueError("rollout_turns must be >= 0")
+    if selective_blend:
+        if rollout_turns != 1 or second_turn_branch >= 2 or hybrid_mcts is not None:
+            raise ValueError("selective_blend requires two-turn matrix search")
+        if not retain_blend_filter:
+            min_prior_prob = 0.0
+        selective_start = perf_counter()
     reviving_res = _reviving_fallback_result(
         battle, search_mode="hybrid" if hybrid_mcts is not None else None
     )
     if reviving_res is not None:
+        reviving_res[1].update(
+            opponent_width_requested=opponent_width_requested,
+            opponent_width_effective=0,
+            opponent_columns=[],
+            opponent_diversity=opponent_diversity,
+            effective_world_limit=0,
+            effective_seed_count=0,
+            opponent_exponent=opponent_exponent,
+            adaptive_risk=adaptive_risk,
+            effective_worst_case_weight=effective_worst_case_weight,
+        )
+        if opponent_exponent != 1.0 or adaptive_risk:
+            reviving_res[1]["original_probabilities"] = None
+            reviving_res[1]["original_actions"] = None
+        if record_replies:
+            reviving_res[1]["opponent_replies"] = []
+        if selective_blend:
+            reviving_res[1]["selective_blend"] = {"applied": False, "reason": "reviving"}
         return reviving_res
 
     budget_trimmed = False
@@ -1793,6 +1972,9 @@ def search_public_rust(
             budget_trimmed = True
         if seeds > 2:
             seeds = 2
+            budget_trimmed = True
+        if opponent_actions is not None and opponent_width > 8:
+            opponent_width = 8
             budget_trimmed = True
 
     config = dataclasses.replace(PolicyConfig(), exact_search_total_hypotheses=worlds)
@@ -1826,24 +2008,7 @@ def search_public_rust(
             sampled.append(SampledWorld(root, opp_obs, hyp.weight))
 
         scored_priors: dict[int, dict[str, float]] = {}
-
-        def _slot_plan_key(part: str) -> str:
-            head = part.strip()
-            if not head or head == "pass":
-                return ""
-            toks = head.split()
-            if len(toks) >= 2 and toks[0] == "move":
-                mega = " mega" if "mega" in toks[2:] else ""
-                return f"move {toks[1]}{mega}"
-            return head
-
-        def _slot0_plan_key(choice_str: str) -> str:
-            return _slot_plan_key(choice_str.split(",", 1)[0])
-
-        def _slot1_plan_key(choice_str: str) -> str:
-            if "," not in choice_str:
-                return ""
-            return _slot_plan_key(choice_str.split(",", 1)[1])
+        reply_baselines: dict[int, list[str]] = {}
 
         def _rank_for_side(root: RustWorldRoot, side_idx: int) -> tuple[list[str], dict[str, float]]:
             if root.battle.request_kind(side_idx) == "wait":
@@ -1853,7 +2018,8 @@ def search_public_rust(
                 root.battle, side_idx, space, obs
             )
             is_our_root = side_idx == root.our_side_idx
-            fetch_limit = max(actions * 3, 24)
+            width = actions if is_our_root else opponent_width
+            fetch_limit = max(actions * 3, 24) if is_our_root or opponent_actions is None else 24
             pairs, probs, _ = policy.top_joint_actions(obs, fmask, min_sw, space, limit=fetch_limit)
             legal_strs = {str(c) for c in root.battle.legal_choices(side_idx)}
             legal_pairs: list[tuple[str, float]] = []
@@ -1863,6 +2029,30 @@ def search_public_rust(
                 if cstr in legal_strs and cstr not in seen_legal:
                     legal_pairs.append((cstr, float(prob)))
                     seen_legal.add(cstr)
+
+            if not is_our_root:
+                signatures = None
+                if opponent_diversity:
+                    moves, species = _extract_rust_request_meta(root.battle.request(side_idx))
+                    signatures = {
+                        wire: _reply_signature(wire, moves, species) for wire, _ in legal_pairs
+                    }
+                ranked = opponent_shortlist(
+                    legal_pairs, width, opponent_diversity, signatures=signatures
+                )
+                if record_replies:
+                    reply_baselines[id(root)] = opponent_shortlist(legal_pairs, 8)
+                if ranked:
+                    prior_map = dict(legal_pairs)
+                    return ranked, {wire: prior_map[wire] for wire in ranked}
+                fallback = [str(c) for c in root.battle.legal_choices(side_idx)[:width]]
+                if record_replies:
+                    reply_baselines[id(root)] = [
+                        str(c) for c in root.battle.legal_choices(side_idx)[:8]
+                    ] or ["<wait>"]
+                if not fallback:
+                    return ["<wait>"], {"<wait>": 1.0}
+                return fallback, {c: 1.0 / len(fallback) for c in fallback}
 
             ranked: list[str] = []
             prior_map: dict[str, float] = {}
@@ -1875,7 +2065,7 @@ def search_public_rust(
                 s1_key = _slot1_plan_key(cstr)
                 # Prune ultra-low-probability tail moves for our side (keep top 2, plus
                 # up to 3 distinct Slot-0 or Slot-1 plans so forced-bad priors are tested).
-                if is_our_root and min_prior_prob > 0.0 and len(ranked) >= 2 and prob_f < min_prior_prob:
+                if min_prior_prob > 0.0 and len(ranked) >= 2 and prob_f < min_prior_prob:
                     s0_new = bool(s0_key) and s0_key not in seen_slot0 and len(seen_slot0) < 3
                     s1_new = bool(s1_key) and s1_key not in seen_slot1 and len(seen_slot1) < 3
                     if not ((s0_new or s1_new) and prob_f >= 1e-4):
@@ -1890,45 +2080,9 @@ def search_public_rust(
             # Anti-crowding reserve: never starve Slot-1 (or Slot-0) down to 1 action (or
             # fewer than `target_div` counter-plans on the opponent side) when plausible
             # alternatives exist in the fetched pairs.
-            if len(ranked) >= 3:
-                min_div_prob = 1e-4 if is_our_root else 1e-5
-                target_div = 2 if is_our_root else (3 if len(ranked) >= 5 else 2)
-                protected_indices = {0}
-                for slot_key_fn, seen_set in (
-                    (_slot1_plan_key, seen_slot1),
-                    (_slot0_plan_key, seen_slot0),
-                ):
-                    while len(seen_set) < target_div:
-                        alt = next(
-                            (
-                                (cstr, p)
-                                for cstr, p in legal_pairs
-                                if cstr not in prior_map
-                                and p >= min_div_prob
-                                and (k := slot_key_fn(cstr))
-                                and k not in seen_set
-                            ),
-                            None,
-                        )
-                        rep_idx = next(
-                            (
-                                i
-                                for i in range(len(ranked) - 1, 0, -1)
-                                if i not in protected_indices
-                            ),
-                            None,
-                        )
-                        if alt is None or rep_idx is None:
-                            break
-                        cstr, p = alt
-                        del prior_map[ranked[rep_idx]]
-                        ranked[rep_idx] = cstr
-                        prior_map[cstr] = p
-                        protected_indices.add(rep_idx)
-                        if s0k := _slot0_plan_key(cstr):
-                            seen_slot0.add(s0k)
-                        if s1k := _slot1_plan_key(cstr):
-                            seen_slot1.add(s1k)
+            _reserve_slot_diversity(
+                ranked, prior_map, legal_pairs, seen_slot0, seen_slot1, ours=True
+            )
 
             if not ranked:
                 fallback = [str(c) for c in root.battle.legal_choices(side_idx)[:actions]]
@@ -1982,7 +2136,7 @@ def search_public_rust(
                 continue
             r_w, s_w = obs_handle
             r_ranked, r_pmap = _rank_for_side(r_w, s_w)
-            r_trimmed = r_ranked[:actions]
+            r_trimmed = r_ranked[:opponent_width]
             cached_orders[id(obs_handle)] = r_trimmed
             scored_priors[id(obs_handle)] = r_pmap
             opp_orders_by_world.append(tuple(r_trimmed))
@@ -2256,11 +2410,36 @@ def search_public_rust(
             scored_priors[id(obs_handle)] = prior_map
             return ranked
 
-        def opp_priors(obs_handle: tuple[RustWorldRoot, int] | None, opp_orders: tuple[str, ...]) -> list[float]:
+        def raw_opp_priors(obs_handle: tuple[RustWorldRoot, int] | None, opp_orders: tuple[str, ...]) -> list[float]:
             if obs_handle is None or len(opp_orders) <= 1:
                 return [1.0] * len(opp_orders)
             pmap = scored_priors.get(id(obs_handle)) or {}
             return [max(pmap.get(c, 0.0), 1e-9) for c in opp_orders]
+
+        def opp_priors(obs_handle: tuple[RustWorldRoot, int] | None, opp_orders: tuple[str, ...]) -> list[float]:
+            raw = raw_opp_priors(obs_handle, opp_orders)
+            if opponent_exponent == 1.0:
+                return raw
+            weights = np.asarray(raw, dtype=float)
+            powered = weights ** opponent_exponent
+            if not powered.any():
+                # Extreme positive exponents may underflow every entry. Dividing
+                # by the maximum preserves the normalized distribution.
+                powered = (weights / weights.max()) ** opponent_exponent
+            return powered.tolist()
+
+        def normalized_prior(weights: list[float]) -> np.ndarray:
+            prior = np.asarray(weights, dtype=float)
+            return prior / prior.sum()
+
+        if adaptive_risk:
+            uncertainties = [
+                1.0 - float(normalized_prior(opp_priors(sw.opponent_observation, columns)).max())
+                for sw, columns in zip(sampled, opp_orders_by_world, strict=True)
+            ]
+            effective_worst_case_weight = float(np.average(
+                uncertainties, weights=[sw.weight for sw in sampled]
+            ))
 
         def eval_matrix(
             root: RustWorldRoot, our_orders: tuple[str, ...], opp_orders: tuple[str, ...]
@@ -2274,11 +2453,59 @@ def search_public_rust(
             eval_matrix,
             action_key=str,
             max_actions=actions,
+            max_opponent_actions=opponent_width,
             max_worlds=worlds,
             iterations=iterations,
-            worst_case_weight=worst_case_weight,
+            worst_case_weight=effective_worst_case_weight,
             opponent_priors=opp_priors,
         )
+        original_probabilities = None
+        original_actions = None
+        if opponent_exponent != 1.0 or adaptive_risk:
+            # A paired control reuses the already evaluated matrices, with the
+            # original priors and fixed risk. Leave time for the actual decision.
+            rem_original = clock_time_left()
+            if rem_original is None or rem_original > _SOFT_DEADLINE_RESERVE_S:
+                original = search_sampled_worlds(
+                    root_obs,
+                    sampled,
+                    select,
+                    eval_matrix,
+                    action_key=str,
+                    max_actions=actions,
+                    max_opponent_actions=opponent_width,
+                    max_worlds=worlds,
+                    iterations=iterations,
+                    worst_case_weight=0.5,
+                    opponent_priors=raw_opp_priors,
+                )
+                original_actions = list(original.actions)
+                original_probabilities = list(original.probabilities)
+        selective_audit = None
+        if selective_blend:
+            from vgc.rl.selective_search import refine_selective_blend
+
+            result, selective_audit = refine_selective_blend(
+                result,
+                root_obs,
+                sampled,
+                select,
+                opp_priors,
+                precomputed_matrices,
+                all_clones,
+                all_roots,
+                all_meta,
+                policy,
+                space,
+                seeds=seeds,
+                iterations=iterations,
+                max_actions=actions,
+                max_opponent_actions=opponent_width,
+                max_worlds=worlds,
+                worst_case_weight=effective_worst_case_weight,
+                shallow_seconds=perf_counter() - selective_start,
+                shallow_trimmed=budget_trimmed,
+            )
         hybrid_audit: dict[str, Any] | None = None
         if hybrid_mcts is not None:
             rem_hybrid = clock_time_left()
@@ -2314,8 +2541,8 @@ def search_public_rust(
                 row_ev = mat @ opp_p
                 row_wc = mat.min(axis=1)
                 our_scores += ww * (
-                    (1.0 - float(worst_case_weight)) * row_ev
-                    + float(worst_case_weight) * row_wc
+                    (1.0 - float(effective_worst_case_weight)) * row_ev
+                    + float(effective_worst_case_weight) * row_wc
                 )
                 tot_w += ww
             if tot_w > 0.0:
@@ -2428,9 +2655,10 @@ def search_public_rust(
                         eval_matrix,
                         action_key=str,
                         max_actions=actions,
+                        max_opponent_actions=opponent_width,
                         max_worlds=worlds,
                         iterations=iterations,
-                        worst_case_weight=worst_case_weight,
+                        worst_case_weight=effective_worst_case_weight,
                         opponent_priors=opp_priors,
                     )
                     hybrid_audit["cells_refined"] = len(refine_clones)
@@ -2446,6 +2674,41 @@ def search_public_rust(
         audit["root_slot_moves"] = root_slot_moves
         audit["root_team_species"] = root_team_species
         audit["budget_trimmed"] = budget_trimmed
+        audit["own_prior_cutoff"] = min_prior_prob
+        audit.update(
+            opponent_width_requested=opponent_width_requested,
+            opponent_width_effective=opponent_width,
+            opponent_columns=[len(cols) for cols in result.opponent_actions],
+            opponent_diversity=opponent_diversity,
+            effective_world_limit=worlds,
+            effective_seed_count=seeds,
+            opponent_exponent=opponent_exponent,
+            adaptive_risk=adaptive_risk,
+            effective_worst_case_weight=effective_worst_case_weight,
+        )
+        if opponent_exponent != 1.0 or adaptive_risk:
+            audit["original_probabilities"] = original_probabilities
+            audit["original_actions"] = original_actions
+        if record_replies:
+            replies = []
+            for sw, columns in zip(sampled, result.opponent_actions, strict=True):
+                root = sw.state
+                side_idx = root.opp_side_idx
+                moves, species = _extract_rust_request_meta(root.battle.request(side_idx))
+                baseline = reply_baselines.get(id(root), ["<wait>"])
+                replies.append({
+                    "weight": float(sw.weight),
+                    "kind": root.battle.request_kind(side_idx),
+                    "selected_wires": list(columns),
+                    "selected": [_reply_signature(wire, moves, species) for wire in columns],
+                    "baseline_wires": baseline,
+                    "baseline": [_reply_signature(wire, moves, species) for wire in baseline],
+                    "raw_prior": normalized_prior(raw_opp_priors(sw.opponent_observation, columns)).tolist(),
+                    "applied_prior": normalized_prior(opp_priors(sw.opponent_observation, columns)).tolist(),
+                })
+            audit["opponent_replies"] = replies
+        if selective_audit is not None:
+            audit["selective_blend"] = selective_audit
         if hybrid_audit is not None:
             audit["search_mode"] = "hybrid"
             audit["hybrid"] = hybrid_audit
@@ -2478,7 +2741,23 @@ def search_public_rust(
             "budget_trimmed": budget_trimmed,
             "root_slot_moves": root_slot_moves,
             "root_team_species": root_team_species,
+            "opponent_width_requested": opponent_width_requested,
+            "opponent_width_effective": opponent_width,
+            "opponent_columns": [],
+            "opponent_diversity": opponent_diversity,
+            "effective_world_limit": worlds,
+            "effective_seed_count": seeds,
+            "opponent_exponent": opponent_exponent,
+            "adaptive_risk": adaptive_risk,
+            "effective_worst_case_weight": effective_worst_case_weight,
         }
+        if opponent_exponent != 1.0 or adaptive_risk:
+            cancelled_audit["original_probabilities"] = None
+            cancelled_audit["original_actions"] = None
+        if record_replies:
+            cancelled_audit["opponent_replies"] = []
+        if selective_blend:
+            cancelled_audit["selective_blend"] = {"applied": False, "reason": "cancelled"}
         return cancelled_result, cancelled_audit
     finally:
         vars(battle).update(private)

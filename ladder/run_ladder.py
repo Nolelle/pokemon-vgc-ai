@@ -209,6 +209,8 @@ class LadderPlayer(VgcPlayer):
                 )
             record["checkpoint_path"] = str(learned_checkpoint.resolve())
             record["checkpoint_sha256"] = self.learned_checkpoint_sha256
+            if hasattr(self, "rust_search_settings"):
+                record["rust_search_settings"] = self.rust_search_settings
             policy_obj = getattr(self, "policy", None)
             if hasattr(policy_obj, "arm_label"):
                 record["policy_arch"] = "v5"
@@ -230,6 +232,56 @@ def checkpoint_sha256(path: Path) -> str:
         while chunk := checkpoint_file.read(1024 * 1024):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+@dataclass(frozen=True)
+class AblationConfig(PolicyConfig):
+    """Campaign-only settings, recorded alongside the regular frozen configuration."""
+
+    rust_search_ablation: str = "original"
+
+
+COVERAGE_ARMS = {
+    f"reply{width}{suffix}": (width, bool(suffix))
+    for width in (8, 12, 16, 24) for suffix in ("", "d")
+}
+
+
+CALIBRATION_ARMS = {
+    "original8": (8, 1.0, False),
+    "cal8": (8, 0.10, False),
+    "cal24": (24, 0.15, False),
+    "adaptive8": (8, 0.10, True),
+}
+
+
+def ablation_options(arm: str) -> dict:
+    if arm in CALIBRATION_ARMS:
+        width, exponent, adaptive = CALIBRATION_ARMS[arm]
+        return dict(min_prior_prob=0.01, selective_blend=False, opponent_actions=width,
+                    opponent_diversity=False, record_replies=True,
+                    opponent_exponent=exponent, adaptive_risk=adaptive)
+    if arm in COVERAGE_ARMS:
+        width, diverse = COVERAGE_ARMS[arm]
+        return dict(min_prior_prob=0.01, selective_blend=False, opponent_actions=width,
+                    opponent_diversity=diverse, record_replies=True)
+    if arm not in ("original", "width", "depth"):
+        raise ValueError("Unknown search treatment")
+    return dict(min_prior_prob=0.0 if arm == "width" else 0.01,
+                selective_blend=arm == "depth", retain_blend_filter=arm == "depth")
+
+
+def validate_selective_blend(settings: dict[str, object]) -> None:
+    """The confirmed blend uses the standard V5 public matrix search settings."""
+    if not settings["selective_blend"]:
+        return
+    expected = {
+        "policy_mode": "rust-search", "mode": "matrix", "worlds": 10,
+        "actions": 8, "seeds": 4, "iterations": 2000, "turn2_branch": 1,
+    }
+    if any(settings[key] != value for key, value in expected.items()):
+        raise ValueError("selective blend requires rust-search matrix, 10 worlds, 8 actions, "
+                         "4 seeds, 2000 iterations and turn2 branch 1")
 
 
 def _make_session_player(
@@ -275,6 +327,24 @@ def _make_session_player(
     ):
         raise ValueError(f"policy_mode={policy_mode!r} requires a policy checkpoint")
 
+    config = player_kwargs.get("config") or PolicyConfig()
+    selective_blend = config.rust_selective_blend
+    settings = {
+        "policy_mode": policy_mode, "mode": rust_search_mode,
+        "worlds": replica_worlds, "actions": replica_actions, "seeds": replica_seeds,
+        "iterations": replica_iterations, "seed": replica_seed, "preview_search": rust_preview_search,
+        "turn2_branch": rust_turn2_branch, "mcts_simulations": rust_mcts_simulations,
+        "selective_blend": selective_blend, "device": device,
+    }
+    ablation = getattr(config, "rust_search_ablation", None)
+    options = {"selective_blend": True} if selective_blend else {}
+    if ablation is not None:
+        options = ablation_options(ablation)
+        if options["selective_blend"] != selective_blend or rust_preview_search:
+            raise ValueError("Ablation requires the assigned mode and policy preview")
+        settings["ablation"] = ablation
+        validate_selective_blend(dict(settings, selective_blend=True))
+    validate_selective_blend(settings)
     if checkpoint_path is None:
         return LadderPlayer(**player_kwargs)
 
@@ -313,8 +383,13 @@ def _make_session_player(
                 self.packed_team = str(kwargs["team"])
                 self.policy = load_live_rust_policy(rust_checkpoint, device=rust_device)
                 self.uses_v5_history = bool(getattr(self.policy, "expects_context_obs", False))
+                if (selective_blend or ablation is not None) and not self.uses_v5_history:
+                    raise ValueError("selective blend requires a compatible V5 history checkpoint")
                 self.space = pikapro.ActionSpace("championsvgc")
                 self.use_rust_search = use_search
+                if use_search:
+                    self.rust_search_settings = settings.copy()
+                    self.rust_search_settings["resolved_device"] = rust_device
                 self.rust_rng = np.random.default_rng(replica_seed)
                 self._rust_mirror: RustExactMirror | None = None
                 self._rust_sessions: dict[str, rl.ChannelSession] = {}
@@ -386,6 +461,8 @@ def _make_session_player(
                 top_prob: float | None = None,
                 budget_trimmed: bool | None = None,
                 search_overrode_policy: bool | None = None,
+                selective_audit: dict | None = None,
+                experiment: dict | None = None,
             ) -> None:
                 note: dict[str, object] = {
                     "arch": "v5" if hasattr(self.policy, "arm_label") else "v4",
@@ -404,6 +481,12 @@ def _make_session_player(
                     note["budget_trimmed"] = bool(budget_trimmed)
                 if search_overrode_policy is not None:
                     note["search_overrode_policy"] = bool(search_overrode_policy)
+                if self.use_rust_search:
+                    note["selective_blend_enabled"] = selective_blend
+                if selective_audit is not None:
+                    note["selective_blend"] = selective_audit
+                if experiment is not None:
+                    note.update(experiment)
                 record_note("rust_decision", note)
 
             def decide_teampreview(self, battle: AbstractBattle) -> str:
@@ -443,6 +526,7 @@ def _make_session_player(
                 legal = enumerate_joint_orders(battle)
                 if not legal:
                     raise ValueError("Showdown request has no enumerated legal orders")
+                experiment = None
                 if self.use_rust_search:
                     if rust_search_mode == "mcts":
                         result, audit = search_public_mcts(
@@ -476,6 +560,7 @@ def _make_session_player(
                             hybrid_config=HybridConfig(simulations_per_cell=sims_per_cell),
                         )
                     else:
+                        search_seed = int(self.rust_rng.integers(0, 2**31))
                         result, audit = search_public_rust(
                             battle,
                             self.packed_team,
@@ -484,10 +569,11 @@ def _make_session_player(
                             actions=replica_actions,
                             seeds=replica_seeds,
                             iterations=replica_iterations,
-                            seed=int(self.rust_rng.integers(0, 2**31)),
+                            seed=search_seed,
                             mirror=self._get_rust_mirror(),
                             memory=self._memory_for(battle),
                             second_turn_branch=rust_turn2_branch,
+                            **options,
                         )
                     sess = self._session_for(battle.battle_tag)
                     obs_for_history = (
@@ -498,7 +584,30 @@ def _make_session_player(
                         and obs_for_history is not None
                         and np.any(obs_for_history[RICH_OBS_SIZE:] != 0)
                     )
+                    if ablation is not None:
+                        if not (audit.get("cancelled") or audit.get("reviving_fallback")) and (
+                            audit.get("own_prior_cutoff") != options["min_prior_prob"]
+                            or ("selective_blend" in audit) != selective_blend
+                        ):
+                            raise ValueError("Ladder search treatment mismatch")
+                        experiment = dict(
+                            ablation=ablation, own_prior_cutoff=options["min_prior_prob"],
+                            search_seed=search_seed, selection_state=self.rust_rng.bit_generator.state,
+                            actions=list(result.actions), probabilities=list(map(float, result.probabilities)),
+                        )
+                        if ablation in COVERAGE_ARMS or ablation in CALIBRATION_ARMS:
+                            experiment["reply_audit"] = {
+                                key: audit[key] for key in (
+                                    "opponent_width_requested", "opponent_width_effective",
+                                    "opponent_columns", "opponent_diversity", "effective_world_limit",
+                                    "effective_seed_count", "opponent_replies",
+                                    "reviving_fallback", "cancelled", "opponent_exponent",
+                                    "adaptive_risk", "effective_worst_case_weight", "original_probabilities", "original_actions",
+                                ) if key in audit
+                            }
                     selected = select_search_action_index(result, self.rust_rng)
+                    if experiment is not None:
+                        experiment["selected_index"] = int(selected)
                     chosen_wire = result.actions[selected]
 
                     def _search_overrode(wire: str) -> bool | None:
@@ -538,6 +647,7 @@ def _make_session_player(
                             ),
                             budget_trimmed=audit.get("budget_trimmed"),
                             search_overrode_policy=_search_overrode(chosen_wire),
+                            experiment=experiment, selective_audit=audit.get("selective_blend"),
                         )
                         return matched
                     for fallback_wire in result.actions:
@@ -557,6 +667,7 @@ def _make_session_player(
                                 top_prob=None,
                                 budget_trimmed=audit.get("budget_trimmed"),
                                 search_overrode_policy=_search_overrode(fallback_wire),
+                                experiment=experiment, selective_audit=audit.get("selective_blend"),
                             )
                             return matched
                     # The public mirror cannot always rebuild our side exactly (our own
@@ -588,6 +699,7 @@ def _make_session_player(
                         history_nonzero=bool(
                             self.uses_v5_history and np.any(obs[RICH_OBS_SIZE:] != 0)
                         ),
+                        experiment=experiment, selective_audit=audit.get("selective_blend") if self.use_rust_search else None,
                     )
                     return matched
                 raise ValueError(
@@ -889,6 +1001,7 @@ def session_config(
     horizon: bool = True,
     exact_judge: bool = False,
     llm_preview: str | None = None,
+    rust_selective_blend: bool = False,
 ) -> PolicyConfig:
     """The `PolicyConfig` for one ladder session (smoke or live): the default config
     (robust-response search), optionally changed to the diagnostic myopic path
@@ -907,6 +1020,7 @@ def session_config(
         use_two_ply_search=search,
         use_rolling_horizon=search and horizon,
         search_diverse_candidates=search and horizon,
+        rust_selective_blend=rust_selective_blend,
     )
     if bc:
         config = replace(config, use_bc_policy=True)
@@ -1349,6 +1463,15 @@ def parse_args() -> argparse.Namespace:
         default=96,
         help="rust-search MCTS simulations per belief world (when --rust-search-mode=mcts)",
     )
+    parser.add_argument(
+        "--rust-selective-blend",
+        action="store_true",
+        help="opt into selective two/three-turn matrix search with a V5 history checkpoint",
+    )
+    parser.add_argument(
+        "--rust-ablation", choices=("original", "width", "depth", *COVERAGE_ARMS, *CALIBRATION_ARMS),
+        help="matched V5 experiment including reply width (d adds opponent diversity)",
+    )
     parser.add_argument("--device", default="auto", help="learned-policy inference device")
     parser.add_argument(
         "--no-sync-showdown",
@@ -1365,6 +1488,20 @@ def main() -> int:
     args = parse_args()
     if args.n < 1:
         raise ValueError("--n must be at least 1")
+    is_rust_search = args.policy_mode == "rust-search"
+    eff_worlds = args.replica_worlds if args.replica_worlds is not None else (10 if is_rust_search else 4)
+    eff_actions = args.replica_actions if args.replica_actions is not None else (8 if is_rust_search else 4)
+    eff_seeds = args.replica_seeds if args.replica_seeds is not None else (4 if is_rust_search else 2)
+    eff_iters = args.replica_iterations if args.replica_iterations is not None else (2000 if is_rust_search else 400)
+    if args.rust_ablation and (args.rust_selective_blend or not args.no_rust_preview_search):
+        raise SystemExit("Use --rust-ablation with --no-rust-preview-search and no blend override")
+    if args.rust_selective_blend or args.rust_ablation:
+        validate_selective_blend({
+            "selective_blend": True, "policy_mode": args.policy_mode,
+            "mode": args.rust_search_mode, "worlds": eff_worlds,
+            "actions": eff_actions, "seeds": eff_seeds,
+            "iterations": eff_iters, "turn2_branch": args.rust_turn2_branch,
+        })
     if not args.local_smoke and not args.no_sync_showdown:
         try:
             synced = sync_showdown(log=lambda line: print(f"sync: {line}"))
@@ -1376,7 +1513,13 @@ def main() -> int:
             print("sync: restarting with the refreshed data")
             os.execv(sys.executable, [sys.executable, *sys.argv, "--no-sync-showdown"])
     artifacts_dir, log_path = resolve_output_paths(args.local_smoke, args.log, args.artifacts_dir)
-    config = session_config(args.search, args.bc, args.value, args.horizon, args.exact_judge, args.llm_preview)
+    config = session_config(args.search, args.bc, args.value, args.horizon, args.exact_judge,
+                            args.llm_preview, args.rust_selective_blend)
+    config = replace(config, rust_search_mode=args.rust_search_mode,
+                     rust_mcts_simulations=args.rust_mcts_simulations)
+    if args.rust_ablation:
+        config = AblationConfig(**vars(replace(config, rust_selective_blend=args.rust_ablation == "depth")),
+                                rust_search_ablation=args.rust_ablation)
     if args.policy_checkpoint is not None and not args.policy_checkpoint.is_file():
         raise FileNotFoundError(f"learned policy checkpoint not found: {args.policy_checkpoint}")
     if (
@@ -1391,11 +1534,6 @@ def main() -> int:
     )
     print(f"policy: {selected_policy}")
     team = args.team.read_text().strip()
-    is_rust_search = args.policy_mode == "rust-search"
-    eff_worlds = args.replica_worlds if args.replica_worlds is not None else (10 if is_rust_search else 4)
-    eff_actions = args.replica_actions if args.replica_actions is not None else (8 if is_rust_search else 4)
-    eff_seeds = args.replica_seeds if args.replica_seeds is not None else (4 if is_rust_search else 2)
-    eff_iters = args.replica_iterations if args.replica_iterations is not None else (2000 if is_rust_search else 400)
     rust_preview_search = not args.no_rust_preview_search
 
     if args.local_smoke:
