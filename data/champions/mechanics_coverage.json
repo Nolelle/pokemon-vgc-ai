@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "catalog_schema_version": 1,
-  "catalog_sha256": "01e52bc5976fbc36e20067f7c07e9292c81e0f8428576f5682cb65e432679c59",
+  "catalog_sha256": "1b871a85a07dd757badb58585b94530a091ed2cf4a56a17797d64e51c5f910ae",
   "release_ready": true,
   "release_rule": "Every required family must be resolved by the official Showdown engine on every gated decision path. Strategic weights that rank exactly-simulated outcomes are policy, listed under policy_approximations, and are deliberately not gated here.",
   "readiness_scopes": {
