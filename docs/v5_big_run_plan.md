@@ -1,6 +1,9 @@
 # Plan for the big V5 training run (22 December 2026)
 
-**Status: not approved, not started. The owner decides.**
+**Status: withdrawn on 22 December 2026, never started.** The owner wants a general model, and the
+own-team gain below disappears with other teams (-0.2 points [-1.5, 1.1] against varied-team
+practice). See [first_principles_20261222.md](first_principles_20261222.md). The text below is kept
+as the record of the overnight tests.
 
 ## Recommendation
 
