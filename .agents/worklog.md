@@ -1489,3 +1489,10 @@
 - Checks: seating tests pass for both learner sides and self-play; on CPU, stop-and-resume in another mode gave bit-identical weights and kept the optimizer state. GPU check pending.
 - Next: short GPU check when zbk4cy frees the chip. The big run needs the owner's approval.
 - Open: opponent mix and total games are undecided (trial C).
+
+## 2026-12-22 04:50 – Claude Code / Opus
+- Did: GPU check of train_v5_big.py passed (own 4,000 games, normal 2,000). Repeated GPU runs drift apart from ~1e-6 rounding per update; games from 2 and 4 workers are identical and CPU resume is bit-exact.
+- Files: docs/training_speed.md
+- Checks: 3 gates PASS at 78df2d2; unit suite 1946 passed, 1 failed (known V5 C Showdown-pin test); ruff clean.
+- Next: owner decides on the big run; then settle configs/v5_big.json mix, re-run the gates on the launch commit and start.
+- Open: longest run of the new trainer is 4,000 games.

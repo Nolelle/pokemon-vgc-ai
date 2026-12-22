@@ -113,6 +113,10 @@ resumes without changing the games. The config pins the start checkpoint, our te
 the frozen opponents by content; a changed file or mix refuses to resume. Opponent shares are
 counts in the repeating `mix` list. Older trainers still use the slower collectors.
 
+Checked for up to 4,000 games: seating, identical games from 2 and 4 workers, and scores in line
+with `trial_practice.py own`. Stop-and-resume is bit-identical on the CPU. On Metal, repeating one
+update differs by about 1e-6, so repeated runs drift apart after about nine batches.
+
 ## Open before a long run
 
 - Sharded seeds give different games from the old serial collector for the same batch seed. Worker
