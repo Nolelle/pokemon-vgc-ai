@@ -12,6 +12,7 @@ from vgc.rl.rust_policy import (
     RICH_SIDE_WIDTH,
     BoardEncoding,
     RustFactoredPolicy,
+    broadcast_dim,
 )
 
 _TEAM_SIZE = 6
@@ -46,8 +47,8 @@ def prior_order(obs: torch.Tensor) -> torch.Tensor:
 
 def _pair_tokens(own: torch.Tensor, foe: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return (
-        own.unsqueeze(2).expand(-1, -1, _ACTIVE_COUNT, -1),
-        foe.unsqueeze(1).expand(-1, _ACTIVE_COUNT, -1, -1),
+        broadcast_dim(own, 2, _ACTIVE_COUNT),
+        broadcast_dim(foe, 1, _ACTIVE_COUNT),
     )
 
 

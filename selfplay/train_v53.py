@@ -74,7 +74,24 @@ def objective(lp, old, adv, value, y, ent):
     return (policy + 0.5 * value_loss - 0.01 * ent).mean()
 
 
-def update(model, opt, arm, r, pv, seed, device):
+def clip_gradients(parameters, max_norm):
+    """`clip_grad_norm_` with one reduction over all gradients instead of one per tensor."""
+    grads = [p.grad for p in parameters if p.grad is not None]
+    norm = torch.linalg.vector_norm(torch.cat([g.reshape(-1) for g in grads]))
+    if not torch.isfinite(norm):
+        raise RuntimeError("Non-finite gradient norm")
+    scale = (max_norm / (norm + 1e-6)).clamp(max=1.0)
+    for g in grads:
+        g.mul_(scale)
+    return norm
+
+
+def update(model, opt, arm, r, pv, seed, device, *, fresh=True):
+    """Run the eight PPO steps for one batch.
+
+    `fresh` says the batch was played by exactly these weights, which is then verified. Pass
+    False only when collection overlapped the previous update.
+    """
     rng = torch.Generator().manual_seed(seed)
     n = len(r["obs"])
     order = r["labels"] >= 0
@@ -94,7 +111,7 @@ def update(model, opt, arm, r, pv, seed, device):
         lp, ent = masked_log_prob_and_entropy(
             logits, torch.ones_like(logits, dtype=torch.bool), p["actions"]
         )
-        if j == 0:
+        if j == 0 and fresh:
             torch.testing.assert_close(lp, p["old_lp"], atol=0.0003, rtol=0.0001)
         loss = objective(lp, p["old_lp"], p["target"] - v.detach(), vl, p["target"], ent)
         (loss * len(pi) / len(idx)).backward()
@@ -110,7 +127,7 @@ def update(model, opt, arm, r, pv, seed, device):
         )
         logs, entropy = masked_log_prob_and_entropy(scores, q["masks"], a)
         lp = logs.sum(1)
-        if j == 0:
+        if j == 0 and fresh:
             torch.testing.assert_close(lp, q["old_lp"], atol=0.0003, rtol=0.0001)
             torch.testing.assert_close(v[: len(idx)], q["value"], atol=0.0003, rtol=0.0001)
         y = q["target"]
@@ -132,7 +149,7 @@ def update(model, opt, arm, r, pv, seed, device):
             ) / (opp >= 0).sum().clamp_min(1)
             total = total + 0.1 * order_loss + 0.05 * reply_loss
         total.backward()
-        norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+        norm = clip_gradients(model.parameters(), 1.0)
         opt.step()
         with torch.no_grad():
             logratio = lp - q["old_lp"]

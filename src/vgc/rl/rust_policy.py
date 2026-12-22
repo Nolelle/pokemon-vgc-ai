@@ -20,6 +20,7 @@ Architecture (v2 — move-order & team-slot equivariant):
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -1172,7 +1173,8 @@ class RustFactoredPolicy(nn.Module):
         move_present = (mvs > 0).unsqueeze(-1).to(obs.dtype)
         move_pool = (
             (self._move_repr(mvs) + self.move_state_proj(move_feats)) * move_present
-        ).sum(dim=-2)
+        )
+        move_pool = sum_dim(move_pool, -2)
 
         own_mvs = mvs[:, :6, :]  # (B, 6, 4)
         own_mfeats = move_feats[:, :6, :, :]  # (B, 6, 4, 2)
@@ -1181,7 +1183,9 @@ class RustFactoredPolicy(nn.Module):
         own_matchup = None
         if self.policy_version >= 4 and self.move_matchup_proj is not None:
             own_matchup = self._compute_move_matchup(mons, glob, it, ab, act, own_mvs)
-            own_matchup_pool = (self.move_matchup_proj(own_matchup) * own_mv_present).sum(dim=-2)
+            own_matchup_pool = sum_dim(
+                self.move_matchup_proj(own_matchup) * own_mv_present, -2
+            )
             move_pool = torch.cat(
                 (move_pool[:, :6] + own_matchup_pool, move_pool[:, 6:12]), dim=1
             )
@@ -1217,18 +1221,18 @@ class RustFactoredPolicy(nn.Module):
         m_foe0 = (foe_act == 1).unsqueeze(-1)
         m_foe1 = (foe_act == 2).unsqueeze(-1)
 
-        active0 = (own_tokens * m_own0.to(own_tokens.dtype)).sum(dim=1)
-        active1 = (own_tokens * m_own1.to(own_tokens.dtype)).sum(dim=1)
-        foe0 = (foe_tokens * m_foe0.to(foe_tokens.dtype)).sum(dim=1)
-        foe1 = (foe_tokens * m_foe1.to(foe_tokens.dtype)).sum(dim=1)
+        active0 = sum_dim(own_tokens * m_own0.to(own_tokens.dtype), 1)
+        active1 = sum_dim(own_tokens * m_own1.to(own_tokens.dtype), 1)
+        foe0 = sum_dim(foe_tokens * m_foe0.to(foe_tokens.dtype), 1)
+        foe1 = sum_dim(foe_tokens * m_foe1.to(foe_tokens.dtype), 1)
 
-        active0_mvs = (own_mvs * m_own0.long()).sum(dim=1)
-        active1_mvs = (own_mvs * m_own1.long()).sum(dim=1)
-        active0_mfeats = (own_mfeats * m_own0.unsqueeze(-1).to(obs.dtype)).sum(dim=1)
-        active1_mfeats = (own_mfeats * m_own1.unsqueeze(-1).to(obs.dtype)).sum(dim=1)
+        active0_mvs = sum_dim(own_mvs * m_own0.long(), 1)
+        active1_mvs = sum_dim(own_mvs * m_own1.long(), 1)
+        active0_mfeats = sum_dim(own_mfeats * m_own0.unsqueeze(-1).to(obs.dtype), 1)
+        active1_mfeats = sum_dim(own_mfeats * m_own1.unsqueeze(-1).to(obs.dtype), 1)
         if own_matchup is not None:
-            active0_matchup = (own_matchup * m_own0.unsqueeze(-1).to(obs.dtype)).sum(dim=1)
-            active1_matchup = (own_matchup * m_own1.unsqueeze(-1).to(obs.dtype)).sum(dim=1)
+            active0_matchup = sum_dim(own_matchup * m_own0.unsqueeze(-1).to(obs.dtype), 1)
+            active1_matchup = sum_dim(own_matchup * m_own1.unsqueeze(-1).to(obs.dtype), 1)
         else:
             active0_matchup = None
             active1_matchup = None
@@ -1260,7 +1264,7 @@ class RustFactoredPolicy(nn.Module):
             # groups, then expand to all 360 permutations (4x faster, 4x less GPU RAM, bit-exact).
             gathered = enc.own_tokens[:, self.preview_unique_orders, :]  # (B, 90, 4, W)
             n_groups = gathered.shape[1]
-            ctx = enc.context[:, None, :].expand(-1, n_groups, -1)
+            ctx = broadcast_dim(enc.context, 1, n_groups)
             l0 = gathered[:, :, 0, :]
             l1 = gathered[:, :, 1, :]
             b0 = gathered[:, :, 2, :]
@@ -1288,7 +1292,7 @@ class RustFactoredPolicy(nn.Module):
         pass_head: nn.Module,
     ) -> torch.Tensor:
         bsz = slot_ctx.shape[0]
-        mv_ctx = slot_ctx[:, None, :].expand(-1, _MOVE_SLOTS, -1)
+        mv_ctx = broadcast_dim(slot_ctx, 1, _MOVE_SLOTS)
         mv_repr = self._move_repr(active_mvs)
         if active_matchup is not None and self.move_matchup_proj is not None:
             mv_present = (active_mvs > 0).unsqueeze(-1).to(mv_repr.dtype)
@@ -1296,7 +1300,7 @@ class RustFactoredPolicy(nn.Module):
         mv_in = torch.cat((mv_ctx, mv_repr, active_mfeats), dim=-1)
         mv_logits = move_head(mv_in).reshape(bsz, _NUM_MOVE_ACTIONS)
 
-        sw_ctx = slot_ctx[:, None, :].expand(-1, _NUM_SWITCH_ACTIONS, -1)
+        sw_ctx = broadcast_dim(slot_ctx, 1, _NUM_SWITCH_ACTIONS)
         sw_in = torch.cat((sw_ctx, own_tokens), dim=-1)
         sw_logits = switch_head(sw_in).squeeze(-1)
 
@@ -1802,6 +1806,45 @@ def fit_v3_preview_head_from_teacher(
         t_top = student.preview_group_ids[tgt_all[:eval_n].argmax(dim=-1)]
         agree = float((s_top == t_top).float().mean().item())
     return {"preview_kl": round(last_kl, 5), "preview_top1_group_agree": round(agree, 4), "boards": float(n_total)}
+
+
+def sum_dim(x: torch.Tensor, dim: int) -> torch.Tensor:
+    """`x.sum(dim)` for short, non-last dimensions, avoiding Metal's slow strided reduction.
+
+    MPS reduces a middle dimension about 25x slower than it adds the same slices
+    (5.4 ms vs 0.2 ms for 256x12x4x256), which used to be two thirds of `encode_board`.
+    Other devices keep the plain reduction, so CPU results stay bit-identical.
+    """
+    if x.device.type != "mps":
+        return x.sum(dim)
+    if x.size(dim) > 16:
+        return x.movedim(dim, -1).contiguous().sum(-1)
+    return functools.reduce(torch.add, x.unbind(dim))
+
+
+class _Broadcast(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x: torch.Tensor, dim: int, size: int) -> torch.Tensor:
+        ctx.dim = dim
+        shape = list(x.shape)
+        shape.insert(dim, size)
+        return x.unsqueeze(dim).expand(shape)
+
+    @staticmethod
+    def backward(ctx, grad: torch.Tensor):
+        return sum_dim(grad, ctx.dim), None, None
+
+
+def broadcast_dim(x: torch.Tensor, dim: int, size: int) -> torch.Tensor:
+    """Insert dimension `dim` (counted from the front) and repeat `x` along it `size` times.
+
+    A plain `expand` has the slow Metal reduction of `sum_dim` as its gradient.
+    """
+    if x.device.type != "mps" or not x.requires_grad:
+        shape = list(x.shape)
+        shape.insert(dim, size)
+        return x.unsqueeze(dim).expand(shape)
+    return _Broadcast.apply(x, dim, size)
 
 
 def masked_log_prob_and_entropy(
