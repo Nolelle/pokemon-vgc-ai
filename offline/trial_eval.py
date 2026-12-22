@@ -32,6 +32,8 @@ from vgc.rl.context_order import ContextOrder
 
 ROOT = tp.ROOT
 CACHE = ROOT / "real_obs.npz"
+V4 = Path("runs/v5_extended/12600000/A/latest.pt")
+SCREEN, CONFIRM = 77_000_000, 88_000_000  # first engine seed of each evaluation
 STAGES = ((1, 1), (1, 3), (2, 5), (1, 99))
 
 
@@ -182,7 +184,7 @@ def _init():
 
 
 def _play(job):
-    path, foe, block, size, which = job
+    path, foe, block, size, base = job
     for p in (path, foe):
         if p not in _CACHE:
             _CACHE[p] = tp.load(p, "cpu")[0].requires_grad_(False)
@@ -190,23 +192,21 @@ def _play(job):
     # Every held-out team counts the same, whatever its number of ranked games.
     rows = [(r["team"], 1.0) for r in teams]
     normal, _ = tp.pools_for("normal")
-    _, pv = tp.collect(
-        _CACHE[path], normal, rows, size, 77_000_000 + block, "cpu", opponent=_CACHE[foe]
-    )
+    _, pv = tp.collect(_CACHE[path], normal, rows, size, base + block, "cpu", opponent=_CACHE[foe])
     return path, foe, block, ((pv["target"] + 1) / 2).tolist()
 
 
-def opponents(block, size):
+def opponents(block, size, base):
     """The team index drawn for each game of a block, for grouping by opposing team."""
     teams = json.loads((ROOT / "teams.json").read_text())["test"]
-    seat = tp.Seating("", [(r["team"], 1.0) for r in teams], 77_000_000 + block + 7)
+    seat = tp.Seating("", [(r["team"], 1.0) for r in teams], base + block + 7)
     return np.array([seat.rng.choice(len(seat.teams), p=seat.p) for _ in range(size)])
 
 
-def games(paths, foes, total=4000, size=100):
+def games(paths, foes, total=4000, size=100, base=SCREEN):
     """Win rate with our team; the same block uses the same teams and engine seeds for all models."""
     jobs = [
-        (str(p), str(f), b, size, None)
+        (str(p), str(f), b, size, base)
         for b in range(total // size)
         for f in foes
         for p in (tp.PARENT, *paths)
@@ -216,41 +216,66 @@ def games(paths, foes, total=4000, size=100):
     score = defaultdict(dict)
     for p, f, b, points in rows:
         score[p, f][b] = points
-    out = {}
-    for p in map(str, paths):
-        for f in map(str, foes):
-            blocks = sorted(score[p, f])
-            a = np.array([score[p, f][b] for b in blocks])
-            c = np.array([score[str(tp.PARENT), f][b] for b in blocks])
-            foes_met = np.stack([opponents(b, size) for b in blocks])
-            sums, counts = np.zeros(foes_met.max() + 1), np.zeros(foes_met.max() + 1)
-            np.add.at(sums, foes_met, a - c)
-            np.add.at(counts, foes_met, 1)
-            rng = np.random.default_rng(9)
-            pick = rng.integers(len(counts), size=(4000, len(counts)))
-            boot = sums[pick].sum(1) / counts[pick].sum(1)
-            lo, hi = np.quantile(boot, [0.025, 0.975])
-            out[f"{p} vs {f}"] = dict(
-                games=a.size,
-                win=round(float(a.mean()), 3),
-                parent=round(float(c.mean()), 3),
-                gain=[round(float(x), 3) for x in ((a - c).mean(), lo, hi)],
-            )
-    return out
+    return score
+
+
+def contrast(score, new, old, foes, size, base, draws=4000):
+    """Win-rate gain of the `new` models over the `old` ones, resampling opposing teams."""
+    blocks = sorted(next(iter(score.values())))
+    met = np.concatenate([opponents(b, size, base) for b in blocks])
+    diff, a, c = np.zeros(len(met)), [], []
+    for f in map(str, foes):
+        x = np.mean([np.concatenate([score[str(p), f][b] for b in blocks]) for p in new], 0)
+        y = np.mean([np.concatenate([score[str(p), f][b] for b in blocks]) for p in old], 0)
+        diff += (x - y) / len(foes)
+        a.append(x.mean())
+        c.append(y.mean())
+    sums, counts = np.bincount(met, diff), np.bincount(met)
+    pick = np.random.default_rng(9).integers(len(counts), size=(draws, len(counts)))
+    lo, hi = np.quantile(sums[pick].sum(1) / counts[pick].sum(1), [0.025, 0.975])
+    return dict(
+        games=len(met) * len(foes) * len(new),
+        win=round(float(np.mean(a)), 3),
+        before=round(float(np.mean(c)), 3),
+        gain=[round(float(v), 3) for v in (diff.mean(), lo, hi)],
+        teams=len(counts),
+    )
 
 
 def main():
-    paths = [Path(p) for p in sys.argv[2:]]
-    if sys.argv[1] == "real":
-        out = real(paths)
+    """real PATH... | games PATH... | confirm GAMES SEED... (own against normal, two foes)"""
+    size, foes = 100, [tp.PARENT]
+    if sys.argv[1] == "confirm":
+        n, seeds = sys.argv[2], sys.argv[3:]
+        own, normal = (
+            [ROOT / f"{arm}_{s}" / f"policy_{n}.pt" for s in seeds] for arm in ("own", "normal")
+        )
+        foes = [tp.PARENT, V4]
+        score = games([*own, *normal], foes, 6000, size, CONFIRM)
+        out = {"own over normal": contrast(score, own, normal, foes, size, CONFIRM)}
+        for s, a, b in zip(seeds, own, normal, strict=True):
+            out[f"own over normal, seed {s}"] = contrast(score, [a], [b], foes, size, CONFIRM)
+        for name, new in (("own", own), ("normal", normal)):
+            out[f"{name} over parent"] = contrast(score, new, [tp.PARENT], foes, size, CONFIRM)
+        for f in foes:
+            out[f"own over normal against {f.parent.name}"] = contrast(
+                score, own, normal, [f], size, CONFIRM
+            )
+        name = f"confirm_{n}_{'_'.join(seeds)}.json"
     else:
-        out = games(paths, [tp.PARENT])
-    name = f"eval_{sys.argv[1]}_{'_'.join(f'{p.parent.name}.{p.stem}' for p in paths)}.json"
+        paths = [Path(p) for p in sys.argv[2:]]
+        if sys.argv[1] == "real":
+            out = real(paths)
+        else:
+            score = games(paths, foes)
+            out = {str(p): contrast(score, [p], [tp.PARENT], foes, size, SCREEN) for p in paths}
+        name = f"eval_{sys.argv[1]}_{'_'.join(f'{p.parent.name}.{p.stem}' for p in paths)}.json"
     save_json(ROOT / name, out)
     for k, v in out.items():
-        print(k)
-        for a, b in v.items():
-            print("   ", a, json.dumps(b))
+        print(k, "" if sys.argv[1] == "real" else json.dumps(v))
+        if sys.argv[1] == "real":
+            for a, b in v.items():
+                print("   ", a, json.dumps(b))
 
 
 if __name__ == "__main__":

@@ -85,7 +85,8 @@ def pools_for(arm):
 
 def load(path, device, seed=12600000):
     state = torch.load(path, map_location="cpu", weights_only=True)
-    model = make("C", device, seed)
+    arm = state.get("arm")
+    model = make(arm if arm in ("A", "B", "C", "D") else "C", device, seed)
     model.load_state_dict(state["model"])
     return model, state
 
