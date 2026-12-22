@@ -6,12 +6,15 @@ import pytest
 import torch
 
 from offline import v5_full_game as trial
-from selfplay.v5_teacher import load_pools
 from selfplay.v5_teacher_data import SearchBudget
 from vgc.rl.replica_engine import ReplicaRustWorker
 from vgc.rl.rust_policy import RustFactoredPolicy
 from vgc.rl.v5_campaign import CampaignPolicy
 from vgc.rl.v5_live import V5LivePolicy
+
+
+# Committed teams keep this check runnable in CI; the study's own pools are gitignored.
+POOL = [trial.TEAM.with_name(f"md_ladder_0{i}.packed.txt") for i in (2, 3)]
 
 
 def test_schedule_balanced_and_clock_grace():
@@ -36,7 +39,7 @@ def test_complete_matched_pair_and_independent_replay():
         CampaignPolicy(RustFactoredPolicy(width=32, layers=2), "v5").eval(), arm_label="C"
     )
     team = trial.TEAM.read_text().strip()
-    _, pool = load_pools()
+    pool = [(path.read_text().strip(), 1) for path in POOL]
     spec = trial.schedule(len(pool), 1, 98)[0]
     teams = [team, pool[spec["opponent"]][0]]
     budget = SearchBudget(worlds=2, actions=2, seeds=1, iterations=20, rollout_turns=1)

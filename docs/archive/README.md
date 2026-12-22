@@ -15,7 +15,7 @@ for the current project state and architecture, see [README.md](../../README.md)
 - **Early audits & Phase 1–3 plans (Sep–Oct 2026)**
   - `project_audit_2026-09-07.md`, `audit_implementation_plan_2026-09-07.md`
   - `first_principles_coverage.md`, `full_learning_pipeline.md`, `rl_roadmap.md`
-  - `coaching_assistant_plan.md`, `preview_prediction_plan.md`, `llm_test_protocol.md`
+  - `preview_prediction_plan.md`, `llm_test_protocol.md`
   - `pkmn_reuse_assessment_2026-10-10.md`, `positioning_diagnosis.md`
   - `setup_positions_2026-10-07.md`, `setup_positions_2026-10-07_after_fixes.md`
 - **Node-sim RL commissioning & replay pretraining logs (late Oct–early Nov 2026)**
