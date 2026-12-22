@@ -28,11 +28,88 @@ class Spec:
     seed: tuple[int, ...]
     draw_seed: int
     first_moves: tuple[str, ...] | None = None  # optional forced opening move, our side
+    foe_first: tuple | None = None  # recorded real first-turn actions, by opponent slot
 
 
 def foe_digits(packed, species):
     members = [pool.base_roster((pool.member_species(m),))[0] for m in packed.split("]")]
     return "".join(str(members.index(s) + 1) for s in species)
+
+
+def recorded_first(messages, side):
+    """First-turn action of each opposing slot in a saved public log.
+
+    Per slot: (kind, move or species, target location, mega). A slot that never got to act
+    (flinch, knockout) has kind None and keeps only what is public, such as its Mega Evolution.
+    """
+    kind = {0: [None, None, None, False], 1: [None, None, None, False]}
+    gone, turn = set(), 0
+    for m in messages:
+        if len(m) > 2 and m[1] == "turn":
+            turn = int(m[2])
+        if turn != 1 or len(m) < 4 or not str(m[2]).startswith(side):
+            if turn == 1 and len(m) > 2 and m[1] == "faint" and m[2].startswith(side):
+                gone.add("ab".index(m[2][2]))
+            continue
+        slot = "ab".find(m[2][2])
+        if slot < 0:
+            continue
+        row = kind[slot]
+        if m[1] == "-mega":
+            row[3] = True
+        elif row[0] is not None or slot in gone or any("[from]" in str(x) for x in m[4:]):
+            continue
+        elif m[1] == "switch":
+            row[:2] = "switch", pool.base_roster((pool.species_id(m[3]),))[0]
+        elif m[1] == "cant":
+            gone.add(slot)
+        elif m[1] == "move":
+            target = str(m[4]) if len(m) > 4 else ""
+            where = None
+            if target[:2] in ("p1", "p2") and target[2:3] in ("a", "b"):
+                where = "ab".index(target[2]) + 1
+                where = -where if target.startswith(side) else where
+            row[:3] = "move", pool.to_id(m[3]), where
+    return tuple(tuple(kind[i]) for i in (0, 1))
+
+
+def forced_reply(spec, legal, wire):
+    """The recorded actions as a legal command; slots that never acted keep the policy's choice."""
+    members = {
+        pool.base_roster((pool.member_species(m),))[0]: m.split("|") for m in spec.theirs.split("]")
+    }
+    options = [c.split(", ") for c in legal]
+    for slot, (kind, name, where, mega) in enumerate(spec.foe_first):
+        if kind == "switch":
+            if name not in spec.foe:
+                continue
+            allowed = {f"switch {spec.foe.index(name) + 1}"}
+        elif kind == "move":
+            moves = [pool.to_id(m) for m in members[spec.foe[slot]][4].split(",")]
+            if name not in moves:
+                continue
+            base = f"move {moves.index(name) + 1}"
+            allowed = {base, f"{base} {where}"}
+        else:
+            allowed = None
+        kept = [
+            o
+            for o in options
+            if (allowed is None or o[slot].removesuffix(" mega") in allowed)
+            and (o[slot].endswith(" mega") == mega or kind == "switch")
+        ]
+        options = kept or options
+    policy = wire.split(", ")
+
+    def closeness(o):
+        return sum(
+            2 * (a == b) + (a.removesuffix(" mega") == b.removesuffix(" mega"))
+            for a, b in zip(o, policy, strict=True)
+        )
+
+    best = max(map(closeness, options))
+    ties = [o for o in options if closeness(o) == best]
+    return ", ".join(ties[np.random.default_rng(spec.draw_seed).integers(len(ties))])
 
 
 def wires(spec):
@@ -127,6 +204,15 @@ def play_fast(model, specs):
                 and battles[g].turn == 1
             ):
                 wire = specs[g].first_moves[0]
+            if (
+                specs[g].foe_first
+                and side != specs[g].seat
+                and battles[g].turn == 1
+                and battles[g].request_kind(side) == "move"
+            ):
+                wire = forced_reply(
+                    specs[g], [str(c) for c in battles[g].legal_choices(side)], wire
+                )
             battles[g].submit(side, wire)
     if not all(b.over for b in battles):
         raise ValueError("Unfinished game")
@@ -159,6 +245,13 @@ def play_full(worker, model, spec, tag):
         return fixed[side]
 
     digest, logs = full.base.log_digest, []
+    sampled = full.sampled_wire
+
+    def reply(game, side, model, seed):
+        wire = sampled(game, side, model, seed)
+        if spec.foe_first and side != spec.seat and game.battle.turn == 1:
+            wire = forced_reply(spec, [str(c) for c in game.battle.legal_choices(side)], wire)
+        return wire
 
     def keep(lines):
         logs.append(list(lines))
@@ -167,6 +260,7 @@ def play_full(worker, model, spec, tag):
     with (
         patch.object(full.base, "preview_choice", preview),
         patch.object(full.base, "log_digest", keep),
+        patch.object(full, "sampled_wire", reply),
     ):
         leg = full.play(worker, f"diag-{tag}", model, teams(spec), row, "original", 8)
         if leg["preview"] != list(fixed):

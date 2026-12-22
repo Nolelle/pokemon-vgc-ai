@@ -36,15 +36,30 @@ THRESHOLDS = dict(
 )
 
 
-def scenarios(roster, count, seed, versions, openings):
+def recorded_firsts(rosters):
+    """Real first-turn actions from the earlier half, aligned with each roster's openings."""
+    groups = dr.frequent()
+    out = []
+    for r in rosters:
+        games = groups[tuple(r["forms"])]
+        known = [g for g in games[: len(games) // 2] if g["opening"]]
+        if len(known) != len(r["openings"]):
+            raise ValueError("Openings and recorded games differ")
+        out.append([dg.recorded_first(g["messages"], g["side"]) for g in known])
+    return out
+
+
+def scenarios(roster, count, seed, versions, openings, firsts=None):
     """Paired conditions, independent of our pick: opponent details, opening, seat, chance."""
     rng = np.random.default_rng(seed)
     rows = []
     for i in range(count):
+        n = int(rng.integers(len(openings)))
         rows.append(
             dict(
                 theirs=roster["versions"][versions[i % len(versions)]],
-                foe=tuple(openings[int(rng.integers(len(openings)))]),
+                foe=tuple(openings[n]),
+                foe_first=firsts[n] if firsts else None,
                 seat=(i // len(versions)) % 2,
                 seed=tuple(map(int, rng.integers(1, 65536, 4))),
                 draw_seed=int(rng.integers(0, 2**31)),
@@ -147,10 +162,10 @@ def team_interval(values, draws=20000):
 
 
 def trust_tasks(rosters, count, seed):
-    tasks = []
+    tasks, firsts = [], recorded_firsts(rosters)
     for r, roster in enumerate(rosters):
         for i, scene in enumerate(
-            scenarios(roster, count, [seed, r], range(dr.VERSIONS), roster["openings"])
+            scenarios(roster, count, [seed, r], range(dr.VERSIONS), roster["openings"], firsts[r])
         ):
             tasks.append(((r, i), spec_for(roster["pick"], scene)))
     return tasks
