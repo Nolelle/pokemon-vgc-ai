@@ -3,17 +3,17 @@
 **Goal:** a bot that plays any reasonable team well against opponents it has never met. Nothing may
 be tuned to one team, one opponent or one test, our own ranked team included.
 
-**Outcome:** V5 C wins as often as its rating predicts, so there is no separate "loss" to explain.
-The aim is more general skill. Own-team practice did not provide it, so stage 1 in
+**Outcome:** overall, V5 C wins as often as its rating predicts. It does worse than predicted against
+bots and very active accounts and better against everyone else (see the correction below). The aim is more general skill. Own-team practice did not provide it, so stage 1 in
 [v5_big_run_plan.md](v5_big_run_plan.md) is withdrawn. Brackets are approximate 95% ranges.
 
 ## Beliefs checked
 
 | Belief | Status | How it was checked |
 |---|---|---|
-| The bot loses more than it should | false | 1,260 rated games: won 50.0%, ratings predict 49.3%. Actual and expected agree in most opponent rating bands |
-| Fifteen bad matchups cause the losses | weakened | They were chosen because they were lost. Among 30 rosters met 10+ times, 14 fall under 35%. Luck alone gives 5.5 [2, 9]; luck plus the swings of busy public players gives 8.3 [4, 13] |
-| Its matchups are more uneven than people's | unproven | Spread (SD) about 20 points against 15 for 59 busy public players; variance .042 [.022, .062] against .023 [.018, .029] |
+| The bot loses more than it should | false overall, likely against frequent accounts | 1,260 rated games: won 50.0%, ratings predict 49.3%. Actual and expected agree in most opponent rating bands |
+| Fifteen bad matchups cause the losses | weakened | They were chosen because they were lost. Among 30 rosters met 10+ times, 14 fall under 35%. Luck alone gives 5.5 [2, 9]; luck plus the swings of busy public accounts gives 8.3 [4, 13] |
+| Its matchups are more uneven than people's | unproven | Spread (SD) about 20 points against 15 for 59 busy team-and-account pairs, from 30 accounts of which 9 are bot-named; variance .042 [.022, .062] against .023 [.018, .029] |
 | Particular players beat it, whatever they bring | no sign | Same account, different roster: residual covariance -.006 [-.016, .004] |
 | A rating reading measures the model | false | One checkpoint, with varied search settings, ranged from 1222 to 1678 in four days |
 | Our ranked team holds it back | unlikely, simulated | V5 C wins 59.8% with it and 50.3% with 59 other ladder teams, against the same two opponents |
@@ -23,6 +23,30 @@ The aim is more general skill. Own-team practice did not provide it, so stage 1 
 
 All 1,270 V5 ranked games used one team against 142 accounts, and ten accounts supplied 58% of them.
 So the ranked record says little about general skill.
+
+## Correction: who the opponents are
+
+Added after a recount of the 20,675 saved public games (2 to 14 December). "Frequent" means 200 or
+more saved public games, or "bot" in the name. Other bots cannot be detected from names.
+
+| V5 ranked games against | Games | Won | Ratings predict | Difference | Average opponent |
+|---|---:|---:|---:|---:|---:|
+| Frequent or bot-named accounts (20) | 550 | 42.7% | 48.1% | -5.4 [-9.0, -0.6] | 1472 |
+| Everyone else (119) | 710 | 55.6% | 50.2% | +5.4 [0.4, 10.4] | 1474 |
+
+- 194 of the 264 games against the "hard" rosters were against frequent accounts.
+- Those accounts do not beat their ratings against ordinary public players (-0.7 [-4.2, 5.6]), so
+  this looks specific to our bot. It is a post-hoc split with few accounts, and the cause is unknown.
+
+Public games left after removing or capping these accounts, as games / distinct accounts:
+
+| Lower rating at least | All | Both players ordinary | At most 20 games each, no bot names | One ordinary player's moves |
+|---|---:|---:|---:|---:|
+| Any | 20,675 / 3,671 | 5,297 / 3,235 | 4,164 / 2,945 | 15,777 / 3,621 |
+| 1500 | 3,200 / 284 | 424 / 226 | 434 / 228 | 2,229 / 315 |
+| 1600 | 1,425 / 63 | 26 / 30 | 83 / 43 | 850 / 94 |
+
+The last column counts player seats, whoever the opponent was, with the rating bar on that player.
 
 ## The generality test
 
@@ -53,7 +77,8 @@ spread is about 7 points (SD), larger than any training gain measured so far.
 
 ## Pick, and the test before committing
 
-Human-like opponents, learned from the 20,000 saved public replays across many players and teams.
+Human-like opponents, learned from the saved public replays. Use ordinary players' own moves (15,777
+seats, 3,621 accounts) with a cap per account, not all 20,675 games, or it would mostly copy a few bots.
 Earlier work flattened V5's reply forecast during search, which gained nothing. Practising against
 such opponents has not been tried.
 
