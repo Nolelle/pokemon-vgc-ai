@@ -4,7 +4,8 @@ One performance core plays about as many games per second with the network on th
 whole GPU path did, because lockstep batches are too small to fill the GPU. Each batch is cut
 into a fixed number of shards with their own seeds, so the data depends on the seed and the
 shard count but never on how many workers happened to run (a run may change worker count, for
-example between daytime and unattended use, without changing its games).
+example between daytime and unattended use, without changing its games). Between batches the
+same processes can compute part of each gradient; see `shared_update`.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ class Seating:
         return pikapro.Battle(format_id, pair, **kwargs)
 
 
-def _start(build, pool, learner, opponent, nice, own):
+def _start(build, pool, learner, opponent, nice, own, gradients):
     torch.set_num_threads(1)
     if nice:
         os.nice(nice)
@@ -63,6 +64,25 @@ def _start(build, pool, learner, opponent, nice, own):
         model.load_state_dict(weights, assign=True)
         models.append(model.eval())
     _STATE["models"] = models
+    # The same shared weights again, but tracking gradients, for `shared_update`.
+    student = build()
+    student.load_state_dict(learner, assign=True)
+    _STATE.update(student=student.eval().requires_grad_(True), gradients=gradients)
+
+
+def _learn(slot, rows, preview, totals, fresh):
+    """Add one share of a minibatch's gradient to its shared buffer and return its statistics."""
+    from selfplay.shared_update import share_loss
+
+    student, buffer = _STATE["student"], _STATE["gradients"][slot]
+    buffer.zero_()
+    offset = 0
+    for p in student.parameters():
+        p.grad = buffer[offset : offset + p.numel()].view_as(p)
+        offset += p.numel()
+    loss, stats = share_loss(student, rows, preview, totals, fresh=fresh)
+    loss.backward()
+    return stats.numpy()
 
 
 def _play(count, seed, league):
@@ -99,12 +119,21 @@ class ParallelCollector:
         self._weights = [
             {k: v.detach().clone().share_memory_() for k, v in state.items()} for _ in range(2)
         ]
+        # One buffer per helper, flat in the order of `model.parameters()`.
+        self.workers = workers
+        names = [k for k, _ in build().named_parameters()]
+        self._flat = torch.cat([state[k].reshape(-1) for k in names]).share_memory_()
+        self.gradients = torch.zeros(workers, len(self._flat)).share_memory_()
+        # The learner's weights are views of one buffer, so a step needs a single GPU transfer.
+        parts = self._flat.split([state[k].numel() for k in names])
+        for key, part in zip(names, parts, strict=True):
+            self._weights[0][key] = part.view_as(state[key])
         self._pending = 0
         self._executor = ProcessPoolExecutor(
             workers,
             mp_context=mp.get_context("spawn"),
             initializer=_start,
-            initargs=(build, pool, *self._weights, nice, own),
+            initargs=(build, pool, *self._weights, nice, own, self.gradients),
         )
 
     def _write(self, slot: int, model) -> None:
@@ -118,6 +147,17 @@ class ParallelCollector:
 
     def set_opponent(self, model) -> None:
         self._write(1, model)
+
+    def set_parameters(self, model) -> None:
+        """Copy only the learner's parameters, which is all that an optimizer step changes."""
+        if self._pending:
+            raise RuntimeError("Cannot change weights while games are being played")
+        with torch.no_grad():
+            self._flat.copy_(torch.cat([p.reshape(-1) for p in model.parameters()]))
+
+    def learn(self, slot: int, rows, preview, totals, *, fresh: bool):
+        """Start one share of a minibatch on a helper; its gradient lands in `gradients[slot]`."""
+        return self._executor.submit(_learn, slot, rows, preview, totals, fresh)
 
     def submit(self, model, count: int, seed: int, *, league: bool):
         """Copy the learner's current weights, start the games and return a handle."""

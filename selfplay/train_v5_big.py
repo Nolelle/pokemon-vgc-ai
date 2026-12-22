@@ -1,4 +1,4 @@
-r"""Train V5 C from its 1.5M checkpoint, with CPU collectors playing and the GPU learning.
+r"""Train V5 C from its 1.5M checkpoint, with CPU processes playing and helping the GPU learn.
 
     caffeinate -i .venv/bin/python -m selfplay.train_v5_big CONFIG --arm own --seed 95000000 \
         --games 500000 --mode afk
@@ -11,7 +11,8 @@ Other names map to a checkpoint path, or to null for V5 C as it was before any V
 Arms with the same seed share everything except the teams on the board:
   own     our team in the learner's seat (alternating seats in self-play), the pool opposite
   normal  both seats draw from the pool
-Repeat the command to resume. `--mode` may change between resumes without changing the games.
+Repeat the command to resume. `--mode` may change between resumes: the games stay the same and
+the learning differs only by rounding.
 """
 
 from __future__ import annotations
@@ -27,16 +28,16 @@ import numpy as np
 import torch
 
 from selfplay.parallel_rollout import ParallelCollector
+from selfplay.shared_update import update
 from selfplay.train_v5_campaign import atomic, readiness
 from selfplay.train_v5_extended import make
 from selfplay.train_v5_history_rate import optimizer
-from selfplay.train_v53 import update
 from selfplay.v5_teacher import save_json
 
 ROOT = Path("runs/v5_big")
 ARMS = ("own", "normal")
-# (collector processes, niceness). Measured in docs/training_speed.md; heavier is untested.
-MODES = {"daytime": (2, 10), "afk": (4, 0)}
+# (helper processes, niceness, GPU's share of learning). Measured in docs/training_speed.md.
+MODES = {"daytime": (2, 10, 0.75), "afk": (5, 0, 0.5)}
 BATCH = 200
 EVERY = 10_000
 MODEL_SEED = 12600000
@@ -107,7 +108,7 @@ def train(config, arm, seed, games, mode, device="mps", root=ROOT, every=EVERY) 
     foes["recent"] = load_policy(recent)
     pool = json.loads(Path(c["pool"]).read_text())["train"]
     own = Path(c["team"]).read_text().strip() if arm == "own" else None
-    workers, nice = MODES[mode]
+    workers, nice, share = MODES[mode]
     with ParallelCollector(build, pool, workers, nice=nice, own=own) as collector:
         for i in range(len(history), games // BATCH):
             start = time.monotonic()
@@ -116,7 +117,7 @@ def train(config, arm, seed, games, mode, device="mps", root=ROOT, every=EVERY) 
             if league:
                 collector.set_opponent(foes[kind])
             rows, preview = collector.collect(model, BATCH, seed + i, league=league)
-            stats = update(model, opt, "v53", rows, preview, seed + i, device)
+            stats = update(model, opt, collector, rows, preview, seed + i, device, gpu_share=share)
             n = (i + 1) * BATCH
             stats.update(games=n, kind=kind, seconds=time.monotonic() - start)
             if league:

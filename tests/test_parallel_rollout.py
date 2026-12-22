@@ -83,6 +83,43 @@ def test_our_team_always_sits_with_the_learner(monkeypatch, league):
     assert all(set(pair) <= foes for pair in played)
 
 
+def test_split_rows_covers_every_row():
+    from selfplay.shared_update import split_rows
+
+    for count in (7, 64, 229, 465, 700):
+        for preview in (3, 25, 50):
+            for helpers in (1, 2, 5):
+                for share in (0.0, 0.5, 0.75, 1.0):
+                    gpu, loads = split_rows(count, preview, helpers, share)
+                    assert gpu % 64 == 0 and gpu + sum(loads) == count
+                    assert len(loads) == helpers and min(loads) >= 0
+
+
+@pytest.mark.parametrize("league", [False, True])
+def test_shared_update_matches_the_single_device_one(league):
+    from selfplay import shared_update, train_v53
+
+    # Plain SGD moves each weight by its gradient; Adam would inflate rounding in tiny gradients.
+    def optimizer(model):
+        return torch.optim.SGD(model.parameters(), lr=0.01)
+
+    with parallel_rollout.ParallelCollector(tiny, packed_teams(), 2) as collector:
+        collector.set_opponent(tiny())
+        rows, preview = collector.collect(tiny(), 40, 7, league=league)
+        want = tiny()
+        stats = train_v53.update(want, optimizer(want), "v53", rows, preview, 3, "cpu")
+        start = dict(tiny().named_parameters())
+        for share in (0.0, 0.6):
+            got = tiny()
+            shared = shared_update.update(
+                got, optimizer(got), collector, rows, preview, 3, "cpu", gpu_share=share
+            )
+            assert shared == pytest.approx(stats, rel=1e-3, abs=1e-5)
+            for (name, a), b in zip(got.named_parameters(), want.parameters(), strict=True):
+                moved = (b - start[name]).norm()
+                assert (a - b).norm() <= 1e-3 * moved + 1e-6, name
+
+
 def test_big_run_config_rejects_unknown_opponents(tmp_path):
     from selfplay.train_v5_big import read_config
 

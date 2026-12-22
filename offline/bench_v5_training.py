@@ -21,6 +21,7 @@ import torch
 from selfplay.train_v5_campaign import update
 from selfplay.train_v5_extended import make, optimizer
 from selfplay.parallel_rollout import ParallelCollector
+from selfplay.shared_update import update as shared_update
 from selfplay.v5_league_rollout import collect
 
 CHECKPOINT = Path("runs/v5_extended/12600000/C/policy_1500000.pt")
@@ -66,9 +67,12 @@ def main():
     p.add_argument("--torch-threads", type=int, default=1)
     p.add_argument("--workers", type=int, default=0, help="CPU collectors; 0 uses the device")
     p.add_argument("--overlap", action="store_true", help="Play the next batch during updates")
+    p.add_argument("--gpu-share", type=float, help="Split updates; the workers learn the rest")
     p.add_argument("--no-fused", action="store_true")
     p.add_argument("--nice", type=int, default=0)
     args = p.parse_args()
+    if args.gpu_share is not None and (args.overlap or not args.workers):
+        p.error("--gpu-share needs --workers and cannot be combined with --overlap")
     torch.set_num_threads(args.torch_threads)
     pool = json.loads(META.read_text())["train"]
     model = load(args.device)
@@ -105,7 +109,11 @@ def main():
                 opponent=frozen if league else None,
             )
         t1 = time.perf_counter()
-        if not args.no_update:
+        if args.gpu_share is not None:
+            shared_update(
+                model, opt, workers, r, pv, args.seed + i, args.device, gpu_share=args.gpu_share
+            )
+        elif not args.no_update:
             update(
                 model,
                 opt,
