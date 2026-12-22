@@ -218,12 +218,13 @@ def build():
                     evidence[s][name].update(values)
         ready = [row[1] for row in pool.candidates(forms, evidence, exact[forms], by_species)]
         options = pool.ranked_options(forms, evidence, by_species)
+        loose = sampled_teams(options, 30, battle_number(games[0]["tag"]) + 1)
         for s in forms:
             kept = [row for row in options[s] if supported(row[0], evidence[s])]
             options[s] = kept or options[s]
         mixed = [team for _, team, _ in pool.recombine(forms, options)][:20]
         varied = sampled_teams(options, 60, battle_number(games[0]["tag"]))
-        teams = list(dict.fromkeys(ready + mixed + varied))
+        teams = list(dict.fromkeys(ready + mixed + varied + loose))
         misses = {
             t: sum(not supported(m, evidence[pool.member_species(m)]) for m in t.split("]"))
             for t in teams
@@ -275,8 +276,8 @@ def build():
     print(len(rows), "rosters;", sum(r["weak"] for r in rows), "weak")
 
 
-def load():
-    data = json.loads((OUT / "rosters.json").read_text())
+def load(name="rosters.json"):
+    data = json.loads((OUT / name).read_text())
     if json_digest(data["rosters"]) != data["rosters_sha256"]:
         raise ValueError("Roster file changed")
     return data["rosters"]

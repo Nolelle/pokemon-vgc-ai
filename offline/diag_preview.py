@@ -278,7 +278,7 @@ def main():
     parser.add_argument("step", choices=("trust", "trust-quick", "screen"))
     args = parser.parse_args()
     readiness()
-    rosters = dr.load()
+    rosters = dr.load("rosters_fitted.json")
     if args.step == "screen":
         screen(rosters)
     else:
