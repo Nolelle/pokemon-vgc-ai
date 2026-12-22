@@ -1,17 +1,31 @@
 # Why does the bot lose ranked games? Diagnosis, 21 December 2026
 
-**Best-supported explanation: the practice opponents are easier than real ones.** From real
-ranked positions, simulated games against our own policy are won 55% of the time; the real games
-were won 35%. The gap is largest in even positions and absent once the bot is clearly ahead.
-Training, search and offline tests all rely on this opponent.
+> **Corrected 22 December.** The first version said practice opponents were much easier than real
+> ones, from a 20-point gap between simulated (55%) and real (35%) results. Half of those 300
+> positions came from rosters selected because the bot lost to them. Reweighted to the real mix of
+> games the gap is about 10 points [1.5, 18]. Sections 1 to 3 below stand as measured; the
+> follow-up tests change the conclusion.
 
-No training, ranked games or bot changes were made. Intervals are approximate 95%.
+**Best-supported explanation: a set of opposing teams beats the bot, and it almost never practises
+those matchups.** Whether practising them helps is being tested in short trials. No ranked games or
+bot changes were made. Intervals are approximate 95%.
 
-## Recommended fix
+## Follow-up tests
 
-Build a more human-like practice opponent from the 20,676 public replays already saved for this format, and accept it only if it passes the
-trust checks below. Then train or tune against it. Until one passes, do not use offline win rates
-to choose picks or search settings.
+| Question | Result | Reading |
+|---|---|---|
+| Are hidden details guessed wrong? | Boards rebuilt with hindsight remove 3.0 points [1.0, 5.1] of the 20 | minor (bar: 10 for a main cause) |
+| Is the value wrong early? | On 7,719 public games, turns 2-5: AUC 0.771, health count 0.718, difference 0.053 [0.045, 0.060]; well calibrated from turn 2 | sound (bar: 0.03) |
+| Would human outcomes teach it more? | Refit on other players' games: +0.003 AUC [0.000, 0.005] | no (bar: 0.02) |
+| Is the bot predictable? | Rematches: +2.4 points per doubling of meetings, shuffle p = 0.07 | no sign |
+| Are the matchups simply bad? | Players sharing 5+ of our six win 51% [36, 64] (128 games, 46 players) against near-copies; the bot wins 25% (142 games) of later games against rosters labelled hard on earlier ones, 45% expected from ratings | probably recoverable |
+
+- Turn-1 forecasts are overconfident: the fitted slope is 0.38 on public games (1 is calibrated).
+- Judged against typical players in equal positions the bot loses no clear ground on any turn
+  (whole game -4 points [-9, +2]).
+- 95% of the worst roster's games are one account, which has no public games, so that player's
+  skill cannot be separated from the matchup.
+- The V5 pool seats our exact six in 0.9% of draws and near-copies of hard rosters in 0.5%.
 
 ## 1. Team picking: unanswered
 
@@ -83,8 +97,8 @@ fixing, but not a cause of the losing record. The network was not retrained with
 
 ## Limits
 
-- "Practice opponents are too easy" is an inference. Wrong guesses about hidden sets could add to
-  the gap; correcting stat evidence did not reduce it.
+- The remaining gap of about 10 points could still include easier opponents. Wrong guesses about hidden sets add to
+  it slightly; correcting stat evidence did not reduce it.
 - One roster decides the failed picking check, on nine full-search games.
 - The cheat arm scores on the same guessed boards it searched, which favours it slightly.
 
