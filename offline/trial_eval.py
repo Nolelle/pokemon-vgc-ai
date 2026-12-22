@@ -211,7 +211,7 @@ def games(paths, foes, total=4000, size=100, base=SCREEN):
         for f in foes
         for p in (tp.PARENT, *paths)
     ]
-    with get_context("spawn").Pool(4, _init) as workers:
+    with get_context("spawn").Pool(3, _init) as workers:
         rows = workers.map(_play, jobs, chunksize=1)
     score = defaultdict(dict)
     for p, f, b, points in rows:

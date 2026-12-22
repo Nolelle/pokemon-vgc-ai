@@ -4,6 +4,9 @@ Continues V5 C from its 1.5M checkpoint and optimizer. Arms share the update rul
 seeds and game count. Only the teams on the board differ.
   normal  both seats draw from the original practice pool
   own     our ranked team in one seat, the original pool in the other
+  rival   the learner holds the other team and only ever faces a frozen model with our team
+  spar    continues "own", with rivals in place of the two oldest league opponents
+  stay    continues "own" unchanged (the control for spar)
   ladder  our ranked team in one seat, teams rebuilt from public ladder games in the other
 A trial never changes the champion or any default. Resume by repeating the command.
 """
@@ -30,7 +33,9 @@ from selfplay.v5_teacher import save_json
 ROOT = Path("runs/trial_practice")
 PARENT = Path("runs/v5_extended/12600000/C/latest.pt")
 OWN = Path("teams/md_ladder_01.packed.txt")
-ARMS = ("normal", "own", "ladder")
+ARMS = ("normal", "own", "ladder", "rival", "spar", "stay")
+OURS = ROOT / "own_92000000/latest.pt"  # the frozen own-team model rivals train against
+RIVAL = ROOT / "rival_94000000/policy_40000.pt"
 BATCH = 200
 EVERY = 10_000
 
@@ -38,14 +43,14 @@ EVERY = 10_000
 class Seating:
     """Stands in for pikapro.Battle: replaces the drawn teams with (ours, an opponent's)."""
 
-    def __init__(self, own, rows, seed):
-        self.own, self.rng, self.count = own, np.random.default_rng(seed), 0
+    def __init__(self, own, rows, seed, learner=0):
+        self.own, self.rng, self.count = own, np.random.default_rng(seed), learner
         self.teams = [t for t, _ in rows]
         w = np.array([w for _, w in rows], float)
         self.p = w / w.sum()
 
     def __call__(self, format_id, teams, **kwargs):
-        # The learner sits in seat (game % 2), so our team follows it.
+        # The learner sits in seat (game % 2). Our team follows it, or its opponent if learner=1.
         seat = self.count % 2
         self.count += 1
         foe = self.teams[self.rng.choice(len(self.teams), p=self.p)]
@@ -58,11 +63,11 @@ def shim(battle):
     return SimpleNamespace(**{**names, "Battle": battle})
 
 
-def collect(model, normal, rows, count, seed, device, opponent=None):
+def collect(model, normal, rows, count, seed, device, opponent=None, learner=0):
     """The league collector, with our team seated when rows is given."""
     if rows is None:
         return v5_league_rollout.collect(model, normal, count, seed, device, opponent=opponent)
-    fake = shim(Seating(OWN.read_text().strip(), rows, seed + 7))
+    fake = shim(Seating(OWN.read_text().strip(), rows, seed + 7, learner))
     saved = v5_league_rollout.pikapro, v53_rollout.pikapro
     v5_league_rollout.pikapro = v53_rollout.pikapro = fake
     try:
@@ -76,7 +81,7 @@ def pools_for(arm):
     ladder = json.loads((ROOT / "teams.json").read_text())["train"]
     rows = {
         "normal": None,
-        "own": normal,
+        **dict.fromkeys(("own", "rival", "spar", "stay"), normal),
         # Square root keeps common teams common without letting a few dominate.
         "ladder": [(r["team"], r["games"] ** 0.5) for r in ladder],
     }[arm]
@@ -104,13 +109,17 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     normal, rows = pools_for(args.arm)
     latest = folder / "latest.pt"
-    model, state = load(latest if latest.exists() else PARENT, args.device)
+    origin = OURS if args.arm in ("spar", "stay") else PARENT
+    model, state = load(latest if latest.exists() else origin, args.device)
     opt = optimizer(model)
     opt.load_state_dict(state["optimizer"])
     history = state["history"] if latest.exists() else []
     parent = load(PARENT, args.device)[0].requires_grad_(False)
     champion = make("C", args.device, 12600000).requires_grad_(False)
-    recent = parent
+    recent = load(origin, args.device)[0].requires_grad_(False)
+    target = load(OURS, args.device)[0].requires_grad_(False) if args.arm == "rival" else None
+    if args.arm == "spar":
+        champion = parent = load(RIVAL, args.device)[0].requires_grad_(False)
     done = len(history) * BATCH
     if done >= EVERY:
         recent = load(folder / f"policy_{done // EVERY * EVERY}.pt", args.device)[0].requires_grad_(
@@ -120,7 +129,18 @@ def main():
         start = time.monotonic()
         kind = MIX[i % len(MIX)]
         foe = {"self": None, "champion": champion, "historical": parent, "recent": recent}[kind]
-        r, pv = collect(model, normal, rows, BATCH, args.seed + i, args.device, opponent=foe)
+        if target is not None:
+            kind, foe = "target", target
+        r, pv = collect(
+            model,
+            normal,
+            rows,
+            BATCH,
+            args.seed + i,
+            args.device,
+            opponent=foe,
+            learner=int(args.arm == "rival"),
+        )
         stats = update(model, opt, "v53", r, pv, args.seed + i, args.device)
         stats.update(games=(i + 1) * BATCH, kind=kind, seconds=time.monotonic() - start)
         if kind != "self":
