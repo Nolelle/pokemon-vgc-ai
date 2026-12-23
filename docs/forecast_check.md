@@ -136,3 +136,26 @@ most in public games. Fixed before running, on both team sets:
   zero, and held items bring back less.
 - The replacement works if, with the rest real, it leaves less than half the lean that the current
   ability guess leaves.
+
+### Results: abilities
+
+2,000 positions, no failures. Both marks pass on both team sets.
+
+| Points | Ladder teams | Team sheets |
+|---|---:|---:|
+| Lean brought back by guessed abilities alone | 3.0 [1.9, 4.3] | 1.9 [0.9, 2.9] |
+| Lean brought back by the usual ability instead | 0.1 [-0.2, 0.5] | 0.3 [-0.3, 0.9] |
+| Lean brought back by guessed held items alone | 1.5 [0.2, 2.9] | 1.5 [0.2, 2.7] |
+| Removed today by the usual ability alone, all turns | 1.9 [1.3, 2.7] | 1.4 [0.8, 2.0] |
+| Removed today by the usual ability alone, turns 1-2 | 3.1 [1.9, 4.5] | 2.5 [1.5, 3.7] |
+
+In public games the first listed ability is right 42% of the time (weighted by how often each species
+appears) and the usual one 87%.
+
+**Verdict:** the ability guess is a real bug in the live code, with a fix that needs only public
+information. It accounts for roughly a quarter to a third of the lean. Most of the rest comes from the
+brought four, which is guessed from how popular each species is, and from held items.
+
+**Limits.** The opponent here is V5 C, and its choice of four may differ from people's, so the size of
+the brought-four part may not carry over to the ladder. The ability error does not depend on that. Wins
+were not measured: more accurate boards may or may not change the moves chosen.
