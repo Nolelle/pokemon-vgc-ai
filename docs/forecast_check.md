@@ -1,6 +1,7 @@
 # How much of V5's early forecast error could be fixed?
 
-Status 2026-12-23: marks fixed, not run. Measurement only: no training, no ranked games.
+Status 2026-12-23: finished. About a third of the error is fixable at least; middle tier. Measurement
+only: no training, no ranked games.
 
 **What is already known**
 - Replaying 768 saved positions on turns 2 to 5 gave V5 C an error of about 21 points against the
@@ -38,3 +39,44 @@ Ranges resample both teams. Errors are quoted as squared error and as its square
 
 **Limits.** The truth here means V5 C playing itself, not people. A more accurate forecast has not
 yet led to better moves in any earlier test.
+
+## Results, 2026-12-23
+
+1,000 positions, no failures. The same check was then repeated on the 48 development teams built from
+recorded team sheets. That was not in the plan: the ladder teams have gaps filled from the same public
+statistics that the guessed boards use, which could have flattered the public playouts.
+
+| Error against the true chance (points; squared error) | Ladder teams | Team sheets |
+|---|---:|---:|
+| Always the average | 33.8 | 36.8 |
+| V5 C | 22.6 (0.051) | 23.2 (0.054) |
+| V5 C, recalibrated by turn | 22.6 | 23.3 |
+| Public playouts alone | 21.3 (0.045) | 21.7 (0.047) |
+| Blend of the two | 18.4 (0.034) | 19.5 (0.038) |
+| **Fixable share, at least** | **33% [20, 43]** | **29% [17, 39]** |
+
+**Verdict:** the middle tier, partly fixable. The rest is hidden information or needs a better method;
+this check cannot separate those. Recalibration does nothing, so V5 misjudges particular positions
+rather than being over- or under-confident overall.
+
+**The guessed boards are too easy.** Playouts on them score above playouts of the real position:
+
+| Turn | Ladder teams | Team sheets |
+|---|---:|---:|
+| 1 | +9.7 [4.0, 15.4] | +8.3 [1.9, 14.4] |
+| 2 | +11.4 [6.7, 16.4] | +10.1 [4.4, 15.8] |
+| 3 | +6.4 [1.2, 11.5] | +3.2 [-1.4, 8.1] |
+| 4 | +3.8 [-0.3, 8.1] | +4.5 [-0.2, 9.2] |
+| 5 | +1.2 [-3.6, 6.0] | -0.2 [-4.0, 4.0] |
+| All | +6.5 [4.0, 8.9] | +5.2 [2.6, 7.8] |
+
+V5's own forecast shows no such lean (+0.9 and -0.9, both ranges include zero). The live search plans on
+these boards. The lean shrinks as the opponent is revealed, which points at the guesses, but the cause
+was not isolated. It was not one of the planned questions.
+
+**For the next step.** Two earlier results argue against going straight to a training trial: picking
+moves by public playouts did not beat normal search ([-0.4 points](v5_public_mc.md)), and a better
+forecast did not improve search. Both used boards from the same guessing method, so finding out why
+those boards are too easy comes first.
+
+Rows and reports are in `runs/forecast_check/` (not committed).

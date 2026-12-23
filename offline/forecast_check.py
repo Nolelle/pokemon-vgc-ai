@@ -1,6 +1,6 @@
 """How much of V5 C's early forecast error is fixable? Marks: docs/forecast_check.md.
 
-python -m offline.forecast_check [--positions 1000]
+python -m offline.forecast_check [--positions 1000] [--pool sheets --out DIR]
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from offline.arena_v51 import _ChoiceRequest, _joint_choices
 from offline.v5_opening_study import CHECKPOINT, request
 from selfplay.order_rollouts import _forced_pairs
 from selfplay.train_v5_campaign import readiness
-from selfplay.v5_teacher import save_json
+from selfplay.v5_teacher import load_pools, save_json
 from selfplay.v5_teacher_data import PublicGame, SearchBudget
 from vgc.rl.context_order import ContextOrder
 from vgc.rl.replica_engine import ReplicaRustWorker
@@ -31,8 +31,9 @@ OUT = Path("runs/forecast_check")
 _STATE = {}
 
 
-def _init():
+def _init(pool):
     torch.set_num_threads(1)
+    _STATE["teams"] = tg.teams() if pool == "ladder" else [t for t, _ in load_pools()[1]]
     _STATE["model"] = load_live_rust_policy(CHECKPOINT, device="cpu", auto_expand_dex=False)
 
 
@@ -80,7 +81,7 @@ def truth(battle, side, model, seed):
 @torch.no_grad()
 def position(index):
     try:
-        model, teams = _STATE["model"], tg.teams()
+        model, teams = _STATE["model"], _STATE["teams"]
         rng = np.random.default_rng(SEED + index)
         target, side = index % TURNS + 1, index // TURNS % 2
         for attempt in range(50):
@@ -212,6 +213,7 @@ def report(rows):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--positions", type=int, default=1000)
+    p.add_argument("--pool", choices=("ladder", "sheets"), default="ladder")
     p.add_argument("--out", type=Path, default=OUT)
     a = p.parse_args()
     readiness()
@@ -219,7 +221,7 @@ def main():
     path = a.out / "rows.jsonl"
     done = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
     left = sorted(set(range(a.positions)) - {r["index"] for r in done})
-    with get_context("spawn").Pool(4, _init) as workers, path.open("a") as f:
+    with get_context("spawn").Pool(4, _init, (a.pool,)) as workers, path.open("a") as f:
         for r in workers.imap_unordered(position, left):
             done.append(r)
             f.write(json.dumps(r) + "\n")
