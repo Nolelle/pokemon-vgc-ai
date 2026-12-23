@@ -26,9 +26,18 @@ from offline.diag_spreads import STAT_IDS, parse_member
 from offline.mirror_eval import interval
 from selfplay.train_v5_campaign import readiness
 from selfplay.v5_teacher import save_json
-from vgc.rl.live_mirror import _base_species_id
+from vgc.models import PolicyConfig
+from vgc.rl.live_mirror import _base_species_id, load_species, set_priors_for
 
 KINDS = ("stats", "moves", "items", "brought")
+SPLIT = {
+    "real held items": ("held",),
+    "real abilities": ("ability",),
+    "usual abilities": ("usual",),
+    "all but held items": ("stats", "moves", "ability", "brought"),
+    "all but abilities": ("stats", "moves", "held", "brought"),
+    "usual abilities, rest real": ("stats", "moves", "held", "usual", "brought"),
+}
 OUT = Path("runs/forecast_check/boards")
 
 
@@ -49,6 +58,13 @@ def real_details(team, order):
     return sets, stats, tuple(names[i] for i in digits)
 
 
+def usual_ability(species):
+    """The legal ability seen most in public games. Public information only."""
+    seen = (set_priors_for(PolicyConfig())["species"].get(species) or {}).get("abilities") or {}
+    legal = {pool.to_id(a) for a in load_species()[species]["abilities"].values()}
+    return max((a for a in seen if a in legal), key=lambda a: (seen[a], a), default=None)
+
+
 def swapped(h, kinds, real):
     """Hypothesis h with the real details of the given kinds."""
     sets, stats, brought = real
@@ -59,6 +75,12 @@ def swapped(h, kinds, real):
             now["moves"] = true["moves"]
         if "items" in kinds:
             now.update(item=true["item"], ability=true["ability"])
+        if "held" in kinds:
+            now["item"] = true["item"]
+        if "ability" in kinds:
+            now["ability"] = true["ability"]
+        if "usual" in kinds and not now.get("ability"):
+            now["ability"] = usual_ability(key)
         mixed[key] = now
     return dataclasses.replace(
         h,
@@ -69,11 +91,18 @@ def swapped(h, kinds, real):
 
 
 def arms():
+    if fc._STATE.get("split"):
+        return {"guess": (), **SPLIT, "all real": KINDS}
     out = {"guess": ()}
     out.update({f"real {k}": (k,) for k in KINDS})
     out.update({f"all but {k}": tuple(x for x in KINDS if x != k) for k in KINDS})
     out["all real"] = KINDS
     return out
+
+
+def _init(pool_name, split):
+    fc._init(pool_name)
+    fc._STATE["split"] = split
 
 
 @torch.no_grad()
@@ -123,6 +152,26 @@ def position(index):
         return dict(index=index, error=traceback.format_exc())
 
 
+def split_report(rows):
+    teams, turn = (np.array([r[k] for r in rows]) for k in ("teams", "turn"))
+    truth = np.array([r["truth"] for r in rows])
+    x = {k: np.array([r["score"][k] for r in rows]) for k in rows[0]["score"]}
+    out = {}
+    for name, use in (("all", turn > 0), ("early", turn <= 2), ("late", turn > 2)):
+        out[name] = dict(
+            too_easy={k: interval((v - truth)[use], teams[use]) for k, v in x.items()},
+            removed={
+                k: interval((x["guess"] - x[k])[use], teams[use])
+                for k in ("real held items", "real abilities", "usual abilities")
+            },
+            left={
+                k: interval((x[k] - x["all real"])[use], teams[use])
+                for k in ("all but held items", "all but abilities", "usual abilities, rest real")
+            },
+        )
+    return out
+
+
 def report(rows):
     teams = np.array([r["teams"] for r in rows])
     turn = np.array([r["turn"] for r in rows])
@@ -154,22 +203,28 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--positions", type=int, default=1000)
     p.add_argument("--pool", choices=("ladder", "sheets"), default="ladder")
+    p.add_argument("--split", action="store_true", help="separate held items from abilities")
     p.add_argument("--out", type=Path, default=OUT)
     a = p.parse_args()
     readiness()
     a.out.mkdir(parents=True, exist_ok=True)
-    path = a.out / f"{a.pool}.jsonl"
+    stem = a.pool + ("_split" if a.split else "")
+    path = a.out / f"{stem}.jsonl"
     done = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
     left = sorted(set(range(a.positions)) - {r["index"] for r in done})
-    with get_context("spawn").Pool(4, fc._init, (a.pool,)) as workers, path.open("a") as f:
+    with get_context("spawn").Pool(4, _init, (a.pool, a.split)) as workers, path.open("a") as f:
         for r in workers.imap_unordered(position, left):
             done.append(r)
             f.write(json.dumps(r) + "\n")
             f.flush()
     bad = [r for r in done if "error" in r]
     rows = sorted((r for r in done if "error" not in r), key=lambda r: r["index"])
-    out = dict(failed=len(bad), reasons=[r["error"][-300:] for r in bad[:3]], **report(rows))
-    save_json(a.out / f"{a.pool}.json", out)
+    out = dict(
+        failed=len(bad),
+        reasons=[r["error"][-300:] for r in bad[:3]],
+        **(split_report if a.split else report)(rows),
+    )
+    save_json(a.out / f"{stem}.json", out)
     print(json.dumps(out, indent=1))
 
 

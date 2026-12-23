@@ -83,8 +83,7 @@ Rows and reports are in `runs/forecast_check/` (not committed).
 
 ## Follow-up: which guess makes the boards too easy?
 
-Status 2026-12-23: marks fixed after a 15-position trial of the code, before the full run.
-Measurement only.
+Status 2026-12-23: main test finished; split of items and abilities below. Measurement only.
 
 `offline/board_check.py` replays the same 1,000 positions. It rebuilds the guessed boards with the
 opponent's real details swapped in one kind at a time: stats (Stat Points and nature), moves, items
@@ -102,3 +101,38 @@ gets 96 finishes. This is scoring only; the bot never sees the real details.
 
 With four kinds tested, one false alarm is plausible, so a cause must also show on the team-sheet
 teams. Turns 1 and 2, where the lean is largest, are reported separately.
+
+### Results: items and the brought four
+
+| Points too easy | Ladder teams | Team sheets |
+|---|---:|---:|
+| Guessed boards | +6.5 [4.0, 8.9] | +5.2 [2.6, 7.8] |
+| Real stats | +6.5 | +5.3 |
+| Real moves | +7.3 | +6.8 |
+| Real items and abilities | +3.4 | +3.9 |
+| Real brought four | +4.2 | +2.6 |
+| All real | +0.5 [-0.6, 1.6] | +0.4 [-1.0, 1.7] |
+| All real except items and abilities | +4.8 | +3.7 |
+| All real except the brought four | +4.1 | +3.2 |
+
+- **Items with abilities** and **the brought four** both contribute. On ladder teams each passes both
+  halves of the test except the "at least half" size. Team sheets agree, although the removal from
+  items alone is unclear there (1.3 [-0.1, 2.6]).
+- Guessed stats and moves add no lean. With everything real the lean is gone, so boards are rebuilt
+  correctly and the guesses are the problem.
+
+### Split: held items or abilities?
+
+Looking inside the guesses, the ability is right for only 58% of the opponent's Pokemon. The live code
+(`live_mirror._opponent_sets`) uses set beliefs for the two active Pokemon. For the others it takes the
+**first ability listed for the species**, not the usual one. Incineroar gets Blaze although public games
+show Intimidate 2,824 times to 29; Pelipper gets Keen Eye instead of Drizzle; Sneasler gets Pressure
+instead of Unburden.
+
+`offline/board_check.py --split` separates the two and tries a public-only replacement: the ability seen
+most in public games. Fixed before running, on both team sets:
+
+- Abilities are the cause within this group if leaving only them guessed brings lean back, range above
+  zero, and held items bring back less.
+- The replacement works if, with the rest real, it leaves less than half the lean that the current
+  ability guess leaves.
