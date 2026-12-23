@@ -79,62 +79,84 @@ def truth(battle, side, model, seed):
 
 
 @torch.no_grad()
+def reach(index, model, teams):
+    """Play sampled games until one reaches this index's turn. Returns None if none does.
+
+    The caller closes the returned game.
+    """
+    rng = np.random.default_rng(SEED + index)
+    target, side = index % TURNS + 1, index // TURNS % 2
+    for attempt in range(50):
+        pair = rng.choice(len(teams), 2, replace=False)
+        game = PublicGame(
+            ReplicaRustWorker(),
+            f"forecast-{index}-{attempt}",
+            [teams[i] for i in pair],
+            rng.integers(1, 65536, 4).tolist(),
+            SearchBudget(worlds=10),
+        )
+        rich = np.stack([game.battle.encode_rich(s) for s in (0, 1)])
+        logits = model.preview_logits(model.encode_board(torch.from_numpy(rich)))
+        p = logits.softmax(-1).double().numpy()
+        space = game.space
+        orders = [
+            str(space.decode(space.joint_size + int(rng.choice(len(q), p=q / q.sum())))) for q in p
+        ]
+        game.step(dict(enumerate(orders)))
+        while not game.battle.over and not (
+            game.battle.turn == target
+            and all(game.battle.request_kind(s) == "move" for s in (0, 1))
+        ):
+            act(game, model, rng)
+        if not game.battle.over:
+            return dict(
+                game=game, side=side, turn=target, pair=pair, orders=orders, attempts=attempt + 1
+            )
+        game.close()
+    return None
+
+
+def guesses(game, side):
+    """The boards the live bot would search, as (hypothesis, board, weight)."""
+    view, mirror = game.db.battles[f"p{side + 1}"], game.mirror[side]
+    memory = game.memory[side]
+    return [
+        (h, mirror.build(view, h, memory=memory), float(h.weight))
+        for h in mirror.hypotheses(view, memory=memory, worlds=10)
+    ]
+
+
+@torch.no_grad()
 def position(index):
     try:
-        model, teams = _STATE["model"], _STATE["teams"]
-        rng = np.random.default_rng(SEED + index)
-        target, side = index % TURNS + 1, index // TURNS % 2
-        for attempt in range(50):
-            pair = rng.choice(len(teams), 2, replace=False)
-            worker = ReplicaRustWorker()
-            game = PublicGame(
-                worker,
-                f"forecast-{index}-{attempt}",
-                [teams[i] for i in pair],
-                rng.integers(1, 65536, 4).tolist(),
-                SearchBudget(worlds=10),
+        model = _STATE["model"]
+        at = reach(index, model, _STATE["teams"])
+        if at is None:
+            return dict(index=index, error="no game reached the turn")
+        game, side, pair = at["game"], at["side"], at["pair"]
+        try:
+            obs = game.observation(side)[0]
+            worlds = [(root, w) for _, root, w in guesses(game, side)]
+            seen = worlds[0][0]
+            guess = seen.encode_obs(seen.battle, seen.our_side_idx)
+            value, on_guess = (
+                float((model.values_from_obs(o[None])[0] + 1) / 2) for o in (obs, guess)
             )
-            try:
-                rich = np.stack([game.battle.encode_rich(s) for s in (0, 1)])
-                logits = model.preview_logits(model.encode_board(torch.from_numpy(rich)))
-                p = logits.softmax(-1).double().numpy()
-                picks = [int(rng.choice(len(q), p=q / q.sum())) for q in p]
-                space = game.space
-                game.step({s: str(space.decode(space.joint_size + k)) for s, k in enumerate(picks)})
-                while not game.battle.over and not (
-                    game.battle.turn == target
-                    and all(game.battle.request_kind(s) == "move" for s in (0, 1))
-                ):
-                    act(game, model, rng)
-                if game.battle.over:
-                    continue
-                obs = game.observation(side)[0]
-                value = float((model.values_from_obs(obs[None])[0] + 1) / 2)
-                view = game.db.battles[f"p{side + 1}"]
-                mirror = game.mirror[side]
-                worlds = [
-                    (mirror.build(view, h, memory=game.memory[side]), float(h.weight))
-                    for h in mirror.hypotheses(view, memory=game.memory[side], worlds=10)
-                ]
-                seen = worlds[0][0]
-                guess = seen.encode_obs(seen.battle, seen.our_side_idx)
-                guess = float((model.values_from_obs(guess[None])[0] + 1) / 2)
-                public = branch.finish(worlds, model, model, FINISHES, SEED + index + 10**7)
-                real = truth(game.battle, side, model, SEED + index + 2 * 10**7)
-                return dict(
-                    index=index,
-                    turn=target,
-                    teams=[int(pair[side]), int(pair[1 - side])],
-                    value=value,
-                    value_on_guess=guess,
-                    worlds=len(worlds),
-                    public=public[:, 0].tolist(),
-                    truth=real.tolist(),
-                    attempts=attempt + 1,
-                )
-            finally:
-                game.close()
-        return dict(index=index, error="no game reached the turn")
+            public = branch.finish(worlds, model, model, FINISHES, SEED + index + 10**7)
+            real = truth(game.battle, side, model, SEED + index + 2 * 10**7)
+            return dict(
+                index=index,
+                turn=at["turn"],
+                teams=[int(pair[side]), int(pair[1 - side])],
+                value=value,
+                value_on_guess=on_guess,
+                worlds=len(worlds),
+                public=public[:, 0].tolist(),
+                truth=real.tolist(),
+                attempts=at["attempts"],
+            )
+        finally:
+            game.close()
     except Exception:
         return dict(index=index, error=traceback.format_exc())
 

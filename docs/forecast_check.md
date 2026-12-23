@@ -80,3 +80,25 @@ forecast did not improve search. Both used boards from the same guessing method,
 those boards are too easy comes first.
 
 Rows and reports are in `runs/forecast_check/` (not committed).
+
+## Follow-up: which guess makes the boards too easy?
+
+Status 2026-12-23: marks fixed after a 15-position trial of the code, before the full run.
+Measurement only.
+
+`offline/board_check.py` replays the same 1,000 positions. It rebuilds the guessed boards with the
+opponent's real details swapped in one kind at a time: stats (Stat Points and nature), moves, items
+(with abilities), and the four brought. It also swaps in all but one kind, and all four. Each version
+gets 96 finishes. This is scoring only; the bot never sees the real details.
+
+"Too easy" is the average of (chance on the boards - true chance). All ranges resample both teams.
+
+| Result, fixed before running | Reading |
+|---|---|
+| Swapping one kind in removes at least half the lean, and leaving only that kind guessed brings lean back, both ranges above zero | that guess is the main cause |
+| One of the two holds, or it removes less than half with a range above zero | that guess contributes |
+| All four real, still more than 2 points too easy with a range above zero | part of the lean comes from how boards are rebuilt, not from the guesses |
+| None of these | cause not found |
+
+With four kinds tested, one false alarm is plausible, so a cause must also show on the team-sheet
+teams. Turns 1 and 2, where the lean is largest, are reported separately.
