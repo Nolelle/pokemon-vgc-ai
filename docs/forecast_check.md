@@ -162,7 +162,8 @@ were not measured: more accurate boards may or may not change the moves chosen.
 
 ## Does fixing the ability guess lead to better choices?
 
-Status 2026-12-23: marks fixed after a 60-position timing trial, before the full run. The fix is a
+Status 2026-12-23: done. Middle row: no measured gain and no real harm, so the case for the fix is
+correctness, not strength. Marks were fixed after a 60-position timing trial, before the full run. The fix is a
 local commit on top of main (`runs/forecast_check/ability_fix/`), not pushed and not in the live bot.
 
 At each position the live-style search (10 boards, 8 actions, 4 draws) runs twice from the same seed,
@@ -181,3 +182,18 @@ seeds. The two sets are averaged with equal weight; ranges resample teams.
 | Low end at or below -0.5 points | cannot rule out harm; do not recommend it yet |
 
 The fixed opponent is V5 C without search, so this measures better choices against V5, not ladder wins.
+
+### Result
+
+All 4,000 positions finished, with no failures. The choice changed in 13.0% of ladder positions and 10.8% of
+team-sheet positions.
+
+| Gain per decision, points of winning chance | Ladder teams | Team-sheet teams | Both, equal weight |
+|---|---|---|---|
+| All | +0.31 [-0.24, 0.84] | +0.03 [-0.48, 0.51] | **+0.17 [-0.20, 0.54]** |
+| Turns 1-2 | +0.54 [-0.50, 1.58] | +0.12 [-0.84, 1.09] | +0.33 [-0.36, 1.04] |
+| Turns 3-5 | +0.15 [-0.45, 0.77] | -0.03 [-0.54, 0.39] | +0.06 [-0.31, 0.45] |
+
+The guess is right far more often and the boards are less lopsided, but at most a small part of that reaches the
+choice: a board that is too easy flatters most of our moves alike, so their order rarely changes. The remaining
+error in the guessed boards should be expected to matter less for choices than its size suggests.
