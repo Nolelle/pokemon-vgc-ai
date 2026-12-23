@@ -200,7 +200,7 @@ error in the guessed boards should be expected to matter less for choices than i
 
 ## What is the most a better guess of the opponent could be worth?
 
-Status 2026-12-23: marks fixed after a 60-position timing trial, before the full run.
+Status 2026-12-23: done. Drop the brought-four guess; knowing everything passes the mark. Marks were fixed after a 60-position timing trial, before the full run.
 
 Before building a better guess of the four an opponent brought, measure the ceiling. The search runs three
 times from the same seed, on code that includes the ability fix: on today's guesses, told the real four, and told
@@ -222,3 +222,21 @@ the guessed boards. A game has several decisions, so 1 point per decision is wor
 
 **Limits.** The opponent and the finishes are V5 C without search, and it picks its four its own way, so this says
 how much the search uses the knowledge, not how well people's choices can be predicted.
+
+### Result: ceiling
+
+All 4,000 positions finished, with no failures.
+
+| Gain per decision, points of winning chance | Ladder teams | Team-sheet teams | Both, equal weight |
+|---|---|---|---|
+| Told the real four | +0.22 [-0.43, 0.87] | +0.12 [-0.49, 0.69] | **+0.17 [-0.25, 0.62]** |
+| Told the real four, turns 1-2 | +0.51 [-0.81, 1.83] | +0.41 [-0.77, 1.65] | +0.46 [-0.44, 1.36] |
+| Told everything | +1.42 [0.46, 2.40] | +1.68 [0.79, 2.62] | **+1.55 [0.91, 2.22]** |
+
+- **The four: drop it.** The high end is below 1 point. The choice changed in about 20% of positions, but the
+  changes were not measurably better. Turns 1-2 alone do not rule out 1 point.
+- **Everything: passes the mark.** The choice changed in about 37%. Beyond the four, the rest (moves, items,
+  abilities, stats) adds 1.38 [0.80, 1.98]. This run does not say which of them matters.
+
+The 1.55 points is a ceiling with perfect knowledge. A guess from public information can only recover part of it,
+and that part is not known. Lean and choices also differ: the four causes much of the lean but little of the loss.
