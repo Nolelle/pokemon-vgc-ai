@@ -15,10 +15,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from poke_env.battle import Pokemon
 
 from offline.audit_battle_state_beliefs import run_belief_audit
 from vgc.battle_memory import BattleMemory, SpeedObservation
 from vgc.config import REPO_ROOT
+from vgc.damage import to_id
+from vgc.data import load_species
 from vgc.evaluator import ScoredOrder
 from vgc.models import PolicyConfig
 from vgc.rl.env import DEFAULT_SHOWDOWN_REPO
@@ -27,9 +30,11 @@ from vgc.rl.live_mirror import (
     LiveExactMirror,
     MirrorHypothesis,
     _bring_beliefs,
+    _opponent_sets,
     _spread_beliefs,
     branch_sensitivity,
 )
+from vgc.sets import set_priors_for
 
 
 def _battle(*species: str) -> SimpleNamespace:
@@ -895,3 +900,45 @@ def test_opponent_rank_for_side_preserves_slot_diversity() -> None:
         assert len(opp_slot0_plans) >= 2
 
     asyncio.run(_run())
+
+
+_TEAMMATES = ("garchomp", "whimsicott", "sinistcha", "sylveon", "rillaboom", "farigiraf")
+
+
+def _foe_ability(foe: Pokemon, *, seen: bool) -> str:
+    """The ability a mirror board gives ``foe``, which has no set belief."""
+    others = [name for name in _TEAMMATES if name != foe.species][:5]
+    battle = SimpleNamespace(
+        opponent_active_pokemon=[],
+        opponent_team={"p2: foe": foe} if seen else {},
+        teampreview_opponent_team=[foe, *(Pokemon(gen=9, species=name) for name in others)],
+    )
+    return next(
+        to_id(row["ability"])
+        for row in _opponent_sets(battle, PolicyConfig())
+        if to_id(row["species"]) == foe.species
+    )
+
+
+def test_unseen_foes_get_the_ability_people_use() -> None:
+    """The order a species lists its abilities in must not decide what its board gets."""
+    differs = 0
+    for species_id, prior in set_priors_for(PolicyConfig())["species"].items():
+        entry = load_species().get(species_id) or {}
+        listed = [to_id(name) for name in (entry.get("abilities") or {}).values()]
+        seen = {a: n for a, n in (prior.get("abilities") or {}).items() if a in listed}
+        if not seen or entry.get("isMega") or entry.get("baseSpecies", species_id) != entry.get(
+            "name", species_id
+        ):
+            continue
+        ability = _foe_ability(Pokemon(gen=9, species=species_id), seen=False)
+        assert seen.get(ability) == max(seen.values()), (species_id, ability, seen)
+        differs += ability != listed[0]
+    assert differs >= 20  # otherwise this would pass without the rule
+
+
+def test_a_revealed_ability_beats_the_usual_one() -> None:
+    foe = Pokemon(gen=9, species="incineroar")
+    assert _foe_ability(foe, seen=True) == "intimidate"
+    foe.ability = "blaze"
+    assert _foe_ability(foe, seen=True) == "blaze"
