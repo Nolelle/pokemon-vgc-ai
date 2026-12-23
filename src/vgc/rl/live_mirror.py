@@ -281,6 +281,23 @@ def _fallback_moves(species_id: str, base_id: str | None = None) -> list[str]:
     return ranked[:4]
 
 
+def _usual_ability(set_species: str, species_id: str, priors: dict) -> str:
+    """The legal ability seen most in public games, or the first listed if none was seen.
+
+    The species' listing order says nothing about use: Incineroar lists Blaze first.
+    """
+
+    listed = (load_species().get(set_species) or {}).get("abilities") or {}
+    legal = [to_id(name) for name in listed.values()]
+    by_species = priors.get("species") or {}
+    for key in (set_species, species_id):
+        seen = (by_species.get(key) or {}).get("abilities") or {}
+        counts = [int(seen.get(ability, 0)) for ability in legal]
+        if any(counts):
+            return legal[counts.index(max(counts))]
+    return next(iter(legal), "")
+
+
 def _opponent_sets(
     battle,
     config: PolicyConfig,
@@ -311,7 +328,6 @@ def _opponent_sets(
     # cannot accidentally leave a fainted former active outside its concrete bring.
     ordered_ids = _ordered_unique([*active_ids, *known, *(brought or ()), *preview_by_id])
     priors = set_priors_for(config)
-    species_data = load_species()
     legal_items = load_items()
     used_items: set[str] = set()
     evolved_stones: dict[str, str] = {}
@@ -395,8 +411,7 @@ def _opponent_sets(
             set_assignment.get("ability")
         )
         if not ability:
-            abilities = (species_data.get(set_species) or {}).get("abilities") or {}
-            ability = to_id(next(iter(abilities.values()), ""))
+            ability = _usual_ability(set_species, species_id, priors)
         believed = (spreads or {}).get(species_id)
         spread = (believed[0] if believed else state.sp_spread) or dict.fromkeys(STAT_IDS, 0)
         nature = (believed[1] if believed else state.nature) or "serious"
