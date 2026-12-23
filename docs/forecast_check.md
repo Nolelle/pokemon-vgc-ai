@@ -240,3 +240,26 @@ All 4,000 positions finished, with no failures.
 
 The 1.55 points is a ceiling with perfect knowledge. A guess from public information can only recover part of it,
 and that part is not known. Lean and choices also differ: the four causes much of the lean but little of the loss.
+
+## Which hidden detail is worth guessing better?
+
+Status 2026-12-23: marks fixed after a 60-position trial, before the full run.
+
+`offline/parts_check.py` takes the same 4,000 positions as the ceiling test and tells the search one real detail
+at a time: moves, held items, abilities or stats. Each choice is compared with the recorded choice on today's
+guesses, from the same seed, with 256 paired finishes. The trial recomputed all 60 recorded choices and they repeated.
+
+**Stats can only be judged on the team-sheet teams.** The ladder teams' stats were never public, so they were filled
+from the same usage data the bot guesses from: 336 of 360 opposing Pokemon there already have the guessed stats,
+against 109 of 360 on the team sheets. This also means the ladder half of the earlier tests understates what guessed
+stats cost. Even on the sheets the stats are partly filled in, so a small stats result is not proof that they do not
+matter.
+
+| Gain per decision (moves, items, abilities: both sets, equal weight; stats: team sheets) | Reading |
+|---|---|
+| Gain at least 1 point and the 98.75% range (four tests) above zero | worth trying to guess better |
+| High end of the 95% range below 1 point | drop it |
+| Anything else | unclear; do not build it on this evidence |
+
+The parts need not add up to the 1.55-point total, because knowing two details together can be worth more or less
+than knowing each alone. The total was measured on these same positions, so the parts share its luck.
