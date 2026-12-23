@@ -197,3 +197,28 @@ team-sheet positions.
 The guess is right far more often and the boards are less lopsided, but at most a small part of that reaches the
 choice: a board that is too easy flatters most of our moves alike, so their order rarely changes. The remaining
 error in the guessed boards should be expected to matter less for choices than its size suggests.
+
+## What is the most a better guess of the opponent could be worth?
+
+Status 2026-12-23: marks fixed after a 60-position timing trial, before the full run.
+
+Before building a better guess of the four an opponent brought, measure the ceiling. The search runs three
+times from the same seed, on code that includes the ability fix: on today's guesses, told the real four, and told
+every hidden detail (four, moves, items, abilities, stats). This is offline scoring; no real bot can know these.
+Choices that differ are each played out 256 times from the real position with paired luck. As before: 2,000
+positions on the 59 held-out ladder teams and 2,000 on the 48 team-sheet teams, turns 1 to 5, new seeds, the two
+sets averaged with equal weight, ranges resampling teams. `offline/four_check.py`.
+
+The main question is the gain per decision from knowing the real four:
+
+| Fixed before running | Reading |
+|---|---|
+| Low end above zero and gain at least 1 point | worth trying to build a better guess of the four |
+| High end below 1 point | drop it: even a perfect guess adds little, and a real one would add less |
+| Anything else | unclear; do not build it on this evidence |
+
+Knowing everything is read the same way, for better guessing of any kind. If that is also dropped, stop working on
+the guessed boards. A game has several decisions, so 1 point per decision is worth more than 1 point per game.
+
+**Limits.** The opponent and the finishes are V5 C without search, and it picks its four its own way, so this says
+how much the search uses the knowledge, not how well people's choices can be predicted.
