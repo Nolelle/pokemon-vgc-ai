@@ -45,5 +45,19 @@ against 0.0004). Steps too large for noisy batches would explain this, but that 
 
 **Also seen.** 100,000 games at 1e-5 gave no clear gain over V5 C. The range still allows about 3
 points either way, so this does not show that 1e-5 has stopped learning. It does mean a trial this
-short cannot tell whether a larger run at the current settings is worth its cost. Rates below 1e-5
-and larger batches were not tried.
+short cannot tell whether a larger run at the current settings is worth its cost. This trial did
+not cover rates below 1e-5 or larger batches.
+
+**Larger batches: no new trial.** They were tested earlier the same day
+([overnight tests](v5_big_run_plan.md)): 500 games per batch against 200, two seeds, 100,000 games
+each, same rate and number of steps per batch. The gain was +1.6 points [-0.2, 3.2], and +0.1
+[-1.8, 2.0] once both arms were averaged over checkpoints and seeds. That test used our own team in
+the learner's seat; varied teams are untested. 1,000 games per batch ran out of memory with two
+trainers at once.
+
+A repeat of the present size could not settle it. Its range was about 2 points either way, so it
+would find a true gain reliably (80% of the time) only from about 2.8 points, before counting
+differences between seeds. For a gain of 1.5 points the standard error must be about 0.5. If the
+effect varies by 1 to 1.5 points between seeds (an assumption; two seeds gave +2.7 and +0.4), that
+takes roughly 8 to 12 seeds per arm: 16 to 24 runs of 16 minutes, or 4 to 6.5 hours, and probably
+more than 59 test teams.
