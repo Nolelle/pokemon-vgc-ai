@@ -95,6 +95,34 @@ gap remains (13 points [6, 20]) on the other rosters.
 Correcting both offline changed 1.3% of moves and removed 0.1 points of the 20-point gap. Worth
 fixing, but not a cause of the losing record. The network was not retrained with corrected inputs.
 
+**Fixed 2026-12-22 on this branch, not merged.**
+
+- Damage we deal is now recorded: 1,070 hits over 320 saved ranked positions, against none before.
+  It stays unused, because `use_defensive_damage_evidence` is off by default. The October A/B that
+  parked that setting ran while no such damage was recorded, so it did not test it.
+- A hit that leaves its target on 0 or 1 HP is now a lower bound. This covers knockouts, Focus
+  Sash, Sturdy and Endure.
+- Found while fixing: our recoil, chip damage and healing within a turn were added to the
+  opponent's next hit. Our HP is now followed through them.
+
+On those 320 positions, old code against new with equal seeds:
+
+| | Changed |
+|---|---:|
+| Input V5 reads from the live battle | 0 |
+| Any guess about hidden sets, including items | 42 |
+| Guessed stat spreads | 33 |
+| Weights of the boards search imagines | 16 |
+| Move chosen by search | 4 (1.3%) |
+
+V5's training games are encoded from the public battle log and never use these guesses, so V5 was
+not trained on the faulty readings. Search-taught models, including the V4 champion, had teachers
+that did use them. Whether play improves was not measured; at 1.3% of moves it would take a very
+large trial.
+
+Saved ranked games keep a fingerprint of the old guesses. The checked replay tools reject the
+42 positions whose guesses changed, so use an earlier commit to repeat old studies.
+
 ## Limits
 
 - The remaining gap of about 10 points could still include easier opponents. Wrong guesses about hidden sets add to

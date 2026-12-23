@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from vgc.battle_memory import BattleMemory, DamageObservation, TurnMemory
 from vgc.config import REPO_ROOT
 from vgc.damage import FieldState, PokemonState, damage_range
+from vgc.models import PolicyConfig
 from vgc.opponent_belief import build_opponent_beliefs
 from poke_env.teambuilder.teambuilder import Teambuilder
 
@@ -371,3 +372,123 @@ def test_disable_record_is_forgotten_when_its_holder_switches_or_disable_ends() 
 
     memory.observe_protocol([["", "-end", "p1a: Gengar", "Disable"]])
     assert memory.disabled_moves == {}
+
+
+def _exchange(*messages, their_hp: float = 1.0) -> BattleMemory:
+    """Our Garchomp and their Incineroar trade hits, read from protocol lines alone."""
+    ours = PokemonState("garchomp", sp_spread={"atk": 32}, nature="adamant", current_hp=183)
+    memory = BattleMemory("exchange", our_role="p1", current_turn=1)
+    memory.turns.append(
+        TurnMemory(
+            turn=1,
+            our_active=("garchomp",),
+            opponent_active=("incineroar",),
+            our_hp={"garchomp": 100.0},
+            opponent_hp={"incineroar": 100.0 * their_hp},
+            weather=(),
+            our_states={"garchomp": ours},
+        )
+    )
+    memory._ident_species.update({"p1a: Chomp": "garchomp", "p2a: Cat": "incineroar"})
+    memory._protocol_hp.update({("p1", "garchomp"): 1.0, ("p2", "incineroar"): their_hp})
+    memory.observe_protocol([["", *m] for m in (*messages, ("upkeep",))])
+    return memory
+
+
+def test_damage_we_deal_is_recorded_from_the_protocol() -> None:
+    hit = ("move", "p1a: Chomp", "Earthquake", "p2a: Cat")
+    memory = _exchange(
+        hit, ("-damage", "p2a: Cat", "60/100"), hit, ("-damage", "p2a: Cat", "25/100")
+    )
+    seen = memory.defensive_damage_observations
+    assert [round(o.damage_fraction, 6) for o in seen] == [0.4, 0.35]
+    assert [o.hp_fraction_before for o in seen] == [1.0, 0.6]
+    assert not any(o.at_least for o in seen)
+
+
+def test_recorded_damage_we_deal_stays_unused_while_its_knob_is_off() -> None:
+    hit = ("move", "p1a: Chomp", "Earthquake", "p2a: Cat")
+    seen, unseen = _exchange(hit, ("-damage", "p2a: Cat", "60/100")), _exchange(hit)
+    assert seen.defensive_damage_observations and not unseen.defensive_damage_observations
+    battle = _battle_with_opponent("incineroar")
+    assert build_opponent_beliefs(battle, seen) == build_opponent_beliefs(battle, unseen)
+
+
+def test_a_knockout_is_a_lower_bound_on_damage_in_both_directions() -> None:
+    # 10% HP was left, so a hit that would have done far more still shows only 10%.
+    ours = _exchange(
+        ("move", "p1a: Chomp", "Earthquake", "p2a: Cat"),
+        ("-damage", "p2a: Cat", "0 fnt"),
+        their_hp=0.1,
+    )
+    assert ours.defensive_damage_observations[-1].at_least
+    theirs = _exchange(
+        ("-damage", "p1a: Chomp", "18/183", "[from] item: Life Orb"),
+        ("move", "p2a: Cat", "Flare Blitz", "p1a: Chomp"),
+        ("-damage", "p1a: Chomp", "0 fnt"),
+    )
+    assert theirs.damage_observations[-1].at_least
+
+    usage = {
+        "incineroar": [
+            {"sp": {"hp": 32, "atk": 32}, "nature": "adamant", "weight": 0.5},
+            {"sp": {"hp": 32, "def": 32}, "nature": "impish", "weight": 0.5},
+        ]
+    }
+    config = PolicyConfig(use_defensive_damage_evidence=True)
+    for memory in (ours, theirs):
+        belief = build_opponent_beliefs(
+            _battle_with_opponent("incineroar"), memory, config, usage=usage, set_priors={}
+        )[0]
+        assert [h.probability for h in belief.hypotheses] == [0.5, 0.5]
+
+
+def test_a_hit_too_big_for_a_spread_still_counts_against_it_on_a_knockout() -> None:
+    target = PokemonState("incineroar", sp_spread={"hp": 32}, nature="careful", current_hp=202)
+    field_state = FieldState(is_doubles=True)
+    strong = damage_range(
+        PokemonState("garchomp", sp_spread={"atk": 32}, nature="adamant"),
+        target,
+        "earthquake",
+        field_state,
+    )
+    memory = BattleMemory("ko")
+    memory.damage_observations.append(
+        DamageObservation(
+            opponent_species="garchomp",
+            move_id="earthquake",
+            target_species="incineroar",
+            damage_fraction=strong.max_percent / 100.0,
+            target_state=target,
+            at_least=True,
+        )
+    )
+    usage = {
+        "garchomp": [
+            {"sp": {"atk": 0}, "nature": "modest", "weight": 0.5},
+            {"sp": {"atk": 32}, "nature": "adamant", "weight": 0.5},
+        ]
+    }
+    belief = build_opponent_beliefs(
+        _battle_with_opponent("garchomp"), memory, usage=usage, set_priors={}
+    )[0]
+    by_nature = {h.nature: h.probability for h in belief.hypotheses}
+    assert by_nature["adamant"] > by_nature["modest"]
+
+
+def test_surviving_on_the_last_hit_point_is_also_a_lower_bound() -> None:
+    # Focus Sash, Sturdy and Endure all cut the shown damage short, as a knockout does.
+    memory = _exchange(
+        ("move", "p2a: Cat", "Flare Blitz", "p1a: Chomp"), ("-damage", "p1a: Chomp", "1/183")
+    )
+    assert memory.damage_observations[-1].at_least
+
+
+def test_our_recoil_and_healing_are_not_blamed_on_the_next_hit() -> None:
+    memory = _exchange(
+        ("-damage", "p1a: Chomp", "163/183", "[from] item: Life Orb"),
+        ("-heal", "p1a: Chomp", "173/183", "[from] item: Sitrus Berry"),
+        ("move", "p2a: Cat", "Flare Blitz", "p1a: Chomp"),
+        ("-damage", "p1a: Chomp", "123/183"),
+    )
+    assert abs(memory.damage_observations[-1].damage_fraction - 50 / 183) < 1e-9

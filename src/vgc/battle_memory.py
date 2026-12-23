@@ -54,6 +54,7 @@ class DefensiveDamageObservation:
     status: str | None = None
     hp_fraction_before: float = 1.0
     opponent_forme: str | None = None
+    at_least: bool = False  # see `_damage_was_cut_short`
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,7 @@ class DamageObservation:
     num_targets: int = 1
     crit: bool = False
     opponent_forme: str | None = None
+    at_least: bool = False  # see `_damage_was_cut_short`
 
 
 # Moves that lock their user in for 2-3 turns (`lockedmove`), then confuse it.
@@ -569,6 +571,8 @@ class BattleMemory:
                     self._pending_sitrus_species.discard(h_sp)
                     if any("[from] item: leftovers" in str(p).lower() for p in message[4:]):
                         self._opponent_healed_leftovers_this_turn.add(h_sp)
+                else:
+                    self._track_our_hp(message)
                 continue
             if kind == "-damage" and len(message) > 3:
                 self._observe_damage(message)
@@ -797,6 +801,17 @@ class BattleMemory:
         except ValueError:
             return None
 
+    @staticmethod
+    def _damage_was_cut_short(token: object) -> bool:
+        """Whether the target ended on 0 or 1 HP, so the damage shown is only a lower bound.
+
+        A knockout shows the HP that was left, not the damage the hit would have done. Focus
+        Sash, Sturdy and Endure do the same at 1 HP. Opponents' HP is public in percent, so a
+        genuine 1% survivor also counts; that only loses a little information.
+        """
+        current = str(token or "").split(" ", 1)[0].split("/", 1)[0]
+        return current in {"0", "1"}
+
     def _observe_action_order(self, actor_role: str | None, actor: str, move_id: str) -> None:
         """Record a conservative relative-Speed observation from visible action order."""
 
@@ -884,24 +899,9 @@ class BattleMemory:
             return
         move_id = self._damage_buffer[0].move_id
         num_targets = self._spread_target_count(move_id, len(self._damage_buffer))
-        for observation in self._damage_buffer:
-            self.damage_observations.append(
-                DamageObservation(
-                    opponent_species=observation.opponent_species,
-                    move_id=observation.move_id,
-                    target_species=observation.target_species,
-                    damage_fraction=observation.damage_fraction,
-                    target_state=observation.target_state,
-                    weather=observation.weather,
-                    terrain=observation.terrain,
-                    screens=observation.screens,
-                    item=observation.item,
-                    ability=observation.ability,
-                    num_targets=num_targets,
-                    crit=observation.crit,
-                    opponent_forme=observation.opponent_forme,
-                )
-            )
+        self.damage_observations.extend(
+            replace(observation, num_targets=num_targets) for observation in self._damage_buffer
+        )
         self._damage_buffer.clear()
 
     def _finalize_defensive_buffer(self) -> None:
@@ -909,26 +909,9 @@ class BattleMemory:
             return
         move_id = self._defensive_buffer[0].move_id
         num_targets = self._spread_target_count(move_id, len(self._defensive_buffer))
-        for observation in self._defensive_buffer:
-            self.defensive_damage_observations.append(
-                DefensiveDamageObservation(
-                    opponent_species=observation.opponent_species,
-                    move_id=observation.move_id,
-                    attacker_state=observation.attacker_state,
-                    damage_fraction=observation.damage_fraction,
-                    weather=observation.weather,
-                    terrain=observation.terrain,
-                    screens=observation.screens,
-                    item=observation.item,
-                    ability=observation.ability,
-                    num_targets=num_targets,
-                    crit=observation.crit,
-                    boosts=observation.boosts,
-                    status=observation.status,
-                    hp_fraction_before=observation.hp_fraction_before,
-                    opponent_forme=observation.opponent_forme,
-                )
-            )
+        self.defensive_damage_observations.extend(
+            replace(observation, num_targets=num_targets) for observation in self._defensive_buffer
+        )
         self._defensive_buffer.clear()
 
     def _observe_damage(self, message: list[object]) -> None:
@@ -941,11 +924,17 @@ class BattleMemory:
                     self._protocol_hp[(target_role or "", opp_sp)] = new_f
                     if 0.0 < new_f <= 0.50 and opp_sp not in self._opponent_heal_block:
                         self._pending_sitrus_species.add(opp_sp)
+            else:
+                self._track_our_hp(message)
             return
         if self._last_move is None:
             return
         target_role = _side(message[2])
         attacker_role, attacker_species, move_id = self._last_move
+        # Read before anything below stores the new value: the hit is the difference.
+        hp_before = self._protocol_hp.get(
+            (target_role or "", self._species_for_ident(message[2]))
+        )
         if target_role == self.opponent_role:
             opp_sp = self._species_for_ident(message[2])
             new_opp_f = self._hp_fraction(message[3])
@@ -963,7 +952,9 @@ class BattleMemory:
                 self._pending_lifeorb_armed = True
             return
         if attacker_role == self.our_role and target_role == self.opponent_role:
-            self._observe_defensive_damage(message, attacker_species, move_id, target_role)
+            self._observe_defensive_damage(
+                message, attacker_species, move_id, target_role, hp_before
+            )
             return
         if attacker_role != self.opponent_role or target_role != self.our_role:
             return
@@ -972,7 +963,7 @@ class BattleMemory:
         if new_fraction is None:
             return
         key = (target_role or "", target_species)
-        old_fraction = self._protocol_hp.get(key)
+        old_fraction = hp_before
         if old_fraction is None:
             prior_percent = self.turns[-1].our_hp.get(target_species)
             old_fraction = (prior_percent if prior_percent is not None else 100.0) / 100.0
@@ -1004,18 +995,30 @@ class BattleMemory:
                 ability=snapshot.opponent_ability.get(attacker_species),
                 crit=crit,
                 opponent_forme=self.mega_forme(self.opponent_role, attacker_species),
+                at_least=self._damage_was_cut_short(message[3]),
             )
         )
 
+    def _track_our_hp(self, message: list[object]) -> None:
+        """Follow our HP through recoil, chip and healing, or the next hit absorbs the change."""
+        fraction = self._hp_fraction(message[3])
+        if self.our_role and _side(message[2]) == self.our_role and fraction is not None:
+            self._protocol_hp[(self.our_role, self._species_for_ident(message[2]))] = fraction
+
     def _observe_defensive_damage(
-        self, message: list[object], attacker_species: str, move_id: str, target_role: str | None
+        self,
+        message: list[object],
+        attacker_species: str,
+        move_id: str,
+        target_role: str | None,
+        hp_before: float | None,
     ) -> None:
         target_species = self._species_for_ident(message[2])
         new_fraction = self._hp_fraction(message[3])
         if new_fraction is None:
             return
         key = (target_role or "", target_species)
-        old_fraction = self._protocol_hp.get(key)
+        old_fraction = hp_before
         if old_fraction is None:
             prior_percent = self.turns[-1].opponent_hp.get(target_species)
             old_fraction = (prior_percent if prior_percent is not None else 100.0) / 100.0
@@ -1043,6 +1046,7 @@ class BattleMemory:
                 status=snapshot.opponent_status.get(target_species),
                 hp_fraction_before=old_fraction,
                 opponent_forme=self.mega_forme(self.opponent_role, target_species),
+                at_least=self._damage_was_cut_short(message[3]),
             )
         )
 

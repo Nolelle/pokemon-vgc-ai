@@ -331,6 +331,13 @@ def _spread_candidates_for_species(
     )
 
 
+def _explains_damage(result: Any, observed_percent: float, at_least: bool) -> bool:
+    """Whether a calculated damage range fits a hit; ``at_least`` marks a hit cut short."""
+    if observed_percent > result.max_percent + _DAMAGE_TOLERANCE_PERCENT:
+        return False
+    return at_least or observed_percent >= result.min_percent - _DAMAGE_TOLERANCE_PERCENT
+
+
 def _physics_evidence_weight(
     species_id: str,
     hypothesis: SpreadHypothesis,
@@ -410,11 +417,7 @@ def _physics_evidence_weight(
         if not result.breakdown.get("move_supported", False):
             continue
         observed_percent = observation.damage_fraction * 100.0
-        matches = (
-            result.min_percent - _DAMAGE_TOLERANCE_PERCENT
-            <= observed_percent
-            <= result.max_percent + _DAMAGE_TOLERANCE_PERCENT
-        )
+        matches = _explains_damage(result, observed_percent, observation.at_least)
         if not matches:
             evidence_weight *= _EVIDENCE_MISMATCH_WEIGHT
 
@@ -449,11 +452,7 @@ def _physics_evidence_weight(
         if not result.breakdown.get("move_supported", False):
             continue
         observed_percent = observation.damage_fraction * 100.0
-        matches = (
-            result.min_percent - _DAMAGE_TOLERANCE_PERCENT
-            <= observed_percent
-            <= result.max_percent + _DAMAGE_TOLERANCE_PERCENT
-        )
+        matches = _explains_damage(result, observed_percent, observation.at_least)
         if not matches:
             evidence_weight *= _EVIDENCE_MISMATCH_WEIGHT
     return evidence_weight
@@ -547,6 +546,7 @@ def _has_live_evidence(
     memory: BattleMemory | None,
     revealed_moves: set[str],
     moves_db: dict[str, Any],
+    use_defensive_evidence: bool,
 ) -> bool:
     if not species_id or memory is None:
         return False
@@ -554,7 +554,7 @@ def _has_live_evidence(
         return True
     if any(obs.opponent_species == species_id for obs in memory.damage_observations):
         return True
-    if any(
+    if use_defensive_evidence and any(
         obs.opponent_species == species_id
         for obs in getattr(memory, "defensive_damage_observations", ())
     ):
@@ -665,7 +665,9 @@ def _set_hypotheses(
                 rep_w = merged_total * (item_counts[it] / item_total)
                 merged[(rep_moves, it, compat_ab)] = (rep_w, "public_replay_item_diversity_v1")
 
-    live_evidence = _has_live_evidence(species_id, memory, revealed_moves, moves_db)
+    live_evidence = _has_live_evidence(
+        species_id, memory, revealed_moves, moves_db, use_defensive_evidence
+    )
     if live_evidence and species_id and memory is not None:
         reweighted: dict[tuple[tuple[str, ...], str | None, str | None], tuple[float, str]] = {}
         for key, (prior_w, src) in merged.items():
@@ -881,7 +883,9 @@ def build_opponent_beliefs(
         move_probabilities = _frequency_probabilities(prior_entry, "moves")
         move_probabilities.update({move_id: 1.0 for move_id in revealed_moves})
         moves_db = load_moves()
-        has_live = _has_live_evidence(species_id, memory, revealed_moves, moves_db)
+        has_live = _has_live_evidence(
+            species_id, memory, revealed_moves, moves_db, config.use_defensive_damage_evidence
+        )
         initial_spreads = _spread_candidates_for_species(
             species_id,
             usage,

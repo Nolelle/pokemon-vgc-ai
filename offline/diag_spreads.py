@@ -21,13 +21,11 @@ from selfplay.v5_teacher import json_digest, save_json
 from vgc.battle_state_replay import _replay_player
 from vgc.opponent_belief import SpreadHypothesis, _physics_evidence_weight
 from vgc.damage import FieldState, PokemonState, damage_range
-from vgc.data import load_species
 from vgc.sets import load_usage_spreads
 from vgc.stats import STAT_IDS
 from vgc.team_scope import bind_own_team
 
 NATURES = {"atk": ("adamant", "jolly", "brave"), "spa": ("modest", "timid", "quiet")}
-KO = 10.0  # added to damage_fraction to mark a knockout (real fractions are at most 1)
 MISS = 0.05  # same penalty as the live evidence rule
 BULKY = ("bold", "calm", "impish", "careful")
 
@@ -45,47 +43,6 @@ class Evidence:
             for obs in getattr(self, name):
                 if obs.opponent_species == species:
                     yield name, obs
-
-
-def corrected(memory):
-    """Offline-only repair of two evidence faults in the live memory (left unchanged there).
-
-    BattleMemory overwrites the opponent's HP before measuring our hit, so every hit we land
-    reads as zero damage and is dropped. A knockout is stored as exact damage although it only
-    gives a lower bound; it is marked here so the fit can treat it as one.
-    """
-    outer, inner = memory._observe_damage, memory._observe_defensive_damage
-    before = {}
-
-    def observe(message):
-        role = str(message[2])[:2]
-        key = role, memory._species_for_ident(message[2])
-        before[key] = memory._protocol_hp.get(key)
-        n, m = len(memory._damage_buffer), len(memory._defensive_buffer)
-        outer(message)
-        knockout = memory._hp_fraction(message[3]) == 0
-        for rows in (memory._damage_buffer[n:], memory._defensive_buffer[m:]):
-            for obs in rows:
-                if knockout:
-                    object.__setattr__(obs, "damage_fraction", obs.damage_fraction + KO)
-
-    def defensive(message, attacker, move_id, role):
-        key = role, memory._species_for_ident(message[2])
-        if before.get(key) is None:
-            memory._protocol_hp.pop(key, None)
-        else:
-            memory._protocol_hp[key] = before[key]
-        n = len(memory._defensive_buffer)
-        inner(message, attacker, move_id, role)
-        mega = memory.mega_forme(memory.our_role, attacker)
-        for obs in memory._defensive_buffer[n:]:
-            if mega and obs.attacker_state.species_id != mega:
-                ability = dr.pool.to_id(next(iter(load_species()[mega]["abilities"].values())))
-                state = replace(obs.attacker_state, species_id=mega, ability=ability)
-                object.__setattr__(obs, "attacker_state", state)
-
-    memory._observe_damage, memory._observe_defensive_damage = observe, defensive
-    return memory
 
 
 def explains(species, hypothesis, item, ability, kind, obs):
@@ -123,11 +80,10 @@ def explains(species, hypothesis, item, ability, kind, obs):
     result = damage_range(*pair, obs.move_id, field)
     if not result.breakdown.get("move_supported", False):
         return None
-    knockout = obs.damage_fraction >= KO
-    seen = 100 * (obs.damage_fraction - KO * knockout)
+    seen = 100 * obs.damage_fraction
     if result.max_percent + 2 < seen:
         return False
-    return knockout or result.min_percent - 2 <= seen
+    return obs.at_least or result.min_percent - 2 <= seen
 
 
 def replay_memory(state_path, cutoff=None):
@@ -151,8 +107,6 @@ def replay_memory(state_path, cutoff=None):
     player._guarded = lambda battle, kind, decide, fallback: decide()
     player.decide = player.choose_random_move
     bind_own_team(bundle["own_packed_team"])
-
-    corrected(player._memory_for_tag(tag))
 
     async def run():
         for message in bundle["messages"][:cutoff]:
