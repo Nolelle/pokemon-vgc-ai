@@ -159,3 +159,25 @@ brought four, which is guessed from how popular each species is, and from held i
 **Limits.** The opponent here is V5 C, and its choice of four may differ from people's, so the size of
 the brought-four part may not carry over to the ladder. The ability error does not depend on that. Wins
 were not measured: more accurate boards may or may not change the moves chosen.
+
+## Does fixing the ability guess lead to better choices?
+
+Status 2026-12-23: marks fixed after a 60-position timing trial, before the full run. The fix is a
+local commit on top of main (`runs/forecast_check/ability_fix/`), not pushed and not in the live bot.
+
+At each position the live-style search (10 boards, 8 actions, 4 draws) runs twice from the same seed,
+with the old ability guess and with the usual ability. If the choices differ, each is played out 256
+times from the real position with paired luck. If they agree, the gain is zero. This detects far
+smaller effects than playing whole games: at the measured speed, an hour of whole games would leave a
+range of about 4 points either way.
+
+2,000 positions on the 59 held-out ladder teams and 2,000 on the 48 team-sheet teams, turns 1 to 5, new
+seeds. The two sets are averaged with equal weight; ranges resample teams.
+
+| Gain per decision, fixed before running | Reading |
+|---|---|
+| Range above zero | the fix improves choices |
+| Range includes zero, low end above -0.5 points | no measured gain or real harm; ship it on correctness alone, claiming no strength |
+| Low end at or below -0.5 points | cannot rule out harm; do not recommend it yet |
+
+The fixed opponent is V5 C without search, so this measures better choices against V5, not ladder wins.
