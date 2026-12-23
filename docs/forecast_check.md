@@ -243,7 +243,7 @@ and that part is not known. Lean and choices also differ: the four causes much o
 
 ## Which hidden detail is worth guessing better?
 
-Status 2026-12-23: marks fixed after a 60-position trial, before the full run.
+Marks fixed 2026-12-23 after a 60-position trial, before the full run. Results are below.
 
 `offline/parts_check.py` takes the same 4,000 positions as the ceiling test and tells the search one real detail
 at a time: moves, held items, abilities or stats. Each choice is compared with the recorded choice on today's
@@ -263,3 +263,25 @@ matter.
 
 The parts need not add up to the 1.55-point total, because knowing two details together can be worth more or less
 than knowing each alone. The total was measured on these same positions, so the parts share its luck.
+
+### Results: one detail at a time
+
+Status 2026-12-23: finished. 4,000 positions, 0 failures. No single detail reaches the 1-point mark.
+
+| What the search is told | Choices changed (ladder / sheets) | Gain per decision, both sets | 95% range | 98.75% range | Reading |
+|---|---|---|---|---|---|
+| Moves | 21.7% / 21.8% | +0.56 | 0.05 to 1.09 | -0.09 to 1.27 | unclear |
+| Stats (team sheets only) | 20.2% | +0.33 | -0.38 to 1.04 | -0.60 to 1.26 | unclear |
+| Held items | 13.9% / 19.2% | +0.05 | -0.38 to 0.46 | -0.52 to 0.58 | drop |
+| Abilities | 1.0% / 4.1% | -0.11 | -0.31 to 0.07 | -0.39 to 0.14 | drop |
+| Everything (earlier test) | | +1.55 | 0.89 to 2.23 | 0.72 to 2.45 | |
+
+- Knowing everything beats knowing only the moves by 0.99 points (95% range 0.37 to 1.60). The four parts add up to
+  0.73 points less than everything, but that gap could be chance (-0.20 to 1.66).
+- Moves have the largest measured gain, but are not clearly ahead of stats or items (+0.23, -0.34 to 0.84, and
+  +0.51, -0.06 to 1.11). These paired comparisons were added after the run.
+- These are ceilings for perfect knowledge. A guess from public information recovers only part of them.
+- Abilities were already nearly always right on these teams, so this does not price a wrong ability.
+- The opponent and the finishes are V5 C without search, so this does not measure ladder wins.
+
+By the marks set above, none of these guesses is worth building on this evidence.
