@@ -1,0 +1,26 @@
+{
+  "start": "runs/v5_extended/12600000/C/latest.pt",
+  "pool": "runs/v5_campaign_long/meta.json",
+  "others": [
+    "runs/v5_extended/12600000/A/latest.pt",
+    "runs/v5_extended/12600000/B/latest.pt",
+    "runs/v5_extended/12600000/D/latest.pt",
+    "runs/v5_extended/12700000/A/latest.pt",
+    "runs/v5_extended/12700000/D/latest.pt",
+    "runs/rust_v4d_m256_l6_regmd/policy_3000001.pt",
+    "runs/rust_v4e_phase_d_distill/policy_final.pt",
+    "runs/rust_v4f_m256_l6_regmd/policy_3000019.pt",
+    "runs/rust_v4g_m256_l6_regmd/policy_3000007.pt",
+    "runs/rust_v4g_sd1/policy_final.pt",
+    "runs/trial_practice/rival_95000000/policy_40000.pt"
+  ],
+  "people": [
+    "runs/human_data/human_v2.pt"
+  ],
+  "pattern": [
+    ["self", "self", "past", "others", "people"],
+    ["self", "others", "others", "past", "people"],
+    ["self", "others", "others", "recent", "people"],
+    ["self", "others", "others", "others", "past"]
+  ]
+}
