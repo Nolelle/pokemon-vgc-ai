@@ -285,3 +285,8 @@ Status 2026-12-23: finished. 4,000 positions, 0 failures. No single detail reach
 - The opponent and the finishes are V5 C without search, so this does not measure ladder wins.
 
 By the marks set above, none of these guesses is worth building on this evidence.
+
+## Would better judgement of who is winning lead to better choices?
+
+Stopped 2026-12-23 after a 48-position trial, when the owner moved the work to training. No conclusion.
+`offline/judge_check.py` scores the search's imagined positions with finished games instead of V5's forecast.
