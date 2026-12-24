@@ -121,7 +121,7 @@ Three unattended trials ran at 100 to 156 games/s; daytime mode ran at 105 to 10
 
 The search match at 3M adds about 2.2 hours, so allow 8 to 11 hours for the 3M decision.
 
-The longest unbroken trial was 24,000 games, so speed over many hours is untested. 18 GB is free on the disk.
+The trials lasted minutes, so speed over many hours is untested. 18 GB is free on the disk.
 
 ## Before starting
 
