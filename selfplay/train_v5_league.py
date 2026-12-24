@@ -3,7 +3,8 @@ r"""Train V5 C for millions of games against varied opponents with varied teams.
     caffeinate -i .venv/bin/python -m selfplay.train_v5_league configs/v5_league.json \
         --seed 120000000 --games 3000000 --mode afk
 
-Every batch has five shards of 40 games with their own opponent. CONFIG names the opponents by
+Every batch has five shards of 40 games with their own opponent. A self-play shard yields twice
+the training data of the others, because both seats learn. CONFIG names the opponents by
 group and the repeating batch pattern. Groups:
   self    the learner plays both seats
   recent  its last saved checkpoint
@@ -38,6 +39,7 @@ from selfplay.varied_teams import LADDER, VariedTeams, sources
 ROOT = Path("runs/v5_league")
 BATCH = 200
 SAVE, KEEP, PAST = 10_000, 50_000, 250_000
+OLDER, START_SHARE = 6, 0.25  # own past versions in play at once; the start's fixed share of them
 GROUPS = ("self", "recent", "past", "others", "people")
 
 
@@ -94,20 +96,33 @@ def read_config(path):
     return c
 
 
+def older(done):
+    """At most OLDER of the learner's past checkpoints, spread evenly over the whole run."""
+    every = list(range(PAST, done + 1, PAST))
+    if len(every) <= OLDER:
+        return every
+    return [every[round(k * (len(every) - 1) / (OLDER - 1))] for k in range(OLDER)]
+
+
 def choose(c, folder, i, seed, results):
     """The opponents of batch i: a path per shard, or None for self-play."""
     done, rng = i * BATCH, np.random.default_rng([seed, i])
     kept = done // KEEP * KEEP
     groups = dict(
         recent=[str(folder / f"policy_{kept}.pt") if kept else c["start"]],
-        past=[c["start"], *(str(folder / f"policy_{n}.pt") for n in range(PAST, done + 1, PAST))],
+        past=[str(folder / f"policy_{n}.pt") for n in older(done)],
         others=c["others"],
         people=c["people"],
     )
     foes = []
     for kind in c["pattern"][i % len(c["pattern"])]:
-        names = groups.get(kind)
-        foes.append(names[rng.choice(len(names), p=results.shares(names))] if names else None)
+        if kind == "self":
+            foes.append(None)
+        elif kind == "past" and (rng.random() < START_SHARE or not groups["past"]):
+            foes.append(c["start"])
+        else:
+            names = groups[kind]
+            foes.append(names[rng.choice(len(names), p=results.shares(names))])
     return foes
 
 

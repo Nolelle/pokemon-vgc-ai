@@ -26,7 +26,8 @@ def _people(model):
 
 def load(path, *, lean=True):
     """A frozen CPU policy from any checkpoint kind used here."""
-    state = torch.load(path, map_location="cpu", weights_only=True)
+    # Mapped weights are shared by every worker process instead of copied into each.
+    state = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if "rust_policy_version" in state:
         model = load_rust_policy(path)
         if lean:
@@ -36,16 +37,16 @@ def load(path, *, lean=True):
     model = make(arm if arm in ("A", "B", "C", "D") else "C", "cpu", 12600000)
     if "base.band_emb.weight" in state["model"]:
         model = _people(model)
-    model.load_state_dict(state["model"])
+    model.load_state_dict(state["model"], assign=True)
     if lean:
         model.base.board = LeanEncoder(model.base.board)
     return model.eval().requires_grad_(False)
 
 
 class Shelf:
-    """Keep the most recently used opponents in memory."""
+    """Keep the most recently used opponents in memory; the league never has more than 24."""
 
-    def __init__(self, size=12):
+    def __init__(self, size=24):
         self.size, self.models = size, OrderedDict()
 
     def get(self, path):

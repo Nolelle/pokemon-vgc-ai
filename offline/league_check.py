@@ -5,6 +5,9 @@ or hard draw of teams cancels. No search is used.
 
 python -m offline.league_check pairs A.pt B.pt [--games 20000]     A's score against B
 python -m offline.league_check run runs/v5_league/SEED GAMES       one scheduled check of a run
+python -m offline.league_check run ... --pool final                 the one-time confirmation
+
+Each check also scores win forecasts on real games and how widely the policy spreads its choices.
 """
 
 from __future__ import annotations
@@ -28,7 +31,9 @@ from selfplay.v5_teacher import save_json
 from selfplay.varied_teams import HELD_OUT, LADDER
 from tools.build_ladder_team_pool import archetype_tag
 
-START = "runs/v5_extended/12600000/C/latest.pt"
+# Averaging checkpoints alone gains about a point, so the starting model is averaged the same way.
+FIRST = Path("runs/v5_extended/12600000/C")
+START = "runs/v5_league/start_average.pt"
 # None of these is in the practice league. human_v1 is the parent of one that is.
 FROZEN = {
     "V4 champion": "runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt",
@@ -36,6 +41,7 @@ FROZEN = {
     "trained to beat us": "runs/trial_practice/rival_94000000/policy_40000.pt",
     "human-like": "runs/human_data/human_v1.pt",
 }
+REAL = Path("runs/trial_practice/real_obs.npz")  # 1,270 own ranked and 3,000 public games
 SIZE, SEED, AVERAGE = 100, 130_000_000, 250_000
 _STATE = {}
 
@@ -73,7 +79,9 @@ def _play(job):
     league.pikapro = SimpleNamespace(**{**names, "Battle": mirror})
     try:
         rows = [(t, 1.0) for t in pool]
-        _, pv = league.collect(shelf.get(a), rows, SIZE, SEED + block, "cpu", opponent=shelf.get(b))
+        taken, pv = league.collect(
+            shelf.get(a), rows, SIZE, SEED + block, "cpu", opponent=shelf.get(b)
+        )
     finally:
         league.pikapro = pikapro
     # The first model sits in seat (game % 2). Keep each game with the team it played.
@@ -81,11 +89,14 @@ def _play(job):
     seen = np.array(mirror.seen)
     seat = np.arange(SIZE) % 2
     own, foe = seen[np.arange(SIZE), seat], seen[np.arange(SIZE), 1 - seat]
-    return a, b, block, np.column_stack([own, foe, points])
+    # The average surprise of the first model's own choices is its spread (entropy).
+    spread = np.bincount(taken["game"].numpy(), -taken["old_lp"].numpy(), SIZE)
+    moves = np.bincount(taken["game"].numpy(), minlength=SIZE)
+    return a, b, block, np.column_stack([own, foe, points, spread, moves])
 
 
 def matches(pairs, games, pool="ladder", workers=4):
-    """For each (a, b), an array of a's team, b's team and a's points per game."""
+    """For each (a, b), rows of a's team, b's team, a's points, spread and choices."""
     jobs = [(a, b, k) for k in range(games // SIZE) for a, b in pairs]
     out = {p: {} for p in pairs}
     with get_context("spawn").Pool(workers, _init, (pool,)) as p:
@@ -106,8 +117,51 @@ def interval(rows, minus=None, draws=4000):
     return [round(100 * float(v), 1) for v in (y.mean(), *np.quantile(means, [0.025, 0.975]))]
 
 
+@torch.no_grad()
+def forecasts(path):
+    """Chance of winning at each saved real position, from what the player could see."""
+    model, obs = Shelf().get(path), np.load(REAL)["obs"]
+    parts = [
+        model.value_from_context(model.encode_board(torch.from_numpy(obs[i : i + 256])).context)[0]
+        for i in range(0, len(obs), 256)
+    ]
+    return ((torch.cat(parts) + 1) / 2).double().numpy()
+
+
+def auc(p, won):
+    _, tie, count = np.unique(p, return_inverse=True, return_counts=True)
+    rank = (np.cumsum(count) - (count - 1) / 2)[tie]
+    ones = won == 1
+    n, m = ones.sum(), (~ones).sum()
+    return (rank[ones].sum() - n * (n + 1) / 2) / (n * m)
+
+
+def real_games(now, start, draws=1000):
+    """Change in forecast error (Brier x100, lower is better) and AUC on real games."""
+    data = np.load(REAL)
+    source, game, _, won = data["meta"].T[:4]
+    new, old, out = forecasts(now), forecasts(start), {}
+    for k, name in enumerate(("ranked", "public")):
+        use = source == k
+        # Ranked games are grouped by opposing account, public ones by game.
+        who = data["accounts"][game[use].astype(int)] if k == 0 else game[use]
+        _, who = np.unique(who, return_inverse=True)
+        n, o, w = new[use], old[use], won[use]
+        gain = 100 * ((n - w) ** 2 - (o - w) ** 2)
+        total, count = np.bincount(who, gain), np.bincount(who)
+        pick = np.random.default_rng(8).integers(len(count), size=(draws, len(count)))
+        ends = np.quantile(total[pick].sum(1) / count[pick].sum(1), [0.025, 0.975])
+        out[name] = dict(
+            brier=round(100 * float(((n - w) ** 2).mean()), 2),
+            brier_change=[round(float(x), 2) for x in (gain.mean(), *ends)],
+            auc=round(float(auc(n, w)), 4),
+            auc_start=round(float(auc(o, w)), 4),
+        )
+    return out
+
+
 def by_type(rows, minus, pool):
-    """Score by the type of team played, against the baseline with the same teams."""
+    """Score by type of team. For information only: several types have under five teams."""
     tags = np.array([archetype_tag(t) for t in teams(pool)])
     out = {}
     for tag, count in Counter(tags).most_common():
@@ -118,25 +172,39 @@ def by_type(rows, minus, pool):
     return out
 
 
+def mean_model(paths):
+    states = [torch.load(p, map_location="cpu", weights_only=True)["model"] for p in paths]
+    return {
+        k: sum(s[k] for s in states) / len(states) if v.is_floating_point() else v
+        for k, v in states[-1].items()
+    }
+
+
 def average(folder, games):
     """The mean of the checkpoints saved in the last stretch of play; steadier than any one."""
     path = folder / f"average_{games}.pt"
     if not path.exists():
         names = [n for n in range(games - AVERAGE + KEEP, games + 1, KEEP) if n > 0]
-        states = [
-            torch.load(folder / f"policy_{n}.pt", map_location="cpu", weights_only=True)["model"]
-            for n in names
-        ]
-        mean = {
-            k: sum(s[k] for s in states) / len(states) if v.is_floating_point() else v
-            for k, v in states[-1].items()
-        }
-        atomic(dict(arm="C", games=games, model=mean), path)
+        model = mean_model([folder / f"policy_{n}.pt" for n in names])
+        atomic(dict(arm="C", games=games, model=model), path)
     return str(path)
+
+
+def start_average():
+    path = Path(START)
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        names = range(1_500_000 - AVERAGE + KEEP, 1_500_001, KEEP)
+        # This campaign saved every 20,000 games, so take the nearest file at or below each.
+        model = mean_model([FIRST / f"policy_{n // 20_000 * 20_000}.pt" for n in names])
+        atomic(dict(arm="C", games=1_500_000, model=model), path)
 
 
 def check(folder, games, each, back, pool):
     folder = Path(folder)
+    if pool == "final" and list(folder.glob("check_final_*.json")):
+        raise SystemExit("The final teams are scored once per run")
+    start_average()
     now, foes = average(folder, games), list(FROZEN.values())
     old = average(folder, games - back) if games - back >= AVERAGE else None
     pairs = [(now, START), *((m, f) for f in foes for m in (now, START))]
@@ -157,6 +225,11 @@ def check(folder, games, each, back, pool):
             for k, f in FROZEN.items()
         },
         frozen_gain=interval(mine, start),
+        spread={
+            k: round(float(r[:, 3].sum() / r[:, 4].sum()), 3)
+            for k, r in (("now", mine), ("start", start))
+        },
+        real_games=real_games(now, START),
         by_team_type=by_type(mine, start, pool),
     )
     save_json(folder / f"check_{pool}_{games}.json", out)

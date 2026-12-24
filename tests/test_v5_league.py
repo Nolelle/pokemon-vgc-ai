@@ -1,11 +1,14 @@
 """The league must never train on test teams, and its stop rule must do what the plan says."""
 
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from selfplay import run_v5_league as runner
+from selfplay import train_v5_league as league
 from selfplay import varied_teams as vt
 from selfplay.league_opponents import Results
 from selfplay.run_v5_league import verdict
@@ -54,3 +57,41 @@ def test_stop_rule():
     assert verdict([c(2_000_000, 52, 50), c(2_500_000, 52, 50)]) is None
     assert verdict([c(2_500_000, 52, 50), c(3_000_000, 52, 50)]) == "flat"
     assert verdict([c(3_000_000, 52, 50), c(3_500_000, 52, 52)]) is None
+
+
+def test_a_stopped_run_continues_only_when_told_to(tmp_path, monkeypatch):
+    folder = tmp_path / "7"
+    folder.mkdir()
+    trained = []
+
+    def check(folder, games, *_):
+        trained.append(games)
+        row = dict(games=games, against_start=[45, 44, 46], against_earlier=None)
+        (folder / f"check_ladder_{games}.json").write_text(json.dumps(row))
+
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setattr(runner, "check", check)
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: None)
+
+    def run(*extra):
+        monkeypatch.setattr(sys, "argv", ["x", "--seed", "7", "--games", "3000000", *extra])
+        runner.main()
+
+    run()
+    assert trained == [500_000, 1_000_000]
+    with pytest.raises(SystemExit):
+        run()
+    run("--after-stop")
+    assert trained == [500_000, 1_000_000, 1_500_000, 2_000_000]
+
+
+def test_own_past_versions_are_used_capped_and_keep_the_start():
+    c = dict(start="start", others=["o"], people=["p"], pattern=[["past"] * 5, ["recent"] * 5])
+    assert set(league.choose(c, Path("run"), 0, 1, Results())) == {"start"}
+    seen = [
+        f for i in range(40_000, 40_400, 2) for f in league.choose(c, Path("run"), i, 1, Results())
+    ]
+    assert len(set(seen)) == league.OLDER + 1
+    assert 0.2 < seen.count("start") / len(seen) < 0.3
+    late = league.choose(c, Path("run"), 40_001, 1, Results())
+    assert set(late) == {"run/policy_8000000.pt"}
