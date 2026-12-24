@@ -1,7 +1,7 @@
 # Plan: one long V5 run in a more varied league
 
-Status 2026-12-23, revised the same day after an outside review: built and tested, **not started**. Waiting for the owner. No change to the live bot,
-champion or defaults.
+Status 2026-12-24: revised after an outside review, and the first 3M games are approved by the owner. No change to
+the live bot, champion or defaults.
 
 ## Why another long run
 
@@ -123,9 +123,9 @@ The search match at 3M adds about 2.2 hours, so allow 8 to 11 hours for the 3M d
 
 The trials lasted minutes, so speed over many hours is untested. 18 GB is free on the disk.
 
-## Before starting
+## Starting and resuming
 
-The code needs current `main`, and its test copy sits in a temporary folder. Put it on `main` by pull request, update
-the owner's folder, renew the three readiness gates, then run:
+Run from a clean checkout of `main` that stays on one commit, because the readiness gates certify one commit.
+Pass the gates there, then use the same command to start and to resume:
 
     caffeinate -i .venv/bin/python -m selfplay.run_v5_league --seed 120000000 --games 3000000

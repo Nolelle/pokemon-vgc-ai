@@ -15,7 +15,7 @@ from vgc.rl.public_history import (
     OUTCOME_START,
     V5_OBS_SIZE,
 )
-from vgc.rl.rust_policy import RICH_OBS_SIZE, RustFactoredPolicy
+from vgc.rl.rust_policy import RICH_OBS_SIZE, RustFactoredPolicy, sum_dim
 from vgc.rl.v53 import _TEAM_SIZE, V53, V53Encoding
 
 
@@ -73,8 +73,8 @@ class CampaignPolicy(V53):
             signed = self.token_order(evidence)
             to_own = signed * (1 + self.partner_gate(foe).tanh())
             to_foe = -signed * (1 + self.partner_gate(own).tanh())
-            own_delta = own_slots.mT @ (0.5 * to_own.sum(2))
-            foe_delta = foe_slots.mT @ (0.5 * to_foe.sum(1))
+            own_delta = own_slots.mT @ (0.5 * sum_dim(to_own, 2))
+            foe_delta = foe_slots.mT @ (0.5 * sum_dim(to_foe, 1))
             order_delta = torch.cat((own_delta, foe_delta), dim=1)
             return (order_delta + self._history_delta(obs, living)).to(tokens.dtype)
 

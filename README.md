@@ -66,7 +66,6 @@ Sheets and infers hidden sets from public reveals and recent ladder usage data).
 - **Open next step (owner to choose; see the end of `.agents/worklog.md`):** independently confirm the calibrated 8-reply V5 C search (57–43 against
   47–53 for the original in 400 rated games, interval still includes no improvement) before
   changing any default, or first train a better opponent forecast on public replays.
-- Coaching UI / product work remains deferred until the 1700+ Elo playing goal is met.
 
 ## Documentation
 

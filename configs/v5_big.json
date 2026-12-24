@@ -1,0 +1,13 @@
+{
+  "start": "runs/v5_extended/12600000/C/latest.pt",
+  "team": "teams/md_ladder_01.packed.txt",
+  "pool": "runs/v5_campaign_long/meta.json",
+  "opponents": {
+    "champion": null,
+    "historical": "runs/v5_extended/12600000/C/latest.pt"
+  },
+  "mix": [
+    "self", "recent", "self", "champion", "historical",
+    "recent", "self", "historical", "recent", "self"
+  ]
+}
