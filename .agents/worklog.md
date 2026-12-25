@@ -1517,3 +1517,10 @@
 - Checks: at 2d0f6fc all 3 gates PASS (129, 57 and 19 tests); before the sync, unit suite 1950 passed, 1 failed (known V5 C Showdown-pin test, needs local checkpoints).
 - Next: AFK endurance test of the new trainer, then the owner decides on the big run. Re-run the gates on the launch commit.
 - Open: PR 85 changes live play slightly: clock.py no longer rounds thinking time down to a whole 10 s tick.
+
+## 2026-12-25 12:45 – Claude Code / Opus
+- Did: speed round three, asked for by the owner: about 25% faster at width 256 (194 games/s AFK), about 30% at 384 (125 AFK), same maths. Training only; live play untouched
+- Files: selfplay/{fast_policy,fast_attention,flat_optimizer,metal_player}.*, parallel_rollout, shared_update, train_v5_{league,big}, docs/training_speed.md
+- Checks: unit 1969 passed, 1 failed (known stale V5 C pin test); trainer stop/resume/mode change ran; gates not run (needed on the launch commit)
+- Next: owner decides on a PR and on Antigravity's parallel speed work, uncommitted in the main folder (16 files, some the same)
+- Open: train widths other than 256 need a trainer option; smaller shard pieces were slower, do not retry

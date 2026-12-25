@@ -4,8 +4,9 @@ Measured 2026-12-22 on a 12-core M4 Pro (8 performance, 4 efficiency), 16 GPU co
 Workload: V5 C (six layers, width 256), 200 games per batch, eight updates, 40% self-play and
 60% against a snapshot. Reproduce with `python -m offline.bench_v5_training`.
 
-**Current settings (second round, below):** AFK about 134 games/s, daytime about 104, both measured
-while the Mac was in use. Sections up to "Trainer" describe the first round.
+**Current speeds (third round, at the end), league trainer, Mac in ordinary use:** AFK about 194
+games/s at width 256 and 125 at width 384; daytime about 156 and 115. Sections up to "Trainer"
+describe the first round.
 
 ## Where the time went
 
@@ -161,3 +162,38 @@ about 1e-6, so repeated runs drift apart after about nine batches.
 - The gates pass on this branch against a Showdown checkout at the pinned commit
   (`VGC_SHOWDOWN_REPO`). The default local checkout is behind the pin and blocks them.
   Each new commit makes the certificates stale, so re-run the gates after the last commit.
+
+## Third round: same maths, fewer operations (2026-12-25)
+
+League trainer pattern with its real opponents, old and new code taking turns. Another program ran
+benchmarks on this Mac for part of the session, so compare within the table, not with older ones.
+
+| Width | Setting | Before (9f792cb) | After | Gain | Hours for 5M games |
+|---|---|---:|---:|---:|---:|
+| 256 (6.75M parameters) | AFK | 151 to 162 | 191 to 197 | 25% | 7.2 |
+| 256 | daytime | 126 to 128 | 156 | 23% | 8.9 |
+| 384 (14.4M parameters) | AFK | 90 to 104 | 112 to 135 | 29% | 11 |
+| 384 | daytime | 87 | 112 to 118 | 32% | 12 |
+
+The hours leave out checkpoints and strength checks.
+
+What changed, for training only (live play keeps the original network):
+
+- `selfplay/fast_policy.py`: weight-independent features are worked out once per position, and the
+  lookups and projections of a Pokémon are merged into one of each.
+- `selfplay/fast_attention.*`: attention for 13 tokens. Learning, it is about 8 times faster than
+  PyTorch's on Metal and 2 to 3.5 times faster on a CPU core.
+- `selfplay/flat_optimizer.py`: weights, gradients and AdamW memory in single blocks.
+- `selfplay/metal_player.py`: at width 384 and above, Metal plays one self-play shard while the
+  workers play the rest. Playing takes about 12% less time; at 256 it gained nothing.
+
+Tests compare outputs, gradients and optimizer steps with the original. All 13 league opponents
+gave the same outputs to within 3e-5. No strength match was run, because the maths is unchanged.
+
+Tried and dropped: splitting shards into smaller pieces (up to 25% slower), other
+GPU shares (0.35 to 0.65 are within noise with five workers), half precision (no reliable gain).
+Not tried: MLX and the Neural Engine, which need new packages.
+
+**The 5M run's late slowdown** was one step, from about 155 to 135 games/s, when the run was
+restarted at 3.0M games for the daytime. Game length did not change and no thermal warning was
+recorded. Other use of the Mac is the likely cause, not proven.
