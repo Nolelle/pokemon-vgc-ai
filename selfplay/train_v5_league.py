@@ -31,7 +31,7 @@ from selfplay.league_opponents import Results, Shelf
 from selfplay.shared_update import update
 from selfplay.train_v5_big import MODEL_SEED, MODES, build, digest, restore
 from selfplay.train_v5_campaign import atomic, readiness
-from selfplay.train_v5_extended import make
+from selfplay.train_v5_extended import SCALES, make
 from selfplay.train_v5_history_rate import optimizer
 from selfplay.v5_teacher import save_json
 from selfplay.varied_teams import LADDER, VariedTeams, sources
@@ -163,7 +163,13 @@ def train(config, seed, games, mode, device="mps", root=ROOT, save=SAVE):
             stats.update(games=n, foes=foes, points=points, seconds=time.monotonic() - start)
             history.append(stats)
             if n % save == 0:
-                saved = dict(**identity, arm="C", games=n, model=model.state_dict())
+                saved = dict(
+                    **identity,
+                    arm="C",
+                    move_scale=SCALES["C"],
+                    games=n,
+                    model=model.state_dict(),
+                )
                 if n % KEEP == 0:
                     atomic(saved, folder / f"policy_{n}.pt")
                 atomic(dict(**saved, optimizer=opt.state_dict(), history=history), latest)

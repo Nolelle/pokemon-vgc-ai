@@ -3,8 +3,8 @@
   "generated_from": {
     "format_id": "gen9championsvgc2026regmd",
     "mod": "champions",
-    "showdown_repo": "/Users/edmundyu/code/projects/pokemon-vgc-ai/.claude/worktrees/sim-speed/runs/showdown_pin",
-    "showdown_commit": "afbe26a9c78cc285ce394a07bd4b69607ef8b91b"
+    "showdown_repo": "/Users/edmundyu/code/projects/pokemon-showdown",
+    "showdown_commit": "54ec6f0868122a11932f820f89494ad6acb0f733"
   },
   "format": {
     "game_type": "doubles",

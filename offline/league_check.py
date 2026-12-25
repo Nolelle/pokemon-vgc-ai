@@ -26,6 +26,7 @@ import torch
 from selfplay import v5_league_rollout as league
 from selfplay.league_opponents import Shelf
 from selfplay.train_v5_campaign import atomic
+from selfplay.train_v5_extended import SCALES
 from selfplay.train_v5_league import KEEP
 from selfplay.v5_teacher import save_json
 from selfplay.varied_teams import HELD_OUT, LADDER
@@ -186,7 +187,7 @@ def average(folder, games):
     if not path.exists():
         names = [n for n in range(games - AVERAGE + KEEP, games + 1, KEEP) if n > 0]
         model = mean_model([folder / f"policy_{n}.pt" for n in names])
-        atomic(dict(arm="C", games=games, model=model), path)
+        atomic(dict(arm="C", move_scale=SCALES["C"], games=games, model=model), path)
     return str(path)
 
 
@@ -197,7 +198,7 @@ def start_average():
         names = range(1_500_000 - AVERAGE + KEEP, 1_500_001, KEEP)
         # This campaign saved every 20,000 games, so take the nearest file at or below each.
         model = mean_model([FIRST / f"policy_{n // 20_000 * 20_000}.pt" for n in names])
-        atomic(dict(arm="C", games=1_500_000, model=model), path)
+        atomic(dict(arm="C", move_scale=SCALES["C"], games=1_500_000, model=model), path)
 
 
 def check(folder, games, each, back, pool):

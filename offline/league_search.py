@@ -44,11 +44,22 @@ class Game(full.PublicGame):
         return (self.battle.encode_rich(side) if self.v4[side] else seen, *rest)
 
 
-def _init(paths):
+def plain_choice(game, side, model):
+    """The model's own first choice, with no look-ahead."""
+    legal = [str(c) for c in game.battle.legal_choices(side)]
+    if len(legal) == 1:
+        return legal[0]
+    if game.battle.request_kind(side) == "team_preview":
+        return full.preview_choice(game, side, model)
+    return full.raw_choice(game, side, model)
+
+
+def _init(paths, plain):
     torch.set_num_threads(1)
     worker = ReplicaRustWorker()
     _STATE.update(
         models=[load_live_rust_policy(p, device="cpu") for p in paths],
+        plain=plain,
         teams=teams("ladder"),
         worker=worker.__enter__(),
     )
@@ -75,6 +86,11 @@ def _pair(k):
                 choices = {}
                 for side in range(2):
                     if game.battle.request_kind(side) == "wait":
+                        continue
+                    # The first model sits in this leg's seat.
+                    if "ab"[side != seat] in _STATE["plain"]:
+                        choices[side] = plain_choice(game, side, models[side])
+                        count[side] += 1
                         continue
                     row = full.guarded_choice(
                         game, side, models[side], False, spec, count[side], clocks[side]
@@ -112,16 +128,21 @@ def main():
     p.add_argument("b")
     p.add_argument("--pairs", type=int, default=400)
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--plain", default="", help="sides that play without look-ahead: a, b or ab")
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
     a.out.parent.mkdir(parents=True, exist_ok=True)
     header = dict(a=a.a, b=a.b, seed=SEED)
+    if a.plain:
+        header["plain"] = a.plain
     lines = [json.loads(x) for x in a.out.read_text().splitlines()] if a.out.exists() else []
     if lines and lines[0] != header:
         raise SystemExit(f"{a.out} belongs to another match")
     rows = [r for x in lines[1:] for r in x]
     done = {r["pair"] for r in rows}
-    with a.out.open("a") as f, get_context("spawn").Pool(a.workers, _init, ((a.a, a.b),)) as pool:
+    with a.out.open("a") as f, get_context("spawn").Pool(
+        a.workers, _init, ((a.a, a.b), a.plain)
+    ) as pool:
         if not lines:
             f.write(json.dumps(header) + "\n")
         for got in pool.imap_unordered(_pair, [k for k in range(a.pairs) if k not in done]):
@@ -129,7 +150,7 @@ def main():
             f.flush()
             rows += got
     table = np.array([[r["own"], r["foe"], r["points"]] for r in rows])
-    fell = sum(r["fallbacks"] for r in rows) / sum(r["searched"] for r in rows)
+    fell = sum(r["fallbacks"] for r in rows) / max(1, sum(r["searched"] for r in rows))
     mean = np.mean([r["seconds"] for r in rows])
     print(*interval(table), f"{len(rows)} games, {mean:.0f} s each, {fell:.1%} ran out of time")
 
