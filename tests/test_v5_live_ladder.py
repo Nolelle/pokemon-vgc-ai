@@ -222,6 +222,20 @@ def test_load_live_rust_policy_variants_and_scale_hook(
         )
 
 
+def test_missing_history_scale_is_refused_not_guessed(tmp_path: Path) -> None:
+    """A model played at the wrong scale still looks sane but loses many more games."""
+    path = tmp_path / "v5_C.pt"
+    _make_synthetic_v5_checkpoint(path, arm="C")
+    ckpt = torch.load(path, map_location="cpu", weights_only=True)
+    del ckpt["config"]
+    torch.save(ckpt, path)
+    with pytest.raises(ValueError, match="history move scale"):
+        load_live_rust_policy(path, device="cpu")
+
+    torch.save(dict(**ckpt, move_scale=0.1), path)
+    assert load_live_rust_policy(path, device="cpu").move_scale == 0.1
+
+
 def test_load_live_rust_policy_v4_passthrough_and_fail_closed(tmp_path: Path) -> None:
     v4_path = save_rust_policy(
         tmp_path / "v4.pt", RustFactoredPolicy(width=32, layers=1, policy_version=4).eval()

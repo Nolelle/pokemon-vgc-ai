@@ -315,7 +315,7 @@ def _resolve_v5_metadata(
         elif campaign_arm == "v4":
             move_scale = None
         else:
-            move_scale = 1.0
+            move_scale = ckpt.get("move_scale")
         return campaign_arm, raw_arm, move_scale, ckpt.get("games"), "championsvgc"
 
     raise ValueError(f"unrecognized V5 checkpoint metadata: {path}")
@@ -348,6 +348,9 @@ def load_live_rust_policy(
     campaign_arm, arm_label, move_scale, games, format_id = _resolve_v5_metadata(
         ckpt, layers, ckpt_path
     )
+    # The weights only make sense at the scale they were trained with, so never guess it.
+    if campaign_arm == "v5" and move_scale is None:
+        raise ValueError(f"V5 checkpoint does not record its history move scale: {ckpt_path}")
 
     base = RustFactoredPolicy(
         width=width,
