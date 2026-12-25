@@ -38,13 +38,14 @@ def _check(actual, expected):
 def share_loss(model, q, p, totals, *, fresh):
     """Return one share's part of the minibatch loss, and of its statistics.
 
-    `q` holds move rows and `p` preview rows; either may be None. `totals` counts the rows, order
+    `model` is a `FastPolicy`. `q` holds move rows and `p` preview rows, both with the output of
+    `fast_policy.prepare`; either may be None. `totals` counts the rows, order
     labels and reply labels of the whole minibatch.
     """
     rows, orders, replies = totals
     loss = 0.0
     if p is not None:
-        e = model.encode_board(p["obs"])
+        e = model.encode(p)
         v, vl = model.value_from_context(e.context)
         logits = model.preview_logits(e)
         every = torch.ones_like(logits, dtype=torch.bool)
@@ -55,7 +56,7 @@ def share_loss(model, q, p, totals, *, fresh):
         loss = _objective(lp, p["old_lp"], y - v.detach(), vl, y, ent).sum() / rows
         stats = torch.zeros(len(NAMES), device=y.device)
     if q is not None:
-        enc = model.encode_board(q["obs"])
+        enc = model.encode(q)
         v, vl = model.value_from_context(enc.context)
         a, y = q["actions"], q["target"]
         scores = torch.stack((model.slot0_logits(enc), model.slot1_logits(enc, a[:, 0])), 1)
@@ -99,7 +100,10 @@ def split_rows(count, preview, helpers, gpu_share):
 
 
 def update(model, opt, collector, r, pv, seed, device, *, gpu_share, fresh=True):
-    """Run the eight PPO steps for one batch, with `gpu_share` of the work done on `device`."""
+    """Run the eight PPO steps for one batch, with `gpu_share` of the work done on `device`.
+
+    `opt` is a `Flat` optimizer of `model`.
+    """
     rng = torch.Generator().manual_seed(seed)
     n = len(r["obs"])
     order = r["labels"] >= 0
@@ -108,12 +112,12 @@ def update(model, opt, collector, r, pv, seed, device, *, gpu_share, fresh=True)
         raise ValueError("No usable supervision")
     indices = torch.randperm(n, generator=rng).tensor_split(STEPS)
     pidx = torch.randperm(len(pv["obs"]), generator=rng).tensor_split(STEPS)
-    r = {k: t for k, t in r.items() if k not in ("game", "side")}
-    pv = {k: pv[k] for k in ("obs", "actions", "old_lp", "target")}
-    params = list(model.parameters())
+    # The collectors already worked out what the network reads from each observation.
+    r = {k: t for k, t in r.items() if k not in ("game", "side", "obs")}
+    pv = {k: t for k, t in pv.items() if k not in ("game", "side", "obs")}
     stats = []
     for j, (idx, pi) in enumerate(zip(indices, pidx, strict=True)):
-        collector.set_parameters(model)
+        collector.set_parameters(opt.params)
         check = fresh and j == 0
         totals = (len(idx), int(order[idx].sum()), int((r["opponent"][idx] >= 0).sum()))
         gpu, loads = split_rows(len(idx), len(pi), collector.workers, gpu_share)
@@ -124,7 +128,7 @@ def update(model, opt, collector, r, pv, seed, device, *, gpu_share, fresh=True)
             preview = {k: t[pi] for k, t in pv.items()} if slot == 0 else None
             if rows or preview:
                 jobs.append((slot, collector.learn(slot, rows, preview, totals, fresh=check)))
-        opt.zero_grad(set_to_none=True)
+        opt.grads.zero_()
         step = torch.zeros(len(NAMES), device=device)
         if gpu:
             rows = {k: t[mine].to(device) for k, t in r.items()}
@@ -133,21 +137,15 @@ def update(model, opt, collector, r, pv, seed, device, *, gpu_share, fresh=True)
             if step.device.type == "mps":
                 # PyTorch holds back the last commands until something waits; an event sends them.
                 torch.mps.Event().record()
-        helped = torch.zeros(len(NAMES))
-        for _, job in jobs:
+        helped, grad = torch.zeros(len(NAMES)), None
+        for slot, job in jobs:
             helped += torch.from_numpy(job.result())
-        grad = collector.gradients[jobs[0][0]]
-        for slot, _ in jobs[1:]:
-            grad += collector.gradients[slot]
-        grad = grad.to(device, copy=True)
-        if gpu:
-            own = [torch.zeros_like(p) if p.grad is None else p.grad for p in params]
-            grad += torch.cat([g.reshape(-1) for g in own])
-        for p, g in zip(params, grad.split([p.numel() for p in params]), strict=True):
-            p.grad = g.view_as(p)
+            part = collector.gradients[slot]
+            grad = part if grad is None else grad.add_(part)
+        opt.grads += grad.to(device)
         # A non-finite norm also reaches `stats`, which is checked once per batch.
-        norm = torch.linalg.vector_norm(grad)
-        grad *= (1.0 / (norm + 1e-6)).clamp(max=1.0)
+        norm = torch.linalg.vector_norm(opt.grads)
+        opt.grads *= (1.0 / (norm + 1e-6)).clamp(max=1.0)
         opt.step()
         stats.append(torch.cat((norm[None], step + helped.to(device))))
     out = torch.stack(stats).mean(0).cpu().tolist()

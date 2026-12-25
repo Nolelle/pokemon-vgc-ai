@@ -8,16 +8,21 @@ import torch
 
 pytest.importorskip("pikapro")
 
-from selfplay import parallel_rollout  # noqa: E402
+from selfplay import fast_policy, parallel_rollout  # noqa: E402
+from selfplay.flat_optimizer import Flat  # noqa: E402
 from vgc.rl.rust_policy import RustFactoredPolicy, broadcast_dim, sum_dim  # noqa: E402
 from vgc.rl.v5_campaign import CampaignPolicy  # noqa: E402
 
 PROJECT = Path(__file__).resolve().parents[1]
 
 
+DEVICES = ["cpu"] + ["mps"] * torch.backends.mps.is_available()
+
+
 def tiny():
     torch.manual_seed(5)
-    return CampaignPolicy(RustFactoredPolicy(width=32, layers=1, policy_version=4), "v5").eval()
+    # Width 64 gives heads of 16 numbers, the smallest that `fast_attention` handles itself.
+    return CampaignPolicy(RustFactoredPolicy(width=64, layers=2, policy_version=4), "v5").eval()
 
 
 def packed_teams():
@@ -62,7 +67,8 @@ def test_our_team_always_sits_with_the_learner(monkeypatch, league):
         return battle(format_id, teams, **kwargs)
 
     monkeypatch.setattr(parallel_rollout.pikapro, "Battle", recorded)
-    monkeypatch.setattr(parallel_rollout, "_STATE", dict(models=(tiny(), tiny())))
+    quick = tuple(fast_policy.speed_up(tiny()) for _ in range(2))
+    monkeypatch.setattr(parallel_rollout, "_STATE", dict(models=quick))
     parallel_rollout._STATE.update(pool=pool, own=own)
     rows, preview = parallel_rollout._play(8, 7, league)
     assert len(played) == 8
@@ -85,9 +91,99 @@ def test_our_team_always_sits_with_the_learner(monkeypatch, league):
 
 def test_lean_encoder_matches_the_standard_one():
     encoder = tiny().base.board
-    x = torch.randn(9, 13, 32)
+    x = torch.randn(9, 13, 64)
     with torch.no_grad():
-        torch.testing.assert_close(parallel_rollout.LeanEncoder(encoder)(x), encoder(x))
+        torch.testing.assert_close(fast_policy.LeanEncoder(encoder)(x), encoder(x))
+
+
+@pytest.fixture(scope="module")
+def batch():
+    with parallel_rollout.ParallelCollector(tiny, packed_teams(), 2) as collector:
+        return collector.collect(tiny(), 20, 11, league=False)
+
+
+def heads(model, obs, actions, preview):
+    enc, start = model.encode_board(obs), model.encode_board(preview)
+    outputs = (
+        model.value_from_context(enc.context)[1],
+        model.order_logits(enc),
+        model.slot0_logits(enc),
+        model.slot1_logits(enc, actions[:, 0]),
+        model.preview_logits(start),
+    )
+    return [torch.where(x.isfinite(), x, 0) for x in outputs]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_fast_policy_gives_the_same_results_and_gradients(batch, device):
+    rows, preview = batch
+    inputs = [x[:96].to(device) for x in (rows["obs"], rows["actions"], preview["obs"])]
+    results = []
+    for change in (lambda m: m, fast_policy.speed_up):
+        model = change(tiny().to(device))
+        out = heads(model, *inputs)
+        rng = torch.Generator().manual_seed(1)
+        loss = sum((x * torch.randn(x.shape, generator=rng).to(device)).mean() for x in out)
+        loss.backward()
+        grads = {k: p.grad for k, p in model.named_parameters() if p.grad is not None}
+        results.append((out, grads))
+    (want, want_grads), (got, got_grads) = results
+    for a, b in zip(got, want, strict=True):
+        torch.testing.assert_close(a, b, atol=1e-4, rtol=1e-4)
+    whole = torch.cat([g.flatten() for g in want_grads.values()]).norm()
+    for name, grad in want_grads.items():
+        assert (got_grads[name] - grad).norm() <= 1e-4 * whole, name
+
+
+@pytest.mark.skipif("mps" not in DEVICES, reason="needs Apple Metal")
+def test_metal_player_matches_the_cpu(batch):
+    from selfplay.metal_player import MetalPlayer
+
+    rows, _ = batch
+    obs, first = rows["obs"][:45], rows["actions"][:45, 0]
+    fast = fast_policy.speed_up(tiny().to("mps"))
+    results = []
+    with torch.no_grad():
+        for model in (tiny(), MetalPlayer(fast)):
+            enc = model.encode_board(obs)
+            value = model.value_from_context(enc.context)[0]
+            results.append((value, model.slot0_logits(enc), model.slot1_logits(enc, first)))
+    for a, b in zip(*results, strict=True):
+        assert a.device.type == b.device.type == "cpu"
+        torch.testing.assert_close(a, b, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_flat_optimizer_matches_adamw_and_shares_its_checkpoints(device):
+    def make():
+        model = tiny().to(device)
+        base = set(model.base.parameters())
+        rest = [p for p in model.parameters() if p not in base]
+        groups = [dict(params=model.base.parameters(), lr=1e-3), dict(params=rest, lr=1e-2)]
+        return model, torch.optim.AdamW(groups, fused=True)
+
+    def give(model, seed):
+        rng = torch.Generator().manual_seed(seed)
+        for p in model.parameters():
+            grad = torch.randn(p.shape, generator=rng).to(device)
+            p.grad = grad if p.grad is None else p.grad.copy_(grad)
+
+    want, plain = make()
+    got, inner = make()
+    flat = Flat(got, inner)
+    for step in range(4):
+        if step == 2:  # stop, and go on in a fresh model from PyTorch's own kind of checkpoint
+            saved = got.state_dict(), flat.state_dict()
+            got, inner = make()
+            got.load_state_dict(saved[0])
+            inner.load_state_dict(saved[1])
+            flat = Flat(got, inner)
+        give(want, step)
+        give(got, step)
+        plain.step()
+        flat.step()
+    for a, b in zip(got.parameters(), want.parameters(), strict=True):
+        torch.testing.assert_close(a, b, atol=1e-6, rtol=1e-5)
 
 
 def test_split_rows_covers_every_row():
@@ -117,9 +213,9 @@ def test_shared_update_matches_the_single_device_one(league):
         stats = train_v53.update(want, optimizer(want), "v53", rows, preview, 3, "cpu")
         start = dict(tiny().named_parameters())
         for share in (0.0, 0.6):
-            got = tiny()
+            got = fast_policy.speed_up(tiny())
             shared = shared_update.update(
-                got, optimizer(got), collector, rows, preview, 3, "cpu", gpu_share=share
+                got, Flat(got, optimizer(got)), collector, rows, preview, 3, "cpu", gpu_share=share
             )
             assert shared == pytest.approx(stats, rel=1e-3, abs=1e-5)
             for (name, a), b in zip(got.named_parameters(), want.parameters(), strict=True):

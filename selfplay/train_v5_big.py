@@ -27,6 +27,8 @@ import time
 import numpy as np
 import torch
 
+from selfplay.fast_policy import speed_up
+from selfplay.flat_optimizer import Flat
 from selfplay.parallel_rollout import ParallelCollector
 from selfplay.shared_update import update
 from selfplay.train_v5_campaign import atomic, readiness
@@ -100,9 +102,10 @@ def train(config, arm, seed, games, mode, device="mps", root=ROOT, every=EVERY) 
     if resuming and any(state[k] != v for k, v in identity.items()):
         raise ValueError(f"{latest} was made with different settings")
     history = state["history"] if resuming else []
-    model = make("C", device, MODEL_SEED)
+    model = speed_up(make("C", device, MODEL_SEED))
     opt = optimizer(model, fused=True)
     restore(model, opt, state)
+    opt = Flat(model, opt)
     foes = {name: load_policy(path) for name, path in c["opponents"].items()}
     recent = folder / f"policy_{len(history) * BATCH}.pt" if resuming else c["start"]
     foes["recent"] = load_policy(recent)

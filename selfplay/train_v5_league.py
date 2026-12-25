@@ -18,6 +18,7 @@ Repeat the command to resume. `--games` may be raised later; `--mode` may change
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import Future
 import fcntl
 import json
 from pathlib import Path
@@ -27,7 +28,10 @@ import numpy as np
 import torch
 
 from selfplay import parallel_rollout as pr
+from selfplay.fast_policy import speed_up
+from selfplay.flat_optimizer import Flat
 from selfplay.league_opponents import Results, Shelf
+from selfplay.metal_player import MetalPlayer
 from selfplay.shared_update import update
 from selfplay.train_v5_big import MODEL_SEED, MODES, build, digest, restore
 from selfplay.train_v5_campaign import atomic, readiness
@@ -38,51 +42,82 @@ from selfplay.varied_teams import LADDER, VariedTeams, sources
 
 ROOT = Path("runs/v5_league")
 BATCH = 200
+METAL_WIDTH = 384  # from this network width, Metal playing one shard saves time
 SAVE, KEEP, PAST = 10_000, 50_000, 250_000
 OLDER, START_SHARE = 6, 0.25  # own past versions in play at once; the start's fixed share of them
 GROUPS = ("self", "recent", "past", "others", "people")
 
 
-def _play(count, seed, foe):
+def play_shard(model, opponent, pool, varied, count, seed):
+    """Play one shard with frozen weights; `opponent` is None when both seats learn."""
     from selfplay import v5_league_rollout, v53_rollout
 
-    state = pr._STATE
-    if "shelf" not in state:
-        state.update(shelf=Shelf(), varied=VariedTeams(state["pool"]))
     battles = pr.SimpleNamespace(**{k: v for k, v in vars(pr.pikapro).items() if k[:2] != "__"})
-    battles.Battle = state["varied"].reseed(seed + 7)
+    battles.Battle = varied.reseed(seed + 7)
     v5_league_rollout.pikapro = v53_rollout.pikapro = battles
     try:
         rows, preview = v5_league_rollout.collect(
-            state["models"][0],
-            state["pool"],
-            count,
-            seed,
-            "cpu",
-            opponent=state["shelf"].get(foe) if foe else None,
+            model, pool, count, seed, "cpu", opponent=opponent
         )
     finally:
         v5_league_rollout.pikapro = v53_rollout.pikapro = pr.pikapro
-    points = float((preview["target"].sum() + count) / 2) if foe else None
+    points = float((preview["target"].sum() + count) / 2) if opponent else None
     keep = ("obs", "actions", "old_lp", "target")  # the two collectors differ in the rest
-    rows = {k: v.numpy() for k, v in rows.items()}
-    return rows, {k: preview[k].numpy() for k in keep}, points
+    preview = {k: preview[k] for k in keep}
+    return *pr.prepared(model.base, rows, preview), points
+
+
+def _play(count, seed, foe):
+    state = pr._STATE
+    if "shelf" not in state:
+        state.update(shelf=Shelf(), varied=VariedTeams(state["pool"]))
+    opponent = state["shelf"].get(foe) if foe else None
+    learner = state["models"][0]
+    learner.freeze_tables()
+    return play_shard(learner, opponent, state["pool"], state["varied"], count, seed)
 
 
 class LeagueCollector(pr.ParallelCollector):
-    """The usual worker processes, with a named opponent for every shard of a batch."""
+    """The usual worker processes, with a named opponent for every shard of a batch.
+
+    With `metal`, this process plays one self-play shard on Metal in the meantime. By default that
+    depends on the network: at width 256 it gains nothing, at 384 playing takes 12% less time.
+    """
+
+    def __init__(self, build, pool, workers, *, nice=0, metal=None):
+        super().__init__(build, pool, workers, nice=nice)
+        self._pool, self._player, self._metal = pool, None, metal
+        self._varied = VariedTeams(pool)
 
     def collect_league(self, model, foes, seed):
+        """Play one batch; also return the learner's points per shard (None for self-play)."""
         self._write(0, model)
         seeds = np.random.SeedSequence(seed).generate_state(len(foes), np.uint32).tolist()
         sizes = [BATCH // len(foes)] * len(foes)
+        metal = next(model.parameters()).device.type == "mps" and (
+            model.base.width >= METAL_WIDTH if self._metal is None else self._metal
+        )
+        mine = foes.index(None) if metal and None in foes else None
         futures = [
-            self._executor.submit(_play, n, s, foe)
-            for n, s, foe in zip(sizes, seeds, foes, strict=True)
+            Future() if i == mine else self._executor.submit(_play, *job)
+            for i, job in enumerate(zip(sizes, seeds, foes, strict=True))
         ]
         self._pending += 1
+        if mine is not None:
+            self._play_here(model, sizes[mine], seeds[mine], futures[mine])
         rows, preview = self.result((sizes, futures))
         return rows, preview, [f.result()[2] for f in futures]
+
+    def _play_here(self, model, count, seed, future):
+        if self._player is None or self._player.model is not model:
+            self._player = MetalPlayer(model)
+        model.freeze_tables()
+        try:
+            future.set_result(play_shard(self._player, None, self._pool, self._varied, count, seed))
+        except BaseException as error:
+            future.set_exception(error)
+        finally:
+            model.thaw_tables()
 
 
 def read_config(path):
@@ -145,9 +180,10 @@ def train(config, seed, games, mode, device="mps", root=ROOT, save=SAVE):
         for foe, points in zip(h["foes"], h["points"], strict=True):
             if foe:
                 results.add(foe, BATCH // pr.SHARDS, points)
-    model = make("C", device, MODEL_SEED)
+    model = speed_up(make("C", device, MODEL_SEED))
     opt = optimizer(model, fused=True)
     restore(model, opt, state)
+    opt = Flat(model, opt)
     pool = sources(json.loads(Path(c["pool"]).read_text())["train"])
     workers, nice, share = MODES[mode]
     with LeagueCollector(build, pool, workers, nice=nice) as collector:

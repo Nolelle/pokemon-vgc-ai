@@ -20,6 +20,8 @@ import torch
 
 from selfplay.train_v5_campaign import update
 from selfplay.train_v5_extended import make, optimizer
+from selfplay.fast_policy import speed_up
+from selfplay.flat_optimizer import Flat
 from selfplay.parallel_rollout import ParallelCollector
 from selfplay.shared_update import update as shared_update
 from selfplay.v5_league_rollout import collect
@@ -78,6 +80,8 @@ def main():
     model = load(args.device)
     frozen = load(args.device).requires_grad_(False)
     opt = optimizer(model, fused=not args.no_fused)
+    if args.gpu_share is not None:
+        opt = Flat(speed_up(model), opt)
     workers = None
     if args.workers:
         workers = ParallelCollector(build_cpu, pool, args.workers, nice=args.nice)

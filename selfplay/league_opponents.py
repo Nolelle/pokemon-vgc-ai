@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from selfplay.parallel_rollout import LeanEncoder
+from selfplay.fast_policy import speed_up
 from selfplay.train_v5_extended import make
 from vgc.rl.rust_policy import load_rust_policy
 
@@ -24,23 +24,29 @@ def _people(model):
     return model
 
 
+def _quick(model):
+    """The faster equivalent of a frozen opponent, with its tables worked out once."""
+    model = model.eval().requires_grad_(False)
+    if getattr(model, "arm", "v5") != "v5":  # the control arm that ignores history
+        speed_up(model.base).freeze_tables()
+        return model
+    speed_up(model).freeze_tables()
+    return model
+
+
 def load(path, *, lean=True):
     """A frozen CPU policy from any checkpoint kind used here."""
     # Mapped weights are shared by every worker process instead of copied into each.
     state = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if "rust_policy_version" in state:
         model = load_rust_policy(path)
-        if lean:
-            model.board = LeanEncoder(model.board.eval())
-        return model.eval().requires_grad_(False)
+        return _quick(model) if lean else model.eval().requires_grad_(False)
     arm = state.get("arm")
     model = make(arm if arm in ("A", "B", "C", "D") else "C", "cpu", 12600000)
     if "base.band_emb.weight" in state["model"]:
         model = _people(model)
     model.load_state_dict(state["model"], assign=True)
-    if lean:
-        model.base.board = LeanEncoder(model.base.board)
-    return model.eval().requires_grad_(False)
+    return _quick(model) if lean else model.eval().requires_grad_(False)
 
 
 class Shelf:

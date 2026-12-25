@@ -19,7 +19,8 @@ from types import SimpleNamespace
 import numpy as np
 import pikapro
 import torch
-import torch.nn.functional as F
+
+from selfplay.fast_policy import prepare, speed_up
 
 # Bigger shards make better use of a core; five give each of the usual five workers one shard.
 SHARDS = 5
@@ -54,31 +55,6 @@ class Seating:
         return pikapro.Battle(format_id, pair, **kwargs)
 
 
-class LeanEncoder(torch.nn.Module):
-    """The pre-norm ReLU `nn.TransformerEncoder`, without its overhead on small CPU batches."""
-
-    def __init__(self, encoder):
-        super().__init__()
-        for x in encoder.layers:
-            plain = x.norm_first and x.activation is F.relu and x.self_attn.batch_first
-            if not plain or x.training or encoder.norm is not None:
-                raise ValueError("Unsupported transformer layer")
-        self.layers = encoder.layers
-
-    def forward(self, x):
-        batch, tokens, width = x.shape
-        for layer in self.layers:
-            attn = layer.self_attn
-            y = layer.norm1(x).view(-1, width)
-            y = F.linear(y, attn.in_proj_weight, attn.in_proj_bias)
-            y = y.view(batch, tokens, 3, attn.num_heads, -1).permute(2, 0, 3, 1, 4)
-            y = F.scaled_dot_product_attention(*y.unbind(0)).transpose(1, 2).reshape(-1, width)
-            x = x + attn.out_proj(y).view_as(x)
-            y = layer.norm2(x).view(-1, width)
-            x = x + layer.linear2(F.relu(layer.linear1(y))).view_as(x)
-        return x
-
-
 def _start(build, pool, learner, opponent, nice, own, gradients):
     torch.set_num_threads(1)
     if nice:
@@ -87,16 +63,14 @@ def _start(build, pool, learner, opponent, nice, own, gradients):
     # The models read the shared weights directly; the parent only writes between batches.
     models = []
     for weights in (learner, opponent):
-        model = build().requires_grad_(False)
+        model = speed_up(build().requires_grad_(False))
         model.load_state_dict(weights, assign=True)
         models.append(model.eval())
     _STATE["models"] = models
     # The same shared weights again, but tracking gradients, for `shared_update`.
-    student = build()
+    student = speed_up(build())
     student.load_state_dict(learner, assign=True)
     _STATE.update(student=student.eval().requires_grad_(True), gradients=gradients)
-    for model in (*models, student):
-        model.base.board = LeanEncoder(model.base.board)
 
 
 def _learn(slot, rows, preview, totals, fresh):
@@ -114,10 +88,20 @@ def _learn(slot, rows, preview, totals, fresh):
     return stats.numpy()
 
 
+def prepared(base, rows, preview):
+    """Turn a finished batch into arrays, with what `FastPolicy.encode` needs to learn from it."""
+    return tuple(
+        {k: v.numpy() for k, v in {**group, **prepare(base, group["obs"])}.items()}
+        for group in (rows, preview)
+    )
+
+
 def _play(count, seed, league):
     from selfplay import v5_league_rollout, v53_rollout
 
     learner, opponent = _STATE["models"]
+    learner.freeze_tables()
+    opponent.freeze_tables()
     battles = pikapro
     if _STATE["own"] is not None:
         # The collectors stay frozen for finished campaigns, so only their simulator is swapped.
@@ -131,7 +115,7 @@ def _play(count, seed, league):
         )
     finally:
         v5_league_rollout.pikapro = v53_rollout.pikapro = pikapro
-    return tuple({k: v.numpy() for k, v in group.items()} for group in (rows, preview))
+    return prepared(learner.base, rows, preview)
 
 
 class ParallelCollector:
@@ -171,18 +155,22 @@ class ParallelCollector:
         state = model.state_dict()
         if state.keys() != self._weights[slot].keys():
             raise ValueError("Policy architecture differs from the workers'")
+        if slot == 0:  # one transfer for the learner's parameters instead of one each
+            params = dict(model.named_parameters())
+            with torch.no_grad():
+                self._flat.copy_(torch.cat([p.reshape(-1) for p in params.values()]))
+            state = {k: v for k, v in state.items() if k not in params}
         for key, value in state.items():
             self._weights[slot][key].copy_(value)
 
     def set_opponent(self, model) -> None:
         self._write(1, model)
 
-    def set_parameters(self, model) -> None:
-        """Copy only the learner's parameters, which is all that an optimizer step changes."""
+    def set_parameters(self, flat) -> None:
+        """Copy only the learner's parameters, given in one block, as an optimizer step does."""
         if self._pending:
             raise RuntimeError("Cannot change weights while games are being played")
-        with torch.no_grad():
-            self._flat.copy_(torch.cat([p.reshape(-1) for p in model.parameters()]))
+        self._flat.copy_(flat)
 
     def learn(self, slot: int, rows, preview, totals, *, fresh: bool):
         """Start one share of a minibatch on a helper; its gradient lands in `gradients[slot]`."""
