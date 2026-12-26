@@ -200,9 +200,12 @@ class FastBase(_Freezable, RustFactoredPolicy):
             *x["matchup"].unbind(1),
         )
 
-    def encode_board(self, obs):
-        x = prepare(self, obs)
+    def encode(self, x: dict[str, torch.Tensor]) -> BoardEncoding:
+        """Encode boards from the output of `prepare`; history in it is ignored."""
         return self._board(x, self._tokens(x, self._frozen or self._tables()))
+
+    def encode_board(self, obs):
+        return self.encode(prepare(self, obs))
 
 
 class FastPolicy(_Freezable, CampaignPolicy):

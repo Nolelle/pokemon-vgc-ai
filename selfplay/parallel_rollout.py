@@ -14,13 +14,12 @@ import multiprocessing as mp
 import os
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
-from types import SimpleNamespace
 
 import numpy as np
 import pikapro
 import torch
 
-from selfplay.fast_policy import prepare, speed_up
+from selfplay.fast_policy import speed_up
 
 # Bigger shards make better use of a core; five give each of the usual five workers one shard.
 SHARDS = 5
@@ -88,34 +87,23 @@ def _learn(slot, rows, preview, totals, fresh):
     return stats.numpy()
 
 
-def prepared(base, rows, preview):
-    """Turn a finished batch into arrays, with what `FastPolicy.encode` needs to learn from it."""
-    return tuple(
-        {k: v.numpy() for k, v in {**group, **prepare(base, group["obs"])}.items()}
-        for group in (rows, preview)
-    )
+def arrays(rows, preview):
+    """A finished batch as arrays, which processes exchange more cheaply than tensors."""
+    return tuple({k: v.numpy() for k, v in group.items()} for group in (rows, preview))
 
 
 def _play(count, seed, league):
-    from selfplay import v5_league_rollout, v53_rollout
+    from selfplay.fast_rollout import collect
 
     learner, opponent = _STATE["models"]
     learner.freeze_tables()
     opponent.freeze_tables()
-    battles = pikapro
+    battle = pikapro.Battle
     if _STATE["own"] is not None:
-        # The collectors stay frozen for finished campaigns, so only their simulator is swapped.
-        names = {k: v for k, v in vars(pikapro).items() if not k.startswith("__")}
-        seating = Seating(_STATE["own"], _STATE["pool"], seed + 7)
-        battles = SimpleNamespace(**{**names, "Battle": seating})
-    v5_league_rollout.pikapro = v53_rollout.pikapro = battles
-    try:
-        rows, preview = v5_league_rollout.collect(
-            learner, _STATE["pool"], count, seed, "cpu", opponent=opponent if league else None
-        )
-    finally:
-        v5_league_rollout.pikapro = v53_rollout.pikapro = pikapro
-    return prepared(learner.base, rows, preview)
+        battle = Seating(_STATE["own"], _STATE["pool"], seed + 7)
+    foe = opponent if league else None
+    pool, base = _STATE["pool"], learner.base
+    return arrays(*collect(learner, pool, count, seed, base=base, opponent=foe, battle=battle))
 
 
 class ParallelCollector:

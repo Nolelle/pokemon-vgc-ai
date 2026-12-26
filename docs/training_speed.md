@@ -197,3 +197,27 @@ Not tried: MLX and the Neural Engine, which need new packages.
 **The 5M run's late slowdown** was one step, from about 155 to 135 games/s, when the run was
 restarted at 3.0M games for the daytime. Game length did not change and no thermal warning was
 recorded. Other use of the Mac is the likely cause, not proven.
+
+### Combined with the other tools' ideas (2026-12-25, evening)
+
+A second tool made its own speed changes to the same starting code. Its ideas and two read-only
+reviews were compared with the version above. Games per second, versions taking turns:
+
+| Width 256 | Main | Other tool | Version above | Combined |
+|---|---:|---:|---:|---:|
+| AFK, three runs each (six for main) | 150 to 160 | 164 to 171 | 183 to 192 | 195 to 197 |
+| Daytime, two runs each | not run | 132, 132 | 157, 157 | 162, 166 |
+
+At width 384 AFK, four pairs were mixed (combined ahead in three), so no clear gain there.
+
+Added: `selfplay/fast_rollout.py` plays the same games, bit for bit, as the two original
+collectors in about 8% less time. It reads only new log lines, prepares both players' positions
+together and keeps the learner's for learning. Live-play code is untouched.
+
+Already here in another form: the move table, reused order scores, the flat optimizer, less copying.
+Preview scoring already used 90 groups. No measured gain, so not added:
+
+- previews split across helpers: level with five helpers, about 20% slower learning with three;
+- GPU share 0.50 or 0.45 in place of 0.55, and three or four learning helpers in place of five.
+
+Not retried: GPU play at width 256, which gained nothing in either tool's tests.

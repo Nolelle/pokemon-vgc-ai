@@ -1524,3 +1524,10 @@
 - Checks: unit 1969 passed, 1 failed (known stale V5 C pin test); trainer stop/resume/mode change ran; gates not run (needed on the launch commit)
 - Next: owner decides on a PR and on Antigravity's parallel speed work, uncommitted in the main folder (16 files, some the same)
 - Open: train widths other than 256 need a trainer option; smaller shard pieces were slower, do not retry
+
+## 2026-12-25 18:53 – Claude Code / Opus
+- Did: compared Antigravity's speed work and two reviews with this branch; added the one idea that gained, a leaner collector. Width 256 AFK 196 games/s vs 188 before it, 168 Antigravity, 157 main
+- Files: selfplay/fast_rollout.py (new), fast_policy, metal_player, parallel_rollout, train_v5_league, tests/test_parallel_rollout.py, docs/training_speed.md
+- Checks: bit-identical batches against the old collectors for all 13 league opponents; unit 1971 passed, 1 failed (known stale V5 C pin test); trainer stop/resume/mode change ran; gates not run
+- Next: owner decides on a PR, and on the uncommitted Antigravity edits in the main folder (this branch needs none of them)
+- Open: in a worktree set PYTHONPATH=.:src, or the shared .venv imports vgc from the main folder

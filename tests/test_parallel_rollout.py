@@ -89,6 +89,23 @@ def test_our_team_always_sits_with_the_learner(monkeypatch, league):
     assert all(set(pair) <= foes for pair in played)
 
 
+@pytest.mark.parametrize("league", [False, True])
+def test_fast_rollout_plays_exactly_the_games_of_the_original(league):
+    from selfplay.fast_rollout import collect
+    from selfplay.v5_league_rollout import collect as original
+
+    pool, learner = packed_teams(), fast_policy.speed_up(tiny())
+    for kind in ("history", "board only") if league else (None,):
+        foe = fast_policy.speed_up(tiny()) if league else None
+        foe = foe.base if kind == "board only" else foe
+        want = original(learner, pool, 10, 7, "cpu", opponent=foe)
+        got = collect(learner, pool, 10, 7, base=learner.base, opponent=foe)
+        for a, b in zip(got, want, strict=True):
+            assert all(torch.equal(a[k], b[k]) for k in b)
+            for k, v in fast_policy.prepare(learner.base, b["obs"]).items():
+                assert torch.equal(a[k], v), k
+
+
 def test_lean_encoder_matches_the_standard_one():
     encoder = tiny().base.board
     x = torch.randn(9, 13, 64)

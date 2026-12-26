@@ -30,6 +30,7 @@ import torch
 from selfplay import parallel_rollout as pr
 from selfplay.fast_policy import speed_up
 from selfplay.flat_optimizer import Flat
+from selfplay.fast_rollout import collect
 from selfplay.league_opponents import Results, Shelf
 from selfplay.metal_player import MetalPlayer
 from selfplay.shared_update import update
@@ -50,21 +51,12 @@ GROUPS = ("self", "recent", "past", "others", "people")
 
 def play_shard(model, opponent, pool, varied, count, seed):
     """Play one shard with frozen weights; `opponent` is None when both seats learn."""
-    from selfplay import v5_league_rollout, v53_rollout
-
-    battles = pr.SimpleNamespace(**{k: v for k, v in vars(pr.pikapro).items() if k[:2] != "__"})
-    battles.Battle = varied.reseed(seed + 7)
-    v5_league_rollout.pikapro = v53_rollout.pikapro = battles
-    try:
-        rows, preview = v5_league_rollout.collect(
-            model, pool, count, seed, "cpu", opponent=opponent
-        )
-    finally:
-        v5_league_rollout.pikapro = v53_rollout.pikapro = pr.pikapro
+    battle = varied.reseed(seed + 7)
+    rows, preview = collect(
+        model, pool, count, seed, base=model.base, opponent=opponent, battle=battle
+    )
     points = float((preview["target"].sum() + count) / 2) if opponent else None
-    keep = ("obs", "actions", "old_lp", "target")  # the two collectors differ in the rest
-    preview = {k: preview[k] for k in keep}
-    return *pr.prepared(model.base, rows, preview), points
+    return *pr.arrays(rows, preview), points
 
 
 def _play(count, seed, foe):

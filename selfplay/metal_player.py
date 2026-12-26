@@ -31,8 +31,12 @@ class MetalPlayer:
         self.base = copy.deepcopy(model.base).to("cpu").requires_grad_(False)
 
     def encode_board(self, obs):
-        count = len(obs)
-        x = prepare(self.base, pad(obs, (0, 0, 0, -count % BLOCK)))
+        return self.encode(prepare(self.base, obs))
+
+    def encode(self, x):
+        count = len(x["ids"])
+        # Padding goes on the first dimension; `pad` lists the dimensions from the last one.
+        x = {k: pad(v, (0, 0) * (v.ndim - 1) + (0, -count % BLOCK)) for k, v in x.items()}
         enc = self.model.encode({k: v.to("mps") for k, v in x.items()})
         value, first = self.model.value_from_context(enc.context)[0], self.model.slot0_logits(enc)
         both = torch.cat((value.view(-1, 1), first), 1).cpu()[:count]
