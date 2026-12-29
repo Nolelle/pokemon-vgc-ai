@@ -119,10 +119,11 @@ public battle state → sample likely hidden opponent sets → model suggests mo
 | `offline/` | Evaluation, readiness checks and experiments |
 | `tools/` | Showdown syncing, data export and replay downloads |
 | `data/champions/` | Game data exported from Showdown |
-| `patches/pikapro/` | Our changes to the Rust simulator |
+| `patches/pikapro/` | Our changes to the pikapro simulator |
 
 - **Two simulators:** Showdown defines the rules, but is too slow for training. The faster Rust
-  simulator does that work and is tested against Showdown.
+  simulator, [pikapro](https://github.com/spedr/pikapro-engine), does that work and is tested against
+  Showdown.
 - **Search costs time:** looking ahead makes each decision slower, so the number of moves and hidden
   sets it considers is limited to fit the turn clock.
 - **Champions rules differ from standard Gen 9:** use the exported data, not remembered values.
@@ -145,6 +146,13 @@ More detail: [model and search](docs/rust_rl_and_search.md), [developer handbook
 
 Before training or ladder play, run the three checks without `--static-only`. Some integration tests
 also need a generated team pool; see [`ci.yml`](.github/workflows/ci.yml).
+
+## Credits
+
+Training and look-ahead search run on [**pikapro**](https://github.com/spedr/pikapro-engine), the fast
+Pokémon battle simulator by [spedr](https://github.com/spedr) and the pikapro contributors. This
+project uses version 0.3.0 with a few patches of its own. pikapro is MIT licensed; its notice is in
+[`patches/pikapro/LICENSE`](patches/pikapro/LICENSE).
 
 ## License and contributing
 
