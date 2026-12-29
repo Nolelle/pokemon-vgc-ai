@@ -1,124 +1,155 @@
 # pokemon-vgc-ai
 
-A Pokémon Showdown AI bot for **[Gen 9 Champions] VGC 2026 Reg M-D**
-(`gen9championsvgc2026regmd`): doubles, bring-6-pick-4, level 50, Mega Evolutions
-allowed, best-of-one with **hidden opponent team sheets** (the bot rejects Open Team
-Sheets and infers hidden sets from public reveals and recent ladder usage data).
+A bot that plays competitive Pokémon doubles on [Pokémon Showdown](https://pokemonshowdown.com),
+in the format **[Gen 9 Champions] VGC 2026 Reg M-D** (`gen9championsvgc2026regmd`). It is for people
+interested in game-playing AI: each turn both players move at once, and the opponent's items, moves
+and stats stay hidden until they are used.
 
-## Goal & Current State (2026-12-21)
+### Ladder rating
 
-- **Target:** **1700+ Elo** on the public Champions Reg M-D ladder.
-- **Live public ladder performance (`gen9championsvgc2026regmd`):**
-  - Current champion **`v4f-sd2` Wave 4** went **39–21 (65.0%)** over 60 public Reg M-D games
-    (2026-12-09) with `0` fallbacks. Its `1758` peak was a temporary in-session rating; the
-    official profile then read about `1407`.
-  - Earlier **`v4d`** (`policy_3000001.pt`) confirmed **38–22 (63.3%)**,
-    **peak 1456 Elo** over 60 public Reg M-D games on
-    [`teams/md_ladder_01.packed.txt`](teams/md_ladder_01.packed.txt) (`0` fallbacks, `0`
-    errors across `636` decisions, sub-second median turn latency, beating opponents up to
-    `1593` Elo), following **`v4c`**'s `10–2` (83.3%) Day-0 M-D probe.
-  - Historical Reg M-C baselines: `v4c` **42–18 (70.0%, peak 1573)** and `v3c` all-time
-    Reg M-C peak **1593 Elo**.
-  - Verified Reg M-D rosters on file (with fixed Special-attacker Stat Points):
-    [`teams/md_ladder_01.packed.txt`](teams/md_ladder_01.packed.txt) (**15.0/24 = 62.5%**
-    Meta Gauntlet), [`teams/md_ladder_02.packed.txt`](teams/md_ladder_02.packed.txt) (14.0/24),
-    and [`teams/md_ladder_03.packed.txt`](teams/md_ladder_03.packed.txt) (`Raichu-Mega-Y`
-    core, **15.0/24 = 62.5%** Meta Gauntlet).
-- **Champion checkpoint (`v4f-sd2` Wave 4):** `runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt`.
-  `v4g` and `v4g-sd1` did not beat it. V5 is experimental and not promoted.
-- **Previous checkpoint (`v4d`, 3M Reg M-D PPO warm-started from `v4c`):**
-  `runs/rust_v4d_m256_l6_regmd/policy_3000001.pt` (`256×6`, `ffn_mult=3`,
-  `RUST_POLICY_VERSION = 4`, **6,416,418 parameters**, **95-col / 1,208-float** rich encoder,
-  auto-expanded via `expand_dex_embeddings` to `abilities=319` for Reg M-D's
-  `Special Order`). Reached **95.0%** vs `max_base_power`, **93.0%** vs
-  `simple_heuristics`, and **80.0%** (peak **87.5%**) vs Python `vgc` 2-ply on unseen Reg
-  M-D holdouts, and beat `v4c (5M)` purely neurally by **65.23% (+109.3 Elo)** on unseen M-D
-  holdouts, **67.77% (+129.1 Elo)** on all 39 real M-D OTS teams, **71.88% (+163.0 Elo)**
-  on `md_ladder_01` vs `md_ladder_02`, and **51.76% (+12.2 Elo)** on Reg M-C holdouts.
-- **Active architecture:** patched Rust `pikapro 0.3.0`
-  ([`patches/pikapro/`](patches/pikapro/0001-rich-encoder-and-patch-public.patch))
-  vectorized self-play RL paired with **Team Preview search + 2-turn regularized live
-  lookahead search**:
-  - **Policy & value network:** [`src/vgc/rl/rust_policy.py`](src/vgc/rl/rust_policy.py)
-    (`RUST_POLICY_VERSION = 4`) — move-order and team-slot equivariant Transformer with
-    a 48-feature static move rulebook, 8-dim Speed cues (Unburden/Surge Surfer/Iron Ball/
-    post-Mega Speed), 12-dim Combat Physics (including Reg M-D Choice Band/Choice Specs/
-    Assault Vest/Toxic Boost), 8-dim Move Matchup cues, and a 90-group permutation-invariant
-    Team Preview head.
-  - **Live lookahead search:** [`src/vgc/rl/rust_search.py`](src/vgc/rl/rust_search.py)
-    runs Rust Team Preview lookahead (`search_teampreview_rust`) plus in-battle 2-turn
-    regularized `"matrix"` search across **10 true hidden-info worlds**
-    (`10w × 8a × 4s × 2000 iters`, cross-world MPS GPU batching). Experimental
-    `"mcts"` and `"hybrid"` search modes also live in
-    [`src/vgc/rl/rust_mcts.py`](src/vgc/rl/rust_mcts.py) behind `--rust-search-mode`
-    (`"matrix"` remains the production default).
-- **Reg M-D data & parity:**
-  - Champions data exported from the Showdown commit pinned in
-    [`data/champions/mechanics_catalog.json`](data/champions/mechanics_catalog.json): **422**
-    species/formes, **178** legal items, **520** moves, **228** abilities, Stat Points, custom Megas.
-  - Reg M-D priors ([`data/usage/set_priors.json`](data/usage/set_priors.json)): **291** species from
-    **9,850** rated (`>=1200`) Reg M-D replays + **154** Reg M-D OTS teams, with Reg M-C fallback
-    ([`data/usage/set_priors_regmc.json`](data/usage/set_priors_regmc.json)); spreads for **373**
-    species ([`data/usage/spreads.json`](data/usage/spreads.json)).
-  - Verified **2,200/2,200**, **1,084/1,084**, and **842/842 (100%)** mirror fidelity, **30/30**
-    exact Showdown vs `pikapro 0.3.0` parity, and **40** fuzz battles (**1,280** turn + **66**
-    preview decisions, **0** bugs).
-- **Open next step (owner to choose; see the end of `.agents/worklog.md`):** independently confirm the calibrated 8-reply V5 C search (57–43 against
-  47–53 for the original in 400 rated games, interval still includes no improvement) before
-  changing any default, or first train a better opponent forecast on public replays.
+| Measure on the public Reg M-D ladder | Elo |
+| --- | --- |
+| **Official rating** (Showdown profile, 2026-12-29) | **1516** (236 wins, 134 losses) |
+| Highest rating shown during a session (2026-12-21) | 1777 |
 
-## Documentation
+The official rating is the one to trust. The bot's account is shared by the current champion model
+and experimental versions, and the 1777 came during a test of experimental ones. Showdown's
+in-session rating also counts games against registered bots that the official rating may leave out.
+The account is not in the public top 500, which starts at about 1569. The goal is a sustained 1700.
 
-- **Current architecture & results:** [`docs/rust_rl_and_search.md`](docs/rust_rl_and_search.md)
-- **Transformer version reports (`v1`–`v4d`):** [`docs/transformers/README.md`](docs/transformers/README.md)
-- **Project rules & Champions quirks:** [`CLAUDE.md`](CLAUDE.md) (and [`AGENTS.md`](AGENTS.md))
-- **Developer handbook (detail & dated evidence):** [`docs/handbook/`](docs/handbook/README.md)
-- **Historical model inventory (Node-sim era):** [`data/models/registry.json`](data/models/registry.json)
-- **Active technical contracts (enforced by tests & gates):**
-  - [`docs/champions_mechanics_catalog.md`](docs/champions_mechanics_catalog.md)
-  - [`docs/battle_state_contract.md`](docs/battle_state_contract.md) & [`docs/action_generation_contract.md`](docs/action_generation_contract.md)
-  - [`docs/calculator_coverage.md`](docs/calculator_coverage.md), [`docs/data_requirements.md`](docs/data_requirements.md), [`docs/replay_label_contract.md`](docs/replay_label_contract.md)
-- **Historical audits, superseded plans, and dated experiment logs:** [`docs/archive/`](docs/archive/README.md)
+## Installation
 
-## Quickstart & Local Verification
+You need:
 
-Environment uses `uv` (`.venv/bin/python`). Node 22 is auto-detected via `vgc.node.find_node`
-(override with `VGC_NODE`).
+- Python 3.12 and [uv](https://docs.astral.sh/uv/)
+- Node.js 22 or newer
+- A stable [Rust toolchain](https://rustup.rs), to build the patched battle simulator
+- Git and `patch`
+
+Tested on macOS (Apple Silicon). CI runs on Ubuntu with its own dependency script.
 
 ```bash
-# Unit tests (fast, no Showdown server needed)
-.venv/bin/python -m pytest -m "not integration"
+git clone https://github.com/Nolelle/pokemon-vgc-ai.git
+cd pokemon-vgc-ai
 
-# Simulator integration tests (needs local Showdown checkout + Node 22)
-.venv/bin/python -m pytest -m integration
+# Python packages, for a fresh clone only (see the warning below)
+uv sync --frozen --extra dev --extra train
 
-# Lint
-.venv/bin/ruff check .
+# Patched pikapro simulator
+.github/scripts/build_patched_pikapro.sh /tmp/pikapro-wheel
+uv pip install --python .venv/bin/python --no-deps --force-reinstall /tmp/pikapro-wheel/pikapro-*.whl
+
+# Pokémon Showdown, at the exact version this project is tested against
+.github/scripts/checkout_pinned_showdown.sh ../showdown-pinned --build
+export VGC_SHOWDOWN_REPO="$(cd ../showdown-pinned && pwd)"
 ```
 
-## Running on the Ladder
+> **Warnings:** `checkout_pinned_showdown.sh` deletes its target folder if that folder is at a
+> different version, so do not point it at a Showdown checkout you work in. Running plain `uv sync`
+> later replaces the patched simulator; if that happens, repeat the pikapro step.
 
-1. Always verify with a local Showdown smoke run first (start the local server with
-   `node pokemon-showdown start --no-security`):
+## Quick start
+
+Play 10 games between the rule-based bot and random moves. This needs no server, account or trained
+model:
+
+```bash
+.venv/bin/python offline/run_matches.py --direct --p1 vgc --p2 random --n 10 \
+  --team teams/md_ladder_01.packed.txt
+```
+
+```text
+vgc vs random: 10-0-0 of 10 games
+  vgc win rate: 1.000 (95% CI [0.722, 1.000])
+```
+
+### Running on the ladder
+
+The ladder bot uses a trained model. **Model files are not included in this repository** (`runs/` is
+gitignored), so you need your own checkpoint. The current champion is `v4f-sd2` Wave 4.
+
+Always try a local game first. Start a server in the Showdown folder with
+`node pokemon-showdown start --no-security`, then run:
 
 ```bash
 .venv/bin/python ladder/run_ladder.py --local-smoke --n 2 \
-  --policy-mode rust-search --rust-search-mode matrix \
+  --policy-mode rust-search \
   --policy-checkpoint runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt \
   --team teams/md_ladder_01.packed.txt
 ```
 
-2. For the public Showdown ladder, supply credentials via environment variables
-   (`VGC_SHOWDOWN_USERNAME`, `VGC_SHOWDOWN_PASSWORD`) or a `chmod 600` gitignored
-   `.showdown-credentials.json` (`{"username": "...", "password": "..."}`):
+For public games, set the Showdown credentials below and remove `--local-smoke`. Public play first
+checks that the local Showdown copy is current and updates it if needed; pass
+`--no-sync-showdown` to turn off the update.
+
+## Configuration
+
+| Environment variable | Needed for | Default |
+| --- | --- | --- |
+| `VGC_SHOWDOWN_REPO` | Everything that uses Showdown | A path on the author's machine, so set it |
+| `VGC_NODE` | Choosing a specific Node.js 22+ program | Found automatically |
+| `VGC_SHOWDOWN_USERNAME`, `VGC_SHOWDOWN_PASSWORD` | Public ladder | `.showdown-credentials.json` (gitignored) |
+| `VGC_TRACE` | Logging why each move was chosen | Off; always on for ladder runs |
+| `WANDB_API_KEY` | Logging training to Weights & Biases | Off |
+
+Main `ladder/run_ladder.py` options (`--help` lists all):
+
+| Option | Meaning |
+| --- | --- |
+| `--n` | Number of games |
+| `--team` | Team file to play |
+| `--policy-checkpoint` | Trained model; without it, the rule-based bot plays |
+| `--policy-mode` | `rust-search` (model plus look-ahead) or `rust` (model only), among others |
+| `--rust-search-mode` | `matrix` (default), or the experimental `mcts` and `hybrid` |
+
+Settings for the rule-based bot live in `PolicyConfig` in [`src/vgc/models.py`](src/vgc/models.py).
+
+## Architecture and tradeoffs
+
+```text
+public battle state → sample likely hidden opponent sets → model suggests moves for both sides
+                    → simulate those moves two turns ahead → play the best choice
+```
+
+| Path | Contents |
+| --- | --- |
+| `src/vgc/` | Bot, game mechanics, and models and search (`rl/`) |
+| `ladder/` | Local and public ladder runner |
+| `selfplay/` | Training through self-play |
+| `offline/` | Evaluation, readiness checks and experiments |
+| `tools/` | Showdown syncing, data export and replay downloads |
+| `data/champions/` | Game data exported from Showdown |
+| `patches/pikapro/` | Our changes to the Rust simulator |
+
+- **Two simulators:** Showdown defines the rules, but is too slow for training. The faster Rust
+  simulator does that work and is tested against Showdown.
+- **Search costs time:** looking ahead makes each decision slower, so the number of moves and hidden
+  sets it considers is limited to fit the turn clock.
+- **Champions rules differ from standard Gen 9:** use the exported data, not remembered values.
+
+More detail: [model and search](docs/rust_rl_and_search.md), [developer handbook](docs/handbook/README.md),
+[model history](docs/transformers/README.md).
+
+## Testing and development
 
 ```bash
-.venv/bin/python ladder/run_ladder.py --n 30 \
-  --policy-mode rust-search --rust-search-mode matrix \
-  --policy-checkpoint runs/rust_v4f_sd2_phase_d_v2/policy_wave_0004.pt \
-  --team teams/md_ladder_01.packed.txt
+.venv/bin/ruff check .                      # lint
+.venv/bin/python -m pytest                  # unit tests
+.venv/bin/python -m pytest -m integration   # real battles; needs Node and Showdown
+
+# Rules, battle-state and legal-move checks
+.venv/bin/python offline/check_mechanics_readiness.py --static-only
+.venv/bin/python offline/check_battle_state_readiness.py --static-only
+.venv/bin/python offline/check_action_readiness.py --static-only
 ```
 
-Replays and decision traces are saved under `runs/ladder/`, and one summary record per
-game is appended to `runs/ladder.jsonl`. The rule-based heuristic (`--policy-mode deterministic`)
-remains available as the zero-checkpoint fallback.
+Before training or ladder play, run the three checks without `--static-only`. Some integration tests
+also need a generated team pool; see [`ci.yml`](.github/workflows/ci.yml).
+
+## License and contributing
+
+Released under the [MIT License](LICENSE).
+
+Issues and pull requests are welcome. Branch from `main`, keep each pull request to one change, and
+make sure lint and unit tests pass. Fixes to game mechanics should work for all Pokémon, not one
+special case, and include a test. Project rules are in [`CLAUDE.md`](CLAUDE.md).
