@@ -154,6 +154,14 @@ Pokémon battle simulator by [spedr](https://github.com/spedr) and the pikapro c
 project uses version 0.3.0 with a few patches of its own. pikapro is MIT licensed; its notice is in
 [`patches/pikapro/LICENSE`](patches/pikapro/LICENSE).
 
+It also depends on:
+
+- [**Pokémon Showdown**](https://github.com/smogon/pokemon-showdown), by Guangcong Luo and
+  contributors: the battle rules, the ladder, and the game data exported to `data/champions/`. MIT
+  licensed; its notice is in [`data/champions/LICENSE`](data/champions/LICENSE).
+- [**poke-env**](https://github.com/hsahovic/poke-env), by Haris Sahovic and contributors: the
+  Python library the bot uses to talk to Showdown. MIT licensed.
+
 ## License and contributing
 
 Released under the [MIT License](LICENSE).
